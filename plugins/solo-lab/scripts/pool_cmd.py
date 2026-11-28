@@ -342,18 +342,12 @@ def suggest(policy, rows, role, item, pl):
 
 
 def drop_expired_focus(root, policy, pl):
-    """Remove focus flags whose sessions have been idle for 30 minutes, so they do not come back."""
-    sessions = pool.all_sessions(root)
-    stale = [n for n in (pl.get("focus") or {}) if n in pl["claims"]
-             and pool.focus_expired(sessions.get(pl["claims"][n].get("session_id")) or {})]
-    if not stale:
+    """Remove focus flags whose sessions have been idle for 30 minutes, so they do not come back. A session with
+    messages unread goes onto the list of sessions to wake (pool.end_focus), which the router's turns read."""
+    over = pool.focus_over(root, policy, pl, None, pool.now())
+    if not over:
         return pl
-    with pool.locked(root) as locked_pool:
-        for n in stale:
-            locked_pool["focus"].pop(n, None)
-    for n in stale:
-        pool.log_event(root, {"event": "focus_expired", "name": n})
-        pool.update_session(root, pl["claims"][n].get("session_id") or "", lambda st: st.update({"focus_lapsed": True}))
+    pool.end_focus(root, policy, None, over)
     return pool.load(root)[0]
 
 
@@ -395,18 +389,16 @@ def print_pool(root, policy, role=None, item=None):
             card = ("；启动卡在 %s 的会话里（桌面会话 %s），研究员点一下就开" % (r["card_in"], where.get("desk") or "未知") if r.get("card_in")
                     else "；还没有提启动卡")
             print("- 补位请求：%s ×%s（%s，%s 提）%s" % (r.get("role"), r.get("count", 1), r.get("by"), str(r.get("at"))[:16], card))
-    todos = [] if role else pool.open_todos(pl)
-    for t in [t for t in todos if not t.get("kind")]:
-        print("- 研究员任务 %d：%s（%s 提，%s%s%s）" % (
-            t["n"], t.get("text"), t.get("by"), str(t.get("at"))[:16], "，为 #%s" % t["item"] if t.get("item") else "",
+    for name, w in sorted((pl.get("wake") or {}).items()):
+        if name in pl["claims"] and (not role or pl["claims"][name].get("role") == role):
+            print("- 待叫起：%s 的“研究员在用”已解除（%s），收件箱里有 %s 条没读，路由会叫起它" % (name, w.get("why"), w.get("unread")))
+    # 1.1.6: the researcher's tasks are in Feishu (ledger.py query queue lists them); here only those a run could
+    # not write there yet
+    for t in [] if role else [t for t in pool.open_todos(pl) if not t.get("linked")]:
+        print("- 研究员任务 %d（%s）：%s（%s 提，%s%s%s）" % (
+            t["n"], "1.1.6 以前记的，写不上飞书：用 todo.py add 重记后划掉" if pool.stale_todo(t) else "还没写上飞书，补齐以后运行 todo.py push",
+            t.get("text"), t.get("by"), str(t.get("at"))[:16], "，为 #%s" % t["item"] if t.get("item") else "",
             "；做完算数：%s" % t["done_when"] if t.get("done_when") else ""))
-    items = [t for t in todos if t.get("kind")]
-    if items:                                        # however many: one thing to tell the researcher
-        print("- 研究员任务·飞书项目：%d 条工作项等研究员在网页上处理，合成一件事跟他说，下面每条附给他；"
-              "他说处理完了，运行 pool.py show --prune --apply 核对台账、划掉办了的。" % len(items))
-        for t in items:
-            print("  - #%s %s：%s；原因：%s（%s 提）%s" % (t["item"], pool.ITEM_KINDS.get(t["kind"], t["kind"]), t.get("title") or "名称没读到",
-                                              t.get("text"), t.get("by"), "；%s" % t["link"] if t.get("link") else ""))
     mixed = pool.mixed_modes(rows)
     if mixed:
         print("提醒：%s 的权限模式和池里多数会话不是一类（bypass 和其他模式之间的消息会被扣下）。" % "、".join(mixed))
@@ -498,7 +490,8 @@ def recover_receipts(root):
     empty) left halfway, from the receipts in packages/sent/ alone. Only a registration (<ID>.json and its like, not
     ledger_core.OTHER_RECEIPTS, not a task without a work item) is the scribe's. A 简版决策 is no work item: what is
     left of it is its author's, and nothing once its 决策包 is uploaded (that upload's own line) or registered. A link
-    field's document (attach-) is not listed: the scribe's --set <字段>=@<文件> stops with the command to run."""
+    field's document (attach-) is not listed: the scribe's --set <字段>=@<文件> stops with the command to run. A
+    process document (page-) left halfway is the step of whoever ran it."""
     recs = [(os.path.basename(p), pool.load_json(p, {}) or {}) for p in pool.files_in(os.path.join(root, "packages", "sent"), "*.json")]
     recs = [(base, rec) for base, rec in recs if isinstance(rec, dict)]
     known = {rec.get("draft") for base, rec in recs if not base.startswith(ledger_core.OTHER_RECEIPTS)}   # registered or halfway
@@ -518,6 +511,9 @@ def recover_receipts(root):
             elif package and package not in known and package not in uploaded:
                 authors.append("%s（简版决策升级用的决策包已生成、还没上传：作者 %s 重跑 docs.py brief <草稿> --package --apply，照它打印的步骤上传、登记）" % (
                     draft, by))
+        elif base.startswith("page-"):                 # a process document (1.1.6): its text, then its line in 交接记录
+            if status != "uploaded" or rec.get("logged") != rec.get("version"):
+                authors.append("%s（过程文档没传完，%s 重跑 docs.py page %s <文件> --note '<写了什么>'）" % (draft, by, rec.get("parent")))
         elif base.startswith("attach-") or status in (None, "registered", "replied"):
             continue
         elif base.startswith("reply-"):
@@ -669,53 +665,40 @@ def refill_cmd(spec, root, role, count=1):
 
 def prune_cmd(root, apply=False):
     """Take what is over out of pool.json: the work items that are archived, terminated or deleted leave the
-    table of owners, and those the researcher was asked to terminate or delete leave the 研究员任务清单. A work
-    item is terminated or deleted on the web page, where no script sees it, so both are checked against the
-    ledger, when the researcher says it is done and not before. Nothing is written without --apply, and
-    nothing when the ledger cannot be read; an item the space no longer has is over, not unread (until 1.0.10
-    one deleted item in the table stopped this command for good). Nothing but these entries is touched."""
+    table of owners. A work item is terminated or deleted on the web page, where no script sees it, so the
+    table is checked against the ledger. Nothing is written without --apply, and nothing when the ledger
+    cannot be read; an item the space no longer has is over, not unread (until 1.0.10 one deleted item in the
+    table stopped this command for good). Nothing but these entries is touched. Until 1.1.5 it also struck the
+    work items the researcher was asked to terminate or delete from his list: from 1.1.6 those are 研究员任务
+    like any other, resolved with todo.py."""
     pl, ok = pool.load(root)
     if not ok:
         print("出错：读不出 .claude/state/pool.json；请研究员先处理。")
         return 1
     owners = pl.get("owners") or {}
-    asked = [t for t in pool.open_todos(pl) if t.get("kind") and t.get("item")]
-    gone, struck, waiting = [], [], []
+    gone = []
     try:
         lg = ledger_core.Ledger(root, "preview")
-        ends = {item: item_end(lg, item) for item in sorted(set(owners) | {t["item"] for t in asked})}
+        ends = {item: item_end(lg, item) for item in sorted(owners)}
     except (ledger_core.LedgerError, orgspec.OrgSpecError) as e:
-        print("出错：台账读不到，认领表和研究员任务清单都没有动：%s" % str(e)[:300])
+        print("出错：台账读不到，认领表没有动：%s" % str(e)[:300])
         return 1
     for item, name in sorted(owners.items()):
         if ends[item]:
             gone.append((item, name, ends[item][0], ends[item][1]))
-    for t in asked:
-        (struck if ends[t["item"]] else waiting).append(t)
-    if not gone and not struck:
+    if not gone:
         print("认领表里的 %d 条工作项都还没归档，也没终止，没有要移出的。" % len(owners))
-        if waiting:
-            print("研究员任务清单里等研究员处理的 %d 条工作项都还没处理：%s。" % (len(waiting), "、".join("#%s" % t["item"] for t in waiting)))
         return 0
-    if gone:
-        print("认领表里有 %d 条工作项，其中 %d 条已经归档、终止或删除：" % (len(owners), len(gone)))
-        for item, name, state, title in gone:
-            print("- #%s（%s）%s，认领表里记在 %s 名下" % (item, state, title, name))
-    if struck:
-        print("研究员任务清单里等研究员处理的工作项，有 %d 条已经办了：%s。" % (
-            len(struck), "、".join("#%s（%s）" % (t["item"], ends[t["item"]][0]) for t in struck)))
-    if waiting:
-        print("还有 %d 条没处理，留在清单上，告诉研究员：%s。" % (len(waiting), "、".join("#%s" % t["item"] for t in waiting)))
+    print("认领表里有 %d 条工作项，其中 %d 条已经归档、终止或删除：" % (len(owners), len(gone)))
+    for item, name, state, title in gone:
+        print("- #%s（%s）%s，认领表里记在 %s 名下" % (item, state, title, name))
     if not apply:
-        print("这是预览，认领表和研究员任务清单都没有动。加 --apply 才写。")
+        print("这是预览，认领表没有动。加 --apply 才写。")
         return 0
     with pool.locked(root) as held:
         done = [item for item, name, _, _ in gone if held.get("owners", {}).get(item) == name and held["owners"].pop(item)]
-        numbers = {t["n"] for t in struck}
-        off = [t for t in held.get("todos", []) if t.get("n") in numbers]
-        held["todos"] = [t for t in held.get("todos", []) if t.get("n") not in numbers]
-    pool.log_event(root, {"event": "prune", "items": done, "todos": [t["item"] for t in off]})
-    print("已从认领表移出 %d 条，研究员任务清单划掉 %d 条。" % (len(done), len(off)))
+    pool.log_event(root, {"event": "prune", "items": done})
+    print("已从认领表移出 %d 条。" % len(done))
     return 0
 
 

@@ -1,10 +1,10 @@
 {
   "_说明": "飞书模板和插件之间的约定：脚本按含义处理的槽位。每个槽位在一个空间里对应哪个类型、字段、角色和状态，记在项目的 feishu/ids.json；有哪些流程、节点怎么排、每一步必填什么，只在飞书空间里，脚本运行时读。这里只用英文标识，中文名在 terms.zh.json。槽位增减时 contract_version 加一。",
-  "contract_version": 2,
+  "contract_version": 3,
   "template": {
-    "name": "Solo-Lab Template v3",
-    "version": "1.1.0",
-    "url": "https://project.feishu.cn/templates/detail/e66f7ed7cc364a60942ca1e719332625"
+    "name": "Solo-Lab Template v4",
+    "version": "1.1.6",
+    "url": "https://project.feishu.cn/templates/detail/7f6a4158ee6b42078080ec1d72606d91"
   },
   "types": {
     "research_task": {
@@ -32,6 +32,14 @@
       "fields": ["sequence", "sender", "main_doc", "task_ref"],
       "roles": ["pmo", "scribe"],
       "states": ["archived"]
+    },
+    "todo": {
+      "_说明": "研究员任务：用空间自带的缺陷类型（系统标识 issue），状态流，没有节点，不经书记员。state_flow 写的是自带流转里的状态标识：解决时从待处理经 resolve_via 转到 resolved，系统的完成日期只在那里写；重开转到 reopen_to。停在 resolve_via 上的算已解决。",
+      "space_type": "issue",
+      "state_flow": {"states": {"unresolved": "OPEN", "resolved": "CLOSED"}, "resolve_via": ["RESOLVED"], "reopen_to": "REOPENED"},
+      "fields": ["sender", "main_doc", "source_item", "task_link"],
+      "roles": ["researcher"],
+      "states": ["unresolved", "resolved"]
     }
   },
   "fields": {
@@ -39,6 +47,7 @@
     "sender": {"type": "text"},
     "main_doc": {"type": "link"},
     "source_item": {"type": "text"},
+    "task_link": {"type": "link"},
     "task_ref": {"type": "text"},
     "due": {"type": "date"},
     "blocked_reason": {"type": "text"},
@@ -72,6 +81,6 @@
     "freeze": {"sealed_by": "hypothesis_signoff", "checked_before": "conclusion"},
     "plan_gate": {"type": "same_seq", "field": "plan_link", "role": "issuer"},
     "rollback_needs_decision": ["research_task"],
-    "closed": ["accepted", "archived"]
+    "closed": ["accepted", "archived", "resolved"]
   }
 }

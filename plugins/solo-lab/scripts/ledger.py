@@ -57,6 +57,12 @@ def next_step(lg, item_id):
     it, wid = core.typed_item(lg, item_id)
     if it is None:
         return None
+    if lg.contract.state_flow(wid) is not None:         # 1.1.6: 研究员任务 has no step and nobody to ask for one
+        done = core.todo_resolved(lg, it)
+        return "#%s  %s  %s  %s\n  %s" % (item_id, lg.spec.term("wi", wid), it["state"], it["name"], (
+            "已经解决。没做成的话，提出方运行 %stodo.py reopen %s --note '<差什么>'。" % (core.RUN, item_id) if done else
+            "等研究员亲手做，没有节点。他做完了或说不用做了，入口或提出方运行 %stodo.py done %s --note '<他的原话或核对到的结果>'；"
+            "他在飞书任务里打了勾的，入口运行 %stodo.py sync。" % (core.RUN, item_id, core.RUN)))
     nodes = lg.flow_nodes(item_id)
     lines = ["#%s  %s%s  %s  %s" % (item_id, lg.spec.term("wi", wid), "·" + it["flow"] if it.get("flow") and len(lg.space_type(wid).get("flows") or {}) > 1 else "",
                                   it["state"], it["name"])]
@@ -159,11 +165,43 @@ def brief_lines(lg, pending=False):
     return out
 
 
+def todo_lines(lg):
+    """(the 研究员任务 that wait for the researcher, those he ticked in Feishu whose work item does not say so
+    yet), as lines. Reads only: the ticked ones are resolved by `todo.py sync`, which the entry runs."""
+    if lg.mode == "offline" or core.TODO not in lg.types or not (lg.field_keys.get(core.TODO) or {}).get("task_link"):
+        return [], []
+    rows = core.todo_rows(lg)
+    ticked = core.tasks_ticked(lg) if rows else {}
+    waiting, done = [], []
+    for r in rows:
+        line = "#%s  %s（%s 提%s）" % (r["id"], r["name"], r.get("by") or "?", "，为 #%s" % r["source"] if r.get("source") else "")
+        guid = core.task_guid(r.get("task"))
+        if guid in ticked:
+            done.append("%s  完成于 %s" % (line, ticked[guid]))
+        else:
+            waiting.append("%s  做完了运行：%stodo.py done %s --note '<他的原话>'" % (line, core.RUN, r["id"]))
+    return waiting, done
+
+
+def print_todos(lg, alone=False):
+    waiting, ticked = todo_lines(lg)
+    if waiting:
+        print("%s等研究员亲手做的研究员任务（不算决策；研究员来谈时列在决策清单后面，带上飞书任务的链接）：\n%s" % ("" if alone else "\n", "\n".join(waiting)))
+    if ticked:
+        print("\n已打勾，等对账（研究员在飞书任务里标了完成，飞书项目还没更新）：入口运行 %stodo.py sync。\n%s" % (core.RUN, "\n".join(ticked)))
+    if alone:
+        print("共 %d 条待处理%s。" % (len(waiting), "，%d 条已打勾等对账" % len(ticked) if ticked else ""))
+    return waiting, ticked
+
+
 def query(lg, name, sequence=None, as_json=False):
     if name == "briefs":                               # no work items: the 简版决策, decided or not
         lines = brief_lines(lg)
         print("\n".join(lines + ["共 %d 份简版决策，%d 份待定。" % (len(lines), len(brief_lines(lg, pending=True)))]))
         return lines
+    if name == "todo":                                 # 1.1.6: what the researcher is to do by hand
+        waiting, ticked = print_todos(lg, alone=True)
+        return waiting + ticked
     rows = []
     for mql in core.mql_text(lg, name, sequence):
         rows += core.query_all(lg, mql)
@@ -181,6 +219,8 @@ def query(lg, name, sequence=None, as_json=False):
         waiting = brief_lines(lg, pending=True) if name == "queue" else []
         if waiting:                                    # 1.1.2: what waits for the researcher without being a work item
             print("\n还没定的简版决策（不是工作项，不进决策队列；研究员来谈时列在决策清单后面）：\n" + "\n".join(waiting))
+        if name == "queue":                            # 1.1.6: and what he is to do by hand
+            print_todos(lg)
     return rows
 
 
@@ -204,6 +244,13 @@ def digest(lg, item_id):
             text = core.plain(it["fields"].get(f["field_key"]))
             if text:
                 lines.append("  %s%s：%s" % (f["name"], "（%s）" % slots[f["field_key"]] if f["field_key"] in slots else "", text))
+    pages = core.page_receipts(lg, item_id)              # 1.1.6: what backs its documents, from this project's receipts
+    if pages:
+        lines.append("  过程文档：")
+        for r in pages:
+            lines.append("    %s（%s 首次上传，第 %s 版，挂在%s）：%s" % (
+                r.get("title") or r.get("draft"), r.get("first_by") or "?", r.get("version") or 1,
+                "“%s”字段下" % r["field"] if r.get("field") else "主文档下", r["doc"]))
     return "\n".join(lines)
 
 

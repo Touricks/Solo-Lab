@@ -404,12 +404,13 @@ PYTHON = "python3.12"
 MIN_PYTHON = (3, 12)
 BIN = "%s -I .claude/solo-lab/bin/" % PYTHON
 POOL_ALLOW = ["Bash(python3.12 -I .claude/solo-lab/bin/onboarding.py *)"] + [
-    "Bash(%s%s)" % (BIN, c) for c in ("pool.py show", "route.py audit", "route.py cross")] + [
+    "Bash(%s%s)" % (BIN, c) for c in ("pool.py show", "route.py audit", "route.py cross", "todo.py push", "todo.py sync")] + [
     "Bash(%s%s *)" % (BIN, c) for c in ("pool.py claim", "pool.py expect", "pool.py show", "pool.py refill", "todo.py add", "todo.py done",
+                                         "todo.py reopen",
                                          "route.py audit", "route.py cross", "notify.py send", "notify.py focus")]
 SCRIBE_ALLOW = ["Bash(python3.12 -I .claude/solo-lab/bin/%s.py %s *)" % (script, w) for script, words in (
     ("workitem", ("register", "reply", "confirm", "rollback", "update", "comment", "archive")),
-    ("docs", ("upload", "accept", "attach", "revise", "status-block", "append", "relink", "ensure-node", "brief"))) for w in words]
+    ("docs", ("upload", "accept", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief"))) for w in words]
 POOL_HOOK_EVENTS = ("Stop", "StopFailure", "Notification", "PermissionRequest", "PermissionDenied", "PostCompact")
 # The desktop app's terminal panel tool runs shell commands outside the Bash tool. A matcher with
 # regex characters is an unanchored regex, so it gets its own anchored group.
@@ -596,9 +597,9 @@ def after_compaction(upper="上一级", entry=False):
 
 def common_role_lines(spec, seq, rank, name, pol, task, policy):
     lines = [
-        "- 文档谁负责谁写，工作项只由书记员写。你写的包和文档由你自己用 `docs.py` 传进飞书、自己修订，脚本会核对你是不是作者；"
-        "建工作项、填字段、确认和回滚节点、归档、加评论，给书记员发登记请求。直接敲 `lark-cli`、`meegle` 的写命令会被 hook 拒绝；"
-        "要删的文档记进研究员任务清单：`todo.py add --text '删文档 <链接>：<原因>'`。",
+        "- 建文档谁都能做，走流程的五类工作项只由书记员写。包和文档用 `docs.py` 传进飞书、修订，回执记你；"
+        "让它生效（填进字段、确认节点）给书记员发登记请求，建工作项、回滚节点、归档、加评论也是。研究员任务不经书记员，用 `todo.py`。"
+        "直接敲 `lark-cli`、`meegle` 的写命令会被 hook 拒绝。被新版换下的字段文档不用删，书记员填字段时挂到新版下。",
         "- 读台账和文档：`ledger.py get`、`ledger.py query`、`ledger.py trace`、`ledger.py status`，以及 `lark-cli docs +fetch --as user`。"
         "以前定过什么、得出过什么结论，用 `ledger.py settled` 查（`--task`、`--sequence`、`--keyword` 定范围），不凭记忆说。",
     ]
@@ -635,7 +636,8 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
     delegate, decide = [], []      # the lead's on-demand part (pool.ON_DEMAND): read from the file, not injected
     lines = [
         "- 会话名：%s会话标签是 `%s`。" % (session, pol["tag"]),
-        "- 开工或接手：先读交给你的包；再用 `python3.12 -I .claude/solo-lab/bin/ledger.py get <工作项 ID 或任务编号>` 读它，读主文档的“状态包”接上进度。不靠对话记状态。",
+        "- 开工或接手：先读交给你的包；再用 `python3.12 -I .claude/solo-lab/bin/ledger.py get <工作项 ID 或任务编号>` 读它，读主文档的“状态包”接上进度。不靠对话记状态。"
+        "替别的会话起草某条工作项的文档也一样：先用 `ledger.py get` 或 `ledger.py status` 读它的上下文，不只靠来信。",
         "- " + after_compaction("路由" if rank == LEAD else "委托你的会话"),
         "- 写包用技能 `solo-lab:packages`（模板副本在 `.claude/solo-lab/templates/`）。草稿写到 `packages/drafts/%s/`，文件名照 `%s`；写完跑 `python3.12 -I .claude/solo-lab/bin/orgspec.py lint <路径>`。" % (seq, n["draft"]),
     ]
@@ -719,7 +721,7 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
                      "用【%s #ID】把工作项 ID 回给你；你运行 `docs.py relink <ID> --apply`，再直接给承接方 +1 发 `%s：<包名> <包路径>`。它说和进行中的工作重复、或者碰到冻结项的，照它说的先处理，不发委托。" % (
                          BIN, router, msg_head(spec, "notice", item=None, receiver=router), spec.term("msg", "notice"),
                          msg_head(spec, "assign", receiver="<承接方 +1 的会话名>")))
-        lines.append("- 要研究员定、挑或点头的事：做之前读同一个文件的“%s”一节，先分清写决策包、简版决策还是记研究员任务清单，上传、登记、修订的步骤都在里面。" % DECIDE)
+        lines.append("- 要研究员定、挑或点头的事：做之前读同一个文件的“%s”一节，先分清写决策包、简版决策还是记成研究员任务，上传、登记、修订的步骤都在里面。" % DECIDE)
         decide.append("- 决策包写成草稿，运行 `%sdocs.py upload <草稿路径> --apply` 自己上传，给 `%s` 发【%s】登记；拿到【%s #ID】后运行 `docs.py relink <ID> --apply`，"
                      "再给路由 `%s` 发 `%s：<事项一句话> <主文档链接>`。路由转告入口，入口讲给研究员；你不直接找入口。" % (
                          BIN, scribe, reg, receipt, router, msg_head(spec, "decide", receiver=router)))
@@ -745,7 +747,9 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
                      "运行 `docs.py attach <任务 ID> <字段> <本地文件> --apply` 自己传到研究任务单下面，登记请求里把字段写成 `<字段>=@<本地文件>`，书记员照文件找到那份文档、填上链接；"
                      "研究员签字前要看的，把 attach 输出的链接写进决策包。委托下去做的（要查、要跑、要整理的调研文档、实验方案、探索记录这一类）："
                      "走本序列的一条同序列需求，验收通过以后用承接方那份交付包文档的链接，它在那条需求的“交付包”字段里。产出齐了，给 `%s` 发【%s】请它确认节点，写明各必填字段的值。"
-                     "正式分数只认质量序列在冻结的 Eval Set 上跑出的。" % (spec.term("msg", "notice"), scribe, reg))
+                     "正式分数只认质量序列在冻结的 Eval Set 上跑出的。"
+                     "不进字段、要研究员读或批注的支撑材料（基线文档、白话说明、调研记录这一类），运行 `docs.py page <工作项 ID> <文件> --note '<写了什么>' --apply` "
+                     "挂到它支撑的那份文档下（说明某个字段文档的加 `--field <字段>`），链接写进决策包或简版决策，不整篇抄进去。" % (spec.term("msg", "notice"), scribe, reg))
     else:
         if seq != "quality":
             lines.append("- 交付包里写明材料来源、每个变体的结果和运行 ID，失败的也列。你自己跑出的分数是开发分，只用来调试，不当结论写。")
@@ -753,11 +757,11 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
     lines += common_role_lines(spec, seq, rank, name, pol, task, policy)
     if rank == LEAD:
         lines += [
-            "- 研究员会直接点开你的会话交代事情。这时先运行 `python3.12 -I .claude/solo-lab/bin/notify.py focus open --topic '<一句话>'`，用 `notify.py send %s --text '…'` 告诉路由；做完或研究员说“结束”时运行 `notify.py focus close`。谈定的事写成决策包（渠道：研究员主动发起），照决策包的做法上传、登记，再交路由。没写进台账的决定不算数。" % router,
+            "- 研究员会直接点开你的会话交代事情。这时先运行 `python3.12 -I .claude/solo-lab/bin/notify.py focus open --topic '<一句话>'`，用 `notify.py send %s --text '…'` 告诉路由。标记在的时候别的会话的任务只进你的收件箱，研究员看不到这一点：每次回复他，末尾带上 `notify.py focus note` 打印的那一行。做完或研究员说“谈完了”“结束”时运行 `notify.py focus close`。谈定的事写成决策包（渠道：研究员主动发起），照决策包的做法上传、登记，再交路由。没写进台账的决定不算数。" % router,
             "- 被其他 agent 会话叫醒的轮次，研究员多半不在，不向研究员提问：要研究员拍板的事写决策包，登记后给路由发【%s】；+0 要拍板的事写进交付包。收尾里的提问 hook 会去掉。" % spec.term("msg", "decide"),
         ]
         decide += [
-            "- 只要研究员动一下手、没有选项要他挑的事不写决策包，记进研究员任务清单（`todo.py add`）；做法和建错的工作项怎么终止，见 CLAUDE.md 的“所有会话共同遵守的运行机制”。",
+            "- 只要研究员动一下手、没有选项要他挑的事不写决策包，记成研究员任务（`todo.py add`，写清做什么、为什么、做完怎么算数）；做法和建错的工作项怎么终止，见 CLAUDE.md 的“所有会话共同遵守的运行机制”。",
             "- 决策定下以后要研究员亲手做的事（整理数据、挂 API、维护沙箱、开 Docker、调设置这类），写在决策包包头“研究员要做的事”。"
             "每份决策包都有这一行，没有要研究员亲手做的写“无”。"
             "包头还有“执行方”一行，写这条决策定下以后由谁执行：“研究员”，或者执行它的会话名，多半是你自己。"
@@ -919,7 +923,7 @@ def pmo_file(spec, name, task, policy):
         return render(scaffold("agents/router.md.tmpl"), common)
     intake = "\n\n会话池里各会话直接给你发【%s】。一次处理一条；你在忙时，后来的消息会自动排队。写完给请求方回 `%s：<写了什么>`，下面列出异常。写台账前先不加 `--apply` 预览，确认后再加；脚本自己会加文件锁，同一时间只有一个写入。" % (
         spec.term("msg", "register_request"), msg_head(spec, "register_receipt", sender=scribe, receiver="<请求方会话名>"))
-    common.update({"description_json": yaml_str(prefix + "项目管理 +0（书记员）。飞书项目唯一的写入方：按登记请求建工作项、写字段和评论、确认和回滚节点、归档；文档由各会话自己上传，书记员不上传、不修订、不删。"),
+    common.update({"description_json": yaml_str(prefix + "项目管理 +0（书记员）。走流程的五类工作项只由它写：按登记请求建工作项、写字段和评论、确认和回滚节点、归档；文档由各会话自己上传，书记员不上传、不修订、不删；研究员任务由各会话用 todo.py 写。"),
                    "docs_tree": spec.docs_tree(), "scribe_intake": intake, "after_compaction": after_compaction("路由")})
     return render(scaffold("agents/scribe.md.tmpl"), common)
 
@@ -961,7 +965,7 @@ HARD_RULES = ("hook 只拦两类事：会损坏数据的，和研究员多半不
               "用编辑工具改评测协议的只读路径（质量序列的会话和研究员自己的会话例外：改动弹窗要研究员确认，bypass 和 dontAsk 模式下也拒绝），"
               "high-risk-write 和带 `--yes` 的飞书命令，派发时带 `name`，用 Agent 工具派书记员，不照规定写法的认领、预登记和释放，第二条入口或书记员认领。"
               "在研究员自己的会话里弹窗询问、在别的会话里拒绝：书记员以外的会话写工作项（`workitem.py` 和 `meegle` 的写命令），"
-              "任何会话直接敲 `lark-cli` 的文档写命令（写文档只经 `docs.py`，它每个认领的会话都能运行，脚本自己核对是不是作者），"
+              "任何会话直接敲 `lark-cli` 的文档写命令（写文档只经 `docs.py`，每个认领的会话都能运行，该谁做的由脚本核对），"
               "在共享工作区里切分支、stash、reset 或 pull，释放认领。"
               "不可逆事项清单（`org/org.md`）里的命令、删改文件的 shell 命令，hook 都不拦，权限照 Claude Code 自己的检查。规矩不变，靠规则、每轮提示和包检查："
               "清单里的事要先有研究员批准的决策，待定决策“冻结的动作”谁都不做，评测协议的只读路径和 `.claude/` 下的文件用 shell 命令也不许改。"
@@ -981,11 +985,12 @@ def shared_mechanics(spec, policy):
         "找人：委托前先跑 `python3.12 -I .claude/solo-lab/bin/pool.py show --role <角色>`，看各会话忙不忙、手上是哪个工作项、桌面会话 ID，照脚本的建议发给空闲的会话。没有空闲的就排队，台账里“待开工”的工作项就是队列。",
         "发消息：委托、交付、登记请求、需拍板都用会话管理工具发消息，按对方的桌面会话 ID 发，同一家族里也可以写短名（会话名的小写）。首行写抬头 `%s：<包名> <包路径>`，抬头里的会话名写池位名（`pool.py show` 列的那个，+0 也写 `Alg-p0-01` 这样的池位名），其余几种只换抬头里的词：%s。正文放在包文件里，消息里只写抬头、包路径和三行以内的摘要。回执是 delivered 或 queued 才算发出，记下 message_id；对方收没收到，以对方 hook 记在 `.claude/logs/dispatch.jsonl` 的时间为准。" % (
             msg_head(spec, "assign"), words),
-        "自动提醒：你开的会话每结束一轮，应用会叫醒你一次。这不算交付：先跑 `pool.py show --queue <自己的会话名>`，有待开工的工作项、又有空闲会话就委托出去，没有就一句话结束本轮。【%s】（比如补充信息）也是消息，会叫起对方的下一轮；对方在 `pool.py show` 里显示“研究员在用”的不打断，改用 `notify.py send <会话名> --text '...'` 留在它的收件箱。" % spec.term("msg", "notice"),
+        "自动提醒：你开的会话每结束一轮，应用会叫醒你一次。这不算交付：先跑 `pool.py show --queue <自己的会话名>`，有待开工的工作项、又有空闲会话就委托出去，没有就一句话结束本轮。【%s】（比如补充信息）也是消息，会叫起对方的下一轮；对方在 `pool.py show` 里显示“研究员在用”的不打断，改用 `notify.py send <会话名> --text '...'` 留在它的收件箱；标记解除以后（它空闲满 30 分钟，或者研究员到别的会话说话时它正空着）路由会叫起它，留言不用重发。" % spec.term("msg", "notice"),
         "开会话：+0 由本序列的 +1 开，侧栏里新会话嵌在开它的会话下面。开局那句话点了名要你开的，在认领那一轮照认领输出开，这是研究员初始化时定下的开法；"
         "此后研究员在你的会话里明确要求（“补位”“再开一个 alg-p0”）时照表开。人手不够时运行 `pool.py refill <角色>` 记一条补位请求，"
         "开这个角色的会话在同一轮提一张启动卡；研究员在那个会话里点一下才开，不会自动开。",
-        "工作项、字段、节点和评论只由唯一认领的书记员 `%s` 写（`workitem.py`）；文档谁负责谁写，各会话用 `docs.py` 上传和修订自己的文档。"
+        "走流程的五类工作项，它们的字段、节点和评论只由唯一认领的书记员 `%s` 写（`workitem.py`），研究员任务由 `todo.py` 写；"
+        "建文档谁都能做，各会话用 `docs.py` 上传和修订，回执记下作者，让它生效由书记员填字段。"
         "派给 +0 的封闭任务（执行关系）不建工作项，按“上级工作项 ID-序号”编号（比如 2101-3），在消息抬头里和工作项 ID 一样用。每一步谁负责、必填什么，以飞书空间为准：`ledger.py next <工作项 ID>` 现读。" % scribe,
         "入口 `%s` 只和研究员、路由往来：研究员的话由入口照录交给路由 `%s`，路由转给该知道的会话；进展、交付和【%s】发给路由，不发入口。" % (entry, router, spec.term("msg", "decide")),
         "high-risk-write 和带 `--yes` 的飞书命令、在本目录切分支、stash、reset 之类的 git 命令都由研究员执行：把完整命令写给研究员。",
@@ -1009,7 +1014,11 @@ def pool_sections(spec, policy):
             "被其他 agent 会话叫醒的轮次，研究员多半不在，不向研究员提问。这类轮次有三种：其他会话发来的消息、本会话开出的会话结束一轮的回报、开会话时上级写的首轮。"
             "这时面向研究员最多写一行状态，不标“等研究员回答”，不复述已经登记过的决策；要研究员拍板的事，+1 写成决策包，登记后给路由发【%s】，只要他点头的事 +1 写简版决策交路由，+0 写进交付包。"
             "hook 会去掉收尾里的提问、拒绝 AskUserQuestion；唯一的例外是路由把一条插队的决策转告入口的那一轮，入口可以在收尾里问研究员一次。" % decide,
-            "只要研究员动一下手、没有选项要他挑的事（恢复集群连接、下载数据、连 VPN、跑一条只有他能跑的命令这类），不写决策包：运行 `todo.py add --text '<要他做什么>' --for <工作项 ID> --done-when '<做完怎么算数>'` 记进研究员任务清单，入口向研究员列出；他做完了，或者你自己核对到了结果，运行 `todo.py done <编号>`。建错的、不做了的工作项归档不了，也不去推它的节点：运行 `todo.py add --for <工作项 ID> --terminate --text '<为什么不要它了>'`，由研究员在网页上终止。有选项要他挑的不记清单：写决策包或简版决策。"
+            "只要研究员动一下手、没有选项要他挑的事（恢复集群连接、下载数据、连 VPN、跑一条只有他能跑的命令这类），不写决策包，记成研究员任务：运行 `todo.py add --text '<要他做什么>' --why '<为什么，不做会卡住什么>' --done-when '<做完怎么算数>' --for <工作项 ID>`。"
+            "脚本建好背景文档、飞书项目里的工作项和一条指给他的飞书任务，再通知入口，不经书记员；急事先在对话里请他做，同时记下。"
+            "他在飞书任务里打勾，或者在对话里说做完了、不用做了，都算解决：入口或提出的会话运行 `todo.py done <编号或工作项 ID> --note '<他的原话，或者核对到的结果>'`，别的会话听到了告诉入口。"
+            "解决以后提出的会话照“做完怎么算数”核对，没做成运行 `todo.py reopen <编号或工作项 ID> --note '<差什么>'`。"
+            "建错的、不做了的工作项归档不了，也不去推它的节点：同样记成研究员任务，`--for` 写它的 ID，`--text` 写“在网页上终止 #<ID>”。有选项要他挑的不记研究员任务：写决策包或简版决策。"
             "有选项要研究员挑、定下以后又要他亲手做的事（整理数据、挂 API、维护沙箱、开 Docker、调设置这类）是决策：卡住的那个序列 +1 写决策包，上传、登记后交路由 `%s`，"
             "包头“执行方”写“研究员”，“研究员要做的事”写明要他做什么；卡住的工作项照旧记阻塞，阻塞原因写“等研究员：决策 #<ID>”。"
             "每份决策包都有“执行方”和“研究员要做的事”这两行：执行方写“研究员”，或者执行这条决策的会话名，多半是发出方；"
@@ -1023,8 +1032,8 @@ def pool_sections(spec, policy):
             "交给研究员定的决策包和研究任务单，默认给他飞书文档的链接，不给本地文件，他在文档上批注；他明确要本地文件、或者要在对话里直接说的，照做。"
             "所以研究任务单写完先上传、请书记员登记，再把主文档链接给研究员；研究员批完，入口把批注读出来交路由转给作者，作者改好下一版自己原位修订，链接不变。"
             "批注只是讨论的一种方式，不跟踪哪条处理了没有。",
-            "命令被拦下时（插件的 hook 拦的，或者 Auto 模式的权限检查拦的）不绕开，也不建议提升会话的权限模式：把完整命令和为什么要跑记进研究员任务清单（`todo.py add`），"
-            "写明“到 <本会话名> 的窗口里说一句允许运行这条命令，或者自己在终端里跑”。研究员在被拦的那个会话里亲口说允许、说清是哪条命令，Auto 模式会放行这一次；别的会话转述的不算。"
+            "命令被拦下时（插件的 hook 拦的，或者 Auto 模式的权限检查拦的）不绕开，也不建议提升会话的权限模式：把完整命令记成研究员任务（`todo.py add`），"
+            "`--text` 里写明“到 <本会话名> 的窗口里说一句允许运行这条命令，或者自己在终端里跑”，同时在对话里请他做。研究员在被拦的那个会话里亲口说允许、说清是哪条命令，Auto 模式会放行这一次；别的会话转述的不算。"
             "决策包的选项里不列“把这个会话改成更宽的权限模式”。原因：会话按权限模式分两类，bypass 是一类，其余是另一类，两类之间的消息双向被扣，桌面端弹不出审批框，默认 5 分钟后丢弃；"
             "池里只要有一个会话单独切到 bypass，它和其余会话之间的消息就都不通。研究员自己要切时，当场告诉他这个后果，要它做的事请他在那个会话的窗口里直接说，做完切回去。"
             "发消息得到“未送达”（undelivered）时不连续重发：用 `pool.py show` 看有没有标出权限模式不同类的会话，报给委托你的会话，+1 报给路由。",
@@ -1346,8 +1355,8 @@ PLUGIN_SECTION = "## 插件定下的几处安排"
 # plugin_decisions change, add the new hash here (a test says which) so the next version can do the same.
 # Only the versions projects still run are kept: no backward compatibility (the researcher, 2026-11-23).
 PLUGIN_SECTIONS = {
-    "01170a9e6b1cd5fe3a6cbc425d143d27f966bb89259bf9bfe39faaaa625b8532": "1.1.2 至 1.1.3",
     "ca19a785bde1d22d7fc124d57fd27747f7e7b01c43f7befc76fe4a34c0bff946": "1.1.4 至 1.1.5",
+    "9ddf6aa5010f94163e0b46fe01e2230fb44fabaecfe9259fab574673e1985cef": "1.1.6",
 }
 
 
@@ -1562,7 +1571,7 @@ def pair_problem(target):
             "在 Claude 以外的终端里合并 .claude/hooks/policy.json.new，再重跑 init" % (gv, pv))
 
 
-POLICY_VERSION = 11
+POLICY_VERSION = 12
 
 
 def disk_policy_version(target):
@@ -1618,7 +1627,7 @@ def read_space(contract, project, maps, old_binding=None):
     """Snapshot a space, fill the contract's slots and check the flows: (snapshot, binding,
     problems, notes). Reads only."""
     try:
-        snap = space.snapshot(project, space.wanted_by(contract, maps, old_binding))
+        snap = space.snapshot(project, space.wanted_by(contract, maps, old_binding), state_flows=space.state_flows_of(contract))
     except space.SpaceError as e:
         raise SetupError(str(e))
     binding, problems = space.bind(contract, snap, old_binding, maps)
@@ -1637,6 +1646,16 @@ def lark_user_ready(doc):
     except (TypeError, ValueError):
         alive = False
     return alive and user.get("status") != "missing", user
+
+
+TASK_SCOPES = ("task:task:read", "task:task:write", "task:tasklist:read", "task:tasklist:write")   # 1.1.6: a 研究员任务 has a Feishu task
+
+
+def lark_missing_scopes(user):
+    """Those of TASK_SCOPES the user's login does not carry. A login that names no scope at all (a lark-cli
+    that does not report them) is not judged: []."""
+    granted = str((user or {}).get("scope") or "").split()
+    return [s for s in TASK_SCOPES if s not in granted] if granted else []
 
 
 def env_values(target):

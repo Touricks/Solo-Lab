@@ -3,6 +3,7 @@
 
     notify.py send <role or session name> --text T [--work-item ID]
     notify.py focus open [<role or session>] --topic T | focus close [<role or session>] | focus list
+    notify.py focus note                      the line a session the researcher is using ends its replies to him with
     notify.py listen                          Feishu DM listener: appends to inbox/feishu.jsonl
 
 Standard library only.
@@ -83,6 +84,12 @@ def pool_focus(spec, root, policy, action, target, topic):
         return
     me = pool.caller(root, policy)[0]
     pl, _ = pool.load(root)
+    if action == "note":
+        claim = pl["claims"].get(pool.resolve(policy, pl, target)) if target else me
+        if not claim:
+            raise SystemExit("不知道是哪个会话：在池会话里运行时不用写名字")
+        print(pool.focus_note(root, policy, pl, claim) or "%s 没有“研究员在用”的标记，回复里不用带状态提醒。" % claim["name"])
+        return
     name = None
     if target:
         if target in policy["agents"]:
@@ -106,9 +113,21 @@ def pool_focus(spec, root, policy, action, target, topic):
     pool.log_event(root, {"event": "focus_" + action, "name": name, "topic": topic})
     if action == "close":
         print("已收尾：%s。谈定的事要写成决策包交给入口登记，没写进台账的不算数。" % name)
+        if me and me.get("name") == name:               # its own flag: the researcher hears that it is off, and what waited is done now
+            waiting = [(p, pool.inbox_unread(p)) for p in pool.inboxes(root, policy, me)]
+            count = sum(len(msgs) for _, msgs in waiting)
+            print("回复里告诉研究员：“研究员在用”已解除，别的会话可以叫起本会话了%s。之后的回复不再带状态提醒。" % (
+                "，收件箱里压着的 %d 条现在处理" % count if count else ""))
+            for path, msgs in waiting:
+                if msgs:
+                    print("\n".join(pool.inbox_line(m) for m in msgs))
+                    pool.inbox_mark_read(path, {pool.inbox_key(m) for m in msgs})
     else:
         print("已标记：研究员在用 %s（%s）。会话空闲满 30 分钟自动失效；这期间 pool.py show 不推荐它。去侧栏找 %s。" % (
             name, topic or "未写", name))
+        if me and me.get("name") == name:
+            print("研究员看不到这个标记：这一轮和之后每一轮回复他，先运行 %snotify.py focus note，把它打印的那一行原样放在回复的最后。"
+                  "他说“%s”，运行 notify.py focus close。" % (ledger_core.RUN, "”或“".join(pool.FOCUS_OFF)))
 
 
 # --------------------------------------------------------------- listen
@@ -168,7 +187,7 @@ def main(argv=None):
     p.add_argument("--work-item")
     p.add_argument("--from", dest="sender")
     p = sub.add_parser("focus")
-    p.add_argument("action", choices=["open", "close", "list"])
+    p.add_argument("action", choices=["open", "close", "list", "note"])
     p.add_argument("role", nargs="?")
     p.add_argument("--topic")
     p = sub.add_parser("listen")

@@ -32,12 +32,25 @@
     "execute": "执行",
     "cross": "跨序列"
   },
+  "wi_field": {
+    "todo": {
+      "sender": "提出方",
+      "main_doc": "背景文档",
+      "source_item": "所属工作项"
+    }
+  },
+  "wi_role": {
+    "todo": {
+      "researcher": "经办人"
+    }
+  },
   "wi": {
     "same_seq": "同序列需求",
     "cross_request": "跨序列需求",
     "decision": "决策",
     "feedback": "反馈",
-    "research_task": "研究任务"
+    "research_task": "研究任务",
+    "todo": "研究员任务"
   },
   "node": {
     "research_task": "研究任务",
@@ -46,6 +59,7 @@
     "decision": "决策包",
     "brief": "简版决策",
     "feedback": "反馈包",
+    "todo": "研究员任务",
     "report": "汇报文档",
     "archive": "归档文档"
   },
@@ -71,7 +85,9 @@
     "accepted": "已验收",
     "returned": "已退回",
     "waiting": "待接单",
-    "archived": "归档"
+    "archived": "归档",
+    "unresolved": "待处理",
+    "resolved": "已解决"
   },
   "sign": {
     "approved": "批准",
@@ -83,6 +99,7 @@
     "main_doc": "主文档",
     "due": "截止时间",
     "source_item": "来源工作项",
+    "task_link": "飞书任务",
     "relation": "关系",
     "owner_session": "负责会话",
     "blocked_reason": "阻塞原因",

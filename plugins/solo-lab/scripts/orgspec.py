@@ -511,8 +511,22 @@ class Contract:
     def role(self, slot):
         return self.data["roles"][slot]
 
-    def name(self, kind, slot):
-        """The name a slot goes by in the reference template; binding tries it first."""
+    def state_flow(self, wid):
+        """What a type that is a state flow says of its states (1.1.6: 研究员任务, the space's built-in issue type,
+        which has no nodes and no scribe): {states: {slot: state id}, resolve_via, reopen_to}. None for a
+        type that is a node flow, as the other five are."""
+        return (self.data["types"].get(wid) or {}).get("state_flow")
+
+    def space_type(self, wid):
+        """The system identifier a type has in a space when it is not the slot's own: a built-in type."""
+        return (self.data["types"].get(wid) or {}).get("space_type") or wid
+
+    def name(self, kind, slot, wid=None):
+        """The name a slot goes by in the reference template; binding tries it first. A field or role slot
+        may go by another name on one type (wid): 研究员任务 calls its sender 提出方."""
+        own = self.spec.terms.get({"fields": "wi_field", "roles": "wi_role"}.get(kind), {}).get(wid) or {}
+        if slot in own:
+            return own[slot]
         if kind == "types":
             return self.spec.term("wi", slot)
         if kind == "fields":
@@ -572,6 +586,14 @@ class Contract:
         flow = d.get("flow") or {}
         arch, gate, freeze = flow.get("archive_node") or {}, flow.get("sign_gate") or {}, flow.get("freeze") or {}
         for wid, t in d["types"].items():
+            sf = t.get("state_flow")
+            if sf is not None:                         # a state flow has no nodes: no archive node, no scribe
+                ids = sf.get("states") or {}
+                if sorted(ids) != sorted(t.get("states", [])) or not all(isinstance(v, str) and v for v in ids.values()):
+                    problems.append("%s 是状态流，state_flow.states 要给它的每个状态槽位写一个状态标识" % wid)
+                if not isinstance(sf.get("resolve_via"), list) or not isinstance(sf.get("reopen_to"), str):
+                    problems.append("%s 的 state_flow 要有 resolve_via（列表）和 reopen_to" % wid)
+                continue
             if arch.get("role") not in t.get("roles", []) or arch.get("state") not in t.get("states", []):
                 problems.append("%s 要有归档节点的角色槽位 %s 和状态槽位 %s" % (wid, arch.get("role"), arch.get("state")))
         g = d["types"].get(gate.get("type")) or {}
@@ -827,9 +849,8 @@ def read_options(spec, section):
 
 
 def option_actions(option):
-    """What of the list an option does, as its registration kept it: irreversible; releases in a receipt or a
-    local decision state written by 1.0.4 or 1.0.5."""
-    return option.get("irreversible") or option.get("releases") or []
+    """What of the list an option does, as its registration kept it."""
+    return option.get("irreversible") or []
 
 
 def read_frozen(spec, section):

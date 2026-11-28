@@ -31,6 +31,7 @@ import datetime
 import fcntl
 import glob
 import hashlib
+import html
 import json
 import os
 import re
@@ -60,6 +61,8 @@ READ_COMMANDS = ("get", "next", "query", "mql", "trace", "status", "settled")
 TRUE_WORDS = {"是", "true", "True", "1", "yes", "要"}
 FALSE_WORDS = {"否", "false", "False", "0", "no", "不要"}
 RESEARCHER = "研究员"
+RESEARCHER_TAG = "[研究员]"                          # what the researcher's own session writes under (1.1.6)
+RUN = "python3.12 -I .claude/solo-lab/bin/"         # how a message names one of the project's own scripts
 FIRST_TASK = "packages/drafts/pmo/研究任务单-首条.md"    # the sheet init writes; the scribe registers it while the pool opens
 # Alg-p1, PMO-p0-router; a +0's slot and its work names: Alg-p0-01, Alg-p0-2101, Alg-p0-2101-3; and the names of
 # before 1.1.0 (Alg-p2-01), which pool.current_name reads as they are called now
@@ -250,7 +253,9 @@ class Ledger:
         self.nodes = wiki.get("nodes") or {}
         self.tenant = wiki.get("tenant_domain")
         self.caller, self.origin = who(root)        # the session that runs the script; None for the researcher's own
-        self.tag = (self.caller or {}).get("tag") or os.environ.get("SOLO_LAB_TAG", "[PMO-ledger]")
+        # the researcher's own session of a pooled project signs as itself (1.1.6: it was taken for the scribe)
+        own = RESEARCHER_TAG if self.caller is None and self.origin == "researcher" else "[PMO-ledger]"
+        self.tag = (self.caller or {}).get("tag") or os.environ.get("SOLO_LAB_TAG", own)
         self.planned = []
         self._me = None
 
@@ -393,8 +398,9 @@ class Ledger:
             self.planned.append(shown)
             print(("将执行：" if write else "将读取：") + shown)
             return None
+        ask = lambda: subprocess.run(argv, capture_output=True, text=True, timeout=120, input=stdin)
         try:
-            p = subprocess.run(argv, capture_output=True, text=True, timeout=120, input=stdin)
+            p = ask() if write else space.read_again(ask)      # a read that never reached the service is asked again
         except subprocess.TimeoutExpired:
             if write:
                 self.log(argv, "timeout", "")
@@ -461,6 +467,7 @@ class Ledger:
         flow = attr.get("template") or {}
         return {"type": self.wid_of(tkey), "type_key": tkey,
                 "state": (attr.get("work_item_status") or {}).get("name"),
+                "state_key": (attr.get("work_item_status") or {}).get("key"),
                 "flow": flow.get("name"), "flow_id": str(flow["id"]) if flow.get("id") is not None else None,
                 "name": attr.get("work_item_name"), "fields": fields}
 
@@ -884,7 +891,7 @@ class Sheet(Draft):
 # ------------------------------------------------------------- receipts
 # Receipts in packages/sent/ that are not a registration's: a delivery, an upload before its registration, a
 # step's output document, a note for the researcher (1.1.2). <ID>.json and its like are registrations.
-OTHER_RECEIPTS = ("reply-", "upload-", "attach-", "brief-")
+OTHER_RECEIPTS = ("reply-", "upload-", "attach-", "brief-", "page-")
 
 
 def brief_receipts(lg):
@@ -903,6 +910,46 @@ def brief_receipts(lg):
 
 def sent_dir(lg):
     return os.path.join(lg.root, "packages", "sent")
+
+
+def receipts(lg, prefix):
+    """The receipts packages/sent/<prefix>*.json, by file name; each carries _file, its path from the project."""
+    d, out = sent_dir(lg), []
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if name.startswith(prefix) and name.endswith(".json"):
+            rec = load_json(os.path.join(d, name))
+            if isinstance(rec, dict):
+                rec["_file"] = "packages/sent/%s" % name
+                out.append(rec)
+    return out
+
+
+def page_receipts(lg, item_id):
+    """The process documents hung under a work item (1.1.6, docs.py page): the receipts page-<ID>-<file>.json
+    that have a document."""
+    return [r for r in receipts(lg, "page-%s-" % item_id) if str(r.get("parent")) == str(item_id) and r.get("doc")]
+
+
+def field_documents(lg, item_id, label):
+    """The documents `docs.py attach` made for one link field of a work item, the oldest first: the versions of
+    that field. From the receipts attach-<ID>-…json that have a link."""
+    made = [r for r in receipts(lg, "attach-%s-" % item_id) if str(r.get("parent")) == str(item_id) and r.get("field") == label and r.get("doc")]
+    return sorted(made, key=lambda r: (r.get("created_at") or r.get("updated_at") or "", r["_file"]))
+
+
+def same_doc(a, b):
+    """Do two document links name one document? Compared by what follows /wiki/ or /docx/."""
+    token = lambda u: (re.search(r"/(?:wiki|docx)/([A-Za-z0-9]+)", u or "") or [None, None])[1]      # noqa: E731
+    return bool(token(a)) and token(a) == token(b)
+
+
+def receipt_holding(lg, url, skip=None):
+    """The receipt (its path from the project) that already keeps this document's link; None when no receipt
+    does. skip is the receipt of the command that asks."""
+    for rec in receipts(lg, ""):
+        if os.path.join(lg.root, rec["_file"]) != skip and same_doc(rec.get("doc"), url):
+            return rec["_file"]
+    return None
 
 
 def find_receipt(lg, path):
@@ -1113,9 +1160,8 @@ def update_receipt(lg, item_id, **values):
 # when the task is archived, terminated or deleted, and when the returned decision is rolled back to 待决定. A
 # file without it (1.1.4) is read with none.
 # Nothing else is kept. Not the expiry time: pool.expiry_hours reads org/decisions.md whenever it is needed,
-# here and in the inbox hook, so the two cannot disagree. And nothing is released: until 1.0.6 a "releases"
-# list held what decided decisions let the guard hook pass. A file written by 1.0.4 or 1.0.5 is read as far
-# as it still applies (load_gates) and loses the rest the next time it is written.
+# here and in the inbox hook, so the two cannot disagree. And nothing is released: no hook reads this file to
+# let a command pass. Whatever else the file holds is gone the next time it is written.
 GATES_VERSION = 3
 PRUNE_AFTER = datetime.timedelta(minutes=10)
 
@@ -1131,24 +1177,13 @@ def gates_path(root):
 
 
 def load_gates(root):
-    """The local decision state: the decisions still waiting. An empty one when the file is missing or
-    unreadable. What 1.0.4 and 1.0.5 kept beside them (releases, the expiry time) is left out; a waiting
-    decision's reopened_at becomes rolled_back_at, its expires_at goes, and an option's releases are its
-    irreversible."""
+    """The local decision state: the decisions still waiting and those returned. An empty one when the file is
+    missing or unreadable; what is no record of a decision is not read. A state as 1.0.4 or 1.0.5 wrote it is
+    not converted (1.1.6: no backward compatibility)."""
     data = load_json(gates_path(root), {})
     data = data if isinstance(data, dict) else {}
     pending = {str(k): v for k, v in (data.get("pending") or {}).items() if isinstance(v, dict)} \
         if isinstance(data.get("pending"), dict) else {}
-    for entry in pending.values():
-        entry.pop("expires_at", None)
-        since = entry.pop("reopened_at", None)
-        if since and not entry.get("rolled_back_at"):
-            entry["rolled_back_at"] = since
-        if entry.get("rolled_back_at"):
-            entry["default_applies"] = False
-        for option in entry.get("options") or []:
-            if isinstance(option, dict) and "releases" in option:
-                option.setdefault("irreversible", option.pop("releases"))
     returned = {str(k): v for k, v in (data.get("returned") or {}).items() if isinstance(v, dict)} \
         if isinstance(data.get("returned"), dict) else {}
     return {"version": GATES_VERSION, "updated_at": data.get("updated_at"), "pending": pending, "returned": returned}
@@ -1183,8 +1218,7 @@ def pending_entry(item_id, kinds, registered_at, rolled_back_at=None):
              "default": kinds.get("default"), "default_option": kinds.get("default_option"), "default_applies": default_applies,
              "executor": kinds.get("executor"), "researcher_action": kinds.get("researcher_action"), "due": kinds.get("due"),
              "sender": kinds.get("sender"),
-             "options": [dict({k: v for k, v in o.items() if k != "releases"}, irreversible=orgspec.option_actions(o))
-                         for o in kinds.get("options") or []],
+             "options": [dict(o, irreversible=orgspec.option_actions(o)) for o in kinds.get("options") or []],
              "frozen": kinds.get("frozen") or []}
     if rolled_back_at:
         entry["rolled_back_at"] = rolled_back_at
@@ -1391,17 +1425,46 @@ def doc_from_link(lg, link, given=False):
     return lg.doc_link(link if link.startswith("http") else None, None if link.startswith("http") else link)
 
 
-def main_document(lg, rec, doc, where, create, remember):
+def given_document(lg, url, where, parent, title, own=None):
+    """Stop unless the document named with --doc is the one this command would have made (1.1.6): under the node
+    the command creates it under, titled as the command titles it, and in no receipt yet. --doc is for the
+    document a run made without getting its link back; without the check any session could name a signed main
+    document or a frozen field's document and replace its text in place."""
+    m = re.search(r"/(?:wiki|docx)/([A-Za-z0-9]+)", url or "")
+    try:
+        data = lg.lark("wiki", "+node-get", "--node-token", m.group(1)) if m else None
+    except LedgerError as e:
+        raise LedgerError("读不到 --doc 给的文档 %s：%s" % (url, str(e).splitlines()[-1]))
+    if data is None:                                   # offline: nothing is read and nothing written
+        return
+    wrong = []
+    if parent and _find(data, ("parent_node_token",)) != parent:
+        w = where.strip()
+        wrong.append("它不在%s" % (w if w.endswith("下") else w + ("下" if re.search(r"[\u4e00-\u9fff”]$", w) else " 下")))
+    is_titled = (_find(data, ("title",)) or "").strip()
+    if title and is_titled != title:
+        wrong.append("它的标题是“%s”，这条命令建的文档叫“%s”" % (is_titled, title))
+    held = receipt_holding(lg, url, own)
+    if held:
+        wrong.append("它已经记在回执 %s 里" % held)
+    if wrong:
+        raise LedgerError("--doc 给的文档接不过来：%s。--doc 只用来接回上次建了、没拿到链接的那一份；确认没建成的，用 --doc new 重新建" % "；".join(wrong))
+
+
+def main_document(lg, rec, doc, where, create, remember, expect=None):
     """The /wiki/ link of the draft's document: given with --doc, kept in the receipt, or created now.
 
     create() makes the document and calls remember(docx=...) as soon as it exists;
     remember(**kw) updates the receipt. When docs +create timed out or answered
     without a link, the receipt keeps doc_unknown and the next run stops until --doc
     says what to do: --doc <链接> takes over the document found on the web, --doc new
-    creates another one.
+    creates another one. expect is (parent node, title, this command's receipt file): a document named with
+    --doc is held against them (given_document).
     """
     if doc and doc.strip().lower() != "new":
         url = doc_from_link(lg, doc, given=True)
+        if expect:
+            given_document(lg, url, where, *expect)
         remember(doc=url, doc_unknown=False)
         return url
     if rec.get("doc"):
@@ -1498,6 +1561,166 @@ def attach_receipt(lg, item_id, label, path, text):
     return target, rec if isinstance(rec, dict) else {}
 
 
+# ------------------------------------------------------------- 研究员任务 (1.1.6)
+# Something the researcher is to do by hand and that takes no decision. It is a work item of the space's built-in
+# issue type, which is a state flow: two states that matter, no node, no form, no hand-over, so nothing for the
+# scribe to hold a step against, and todo.py writes it for the session that asks. Each one is paired with a
+# Feishu task assigned to the researcher: the task is where he sees what waits for him and ticks it off, the
+# work item is what the ledger keeps. The work item's 飞书任务 field holds the task's link, the task carries the
+# work item's ID (todo_mark), each written once when they are made. He does not touch the work item: its state
+# follows what he says to the entry, what the session that asked finds done, or the task he ticked (todo.py sync).
+TODO = "todo"
+TASK_GUID = re.compile(r"[?&]guid=([0-9A-Fa-f-]{8,})")
+
+
+def todo_missing(lg):
+    """What this project still lacks to write a 研究员任务, in words; None when it can."""
+    cn = lg.spec.term("wi", TODO)
+    rebind = "跑 space.py feishu --target <项目目录> --live，核对后加 --apply"
+    if TODO not in lg.types:
+        return "空间里还没有“%s”类型：在空间配置的工作项管理里启用自带的缺陷类型，加上背景文档、提出方、所属工作项、飞书任务四个字段，再%s" % (cn, rebind)
+    lacking = [lg.contract.name("fields", f, TODO) for f in lg.contract.slots(TODO, "fields") if f not in (lg.field_keys.get(TODO) or {})]
+    if lacking or sorted(lg.states.get(TODO) or {}) != sorted(lg.contract.slots(TODO, "states")):
+        return "“%s”的绑定不全（%s）：%s" % (cn, "缺字段 " + "、".join(lacking) if lacking else "状态没对上", rebind)
+    if not (lg.nodes.get(TODO) or {}).get("node_token"):
+        return "知识库里还没有“%s”节点：请书记员运行 %sdocs.py ensure-node %s --apply" % (lg.spec.term("node", TODO), RUN, TODO)
+    lark = lg.ids.get("lark") or {}
+    if not (lark.get("todo_tasklist") or {}).get("guid") or not lark.get("researcher_open_id"):
+        return "feishu/ids.json 里还没有飞书任务清单或研究员的 open_id：%s" % rebind
+    return None
+
+
+def todo_mark(lg, item_id):
+    """What the Feishu task of a 研究员任务 carries (its extra, and its idempotency token): the space and the item."""
+    return "solo-lab:%s:%s" % (lg.key, item_id)
+
+
+def todo_resolved(lg, it):
+    """Is a 研究员任务 resolved? In its resolved state, or in a state on the way there (the built-in flow goes
+    Resolved, then Closed; one left at Resolved, by hand or by a run that stopped, counts)."""
+    sf = lg.contract.state_flow(TODO)
+    return it.get("state_key") in [sf["states"]["resolved"]] + list(sf.get("resolve_via") or [])
+
+
+def todo_move(lg, item_id, resolve=True):
+    """Take a 研究员任务 to its resolved state, or back to waiting, along the transitions the space's flow has.
+    Resolving passes through the contract's resolve_via: the space writes 完成日期 only in the last state.
+    Returns the item read back, None offline."""
+    sf = lg.contract.state_flow(TODO)
+    it = lg.item(item_id)
+    if it is None:                                     # offline: the commands only
+        lg.meegle("workflow", "transition-state", "--work-item-id", str(item_id), "--transition-id", "<流转 ID>", write=True)
+        return None
+    if resolve:
+        path = list(sf.get("resolve_via") or []) + [sf["states"]["resolved"]]
+        path = path[path.index(it["state_key"]) + 1:] if it["state_key"] in path else path
+    else:
+        path = [sf["reopen_to"]] if todo_resolved(lg, it) else []
+    for step in path:
+        got = lg.meegle("workflow", "list-state-transitions", "--work-item-id", str(item_id), "--work-item-type", lg.api(TODO),
+                        "--user-key", lg.me())
+        ways = {t.get("state_key"): t.get("id") for t in (got or {}).get("transition") or [] if isinstance(t, dict)}
+        if step not in ways:
+            raise LedgerError("#%s 转不到状态 %s（现在能转到：%s）。“%s”用空间自带的状态和流转，不要删改；改过的，在空间配置里恢复" % (
+                item_id, step, "、".join(str(k) for k in ways) or "无", lg.spec.term("wi", TODO)))
+        lg.meegle("workflow", "transition-state", "--work-item-id", str(item_id), "--transition-id", str(ways[step]), write=True)
+    after = lg.item(item_id) if lg.mode == "apply" else it
+    # read back: a run that resolves ends in the resolved state itself (one that stops on the way is an error
+    # here, though whoever reads the item later takes it for resolved); one that reopens ends in none of them
+    reached = after.get("state_key") == sf["states"]["resolved"] if resolve else not todo_resolved(lg, after)
+    if lg.mode == "apply" and not reached:
+        raise LedgerError("#%s 转完状态回读是“%s”，不是%s" % (item_id, after.get("state"), lg.spec.term("state", "resolved" if resolve else "unresolved")))
+    return after
+
+
+def todo_create(lg, title, doc, sender, source=None):
+    """Create a 研究员任务 with its three fields, the researcher in its roles; return its ID."""
+    tid, _ = space.flow_of(lg.snap, lg.bound_type(TODO)["type_key"])
+    fields = [{"field_key": "name", "field_value": title}] + ([{"field_key": "template", "field_value": str(tid)}] if tid else [])
+    fields += [lg.entry(TODO, "sender", sender), lg.entry(TODO, "main_doc", doc)]
+    if source:
+        fields.append(lg.entry(TODO, "source_item", str(source)))
+    owners = lg.role_owners(TODO)
+    if owners:
+        fields.append(owners)
+    out = lg.meegle("workitem", "create", "--work-item-type", lg.api(TODO), "--fields", json.dumps(fields, ensure_ascii=False), write=True)
+    if out is None:
+        return "<新工作项 ID>"
+    item_id = _find(out, ("work_item_id",))
+    if item_id in (None, ""):
+        raise WriteMaybeDone("研究员任务建了，但输出里没有工作项 ID：%s；先在网页上核对，不要重跑" % json.dumps(out, ensure_ascii=False)[:300])
+    return str(item_id)
+
+
+def todo_rows(lg):
+    """The 研究员任务 of the space that still wait, as [{id, name, state, by, doc, source, task}]."""
+    keys = lg.field_keys.get(TODO) or {}
+    states = {s.get("name"): s.get("id") for s in lg.space_type(TODO).get("states") or []}
+    sf = lg.contract.state_flow(TODO)
+    done = [sf["states"]["resolved"]] + list(sf.get("resolve_via") or [])
+    cond = "`work_item_status` NOT IN ('%s')" % lg.state(TODO, "resolved")
+    rows = query_all(lg, _select(lg, TODO, cond, [keys[f] for f in ("sender", "main_doc", "source_item", "task_link") if f in keys]))
+    out = [{"id": str(r.get("work_item_id")), "name": r.get("name"), "state": r.get("work_item_status"),
+            "resolved": states.get(r.get("work_item_status"), r.get("work_item_status")) in done,
+            "by": r.get(keys.get("sender")), "doc": r.get(keys.get("main_doc")), "source": r.get(keys.get("source_item")),
+            "task": r.get(keys.get("task_link"))} for r in rows]
+    return [r for r in out if not r["resolved"]]
+
+
+def task_guid(link):
+    """The guid of a Feishu task, from its applink (…/client/todo/detail?guid=…) or as it is."""
+    m = TASK_GUID.search(link or "")
+    return m.group(1) if m else ((link or "").strip() if re.fullmatch(r"[0-9A-Fa-f-]{8,}", (link or "").strip()) else None)
+
+
+def task_create(lg, item_id, summary, description, link=None):
+    """The Feishu task of a 研究员任务, assigned to the researcher, in the project's tasklist: (guid, link). The
+    idempotency token is the item's mark: a run that never got the answer makes no second task."""
+    lark = lg.ids.get("lark") or {}
+    body = {"summary": summary[:300], "description": description, "members": [{"id": lark.get("researcher_open_id"), "role": "assignee"}],
+            "tasklists": [{"tasklist_guid": (lark.get("todo_tasklist") or {}).get("guid")}],
+            "client_token": todo_mark(lg, item_id), "extra": todo_mark(lg, item_id)}
+    if link:
+        body["origin"] = {"platform_i18n_name": {"zh_cn": "Solo-Lab", "en_us": "Solo-Lab"},
+                          "href": {"url": link, "title": "%s #%s" % (lg.spec.term("wi", TODO), item_id)}}
+    out = lg.lark("task", "tasks", "create", "--data", json.dumps(body, ensure_ascii=False), write=True)
+    if out is None:
+        return "<飞书任务的 guid>", "<飞书任务的链接>"
+    task = ((out.get("data") or {}).get("task") or {}) if isinstance(out, dict) else {}
+    if not task.get("guid"):
+        raise WriteMaybeDone("飞书任务建了，但输出里没有 guid：%s；重跑同一条命令，幂等标记保证不会建出第二条" % json.dumps(out, ensure_ascii=False)[:300])
+    return task["guid"], task.get("url") or "https://applink.feishu.cn/client/todo/detail?guid=%s" % task["guid"]
+
+
+def task_of(lg, guid):
+    """A Feishu task read by its guid: {guid, summary, completed_at, extra, …}; {} offline."""
+    out = lg.lark("task", "tasks", "get", "--task-guid", guid)
+    return ((out.get("data") or {}).get("task") or {}) if isinstance(out, dict) else {}
+
+
+def task_done_at(task):
+    """When a Feishu task was completed, as an ISO time; None while it is open."""
+    ms = str((task or {}).get("completed_at") or "0")
+    if not ms.isdigit() or int(ms) == 0:
+        return None
+    return datetime.datetime.fromtimestamp(int(ms) / 1000).astimezone().isoformat(timespec="seconds")
+
+
+def task_set(lg, guid, done):
+    """Tick a Feishu task, or open it again; either twice is no error."""
+    lg.lark("task", "+complete" if done else "+reopen", "--task-id", guid, write=True)
+
+
+def tasks_ticked(lg):
+    """{guid: completed-at ISO} of the tasks in the project's tasklist that are completed; {} offline."""
+    guid = ((lg.ids.get("lark") or {}).get("todo_tasklist") or {}).get("guid")
+    if not guid:
+        return {}
+    out = lg.lark("task", "tasklists", "tasks", "--tasklist-guid", guid, "--completed", "--page-all", "--page-limit", "0")
+    items = ((out.get("data") or {}).get("items") or []) if isinstance(out, dict) else []
+    return {t["guid"]: task_done_at(t) for t in items if isinstance(t, dict) and t.get("guid") and task_done_at(t)}
+
+
 # ------------------------------------------------- tasks without a work item
 LOCAL_OPEN, LOCAL_DELIVERED, LOCAL_ACCEPTED = "执行中", "待验收", "已验收"
 
@@ -1588,6 +1811,35 @@ def text_digest(title, body):
     return hashlib.sha256(("%s\n%s" % (title, body)).encode("utf-8")).hexdigest()
 
 
+def body_digest(content):
+    """A digest of what a document says, from a docs +fetch answer's content: the title, every tag and all
+    white space left out. A comment anchored in the text adds a <span> and raises the document's revision
+    (measured 2026-11-27) but changes no word, so it changes nothing here; an edit of the text does."""
+    text = re.sub(r"<title\b[^>]*>.*?</title>", "", content or "", flags=re.S)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    return hashlib.sha256(re.sub(r"\s+", "", text).encode("utf-8")).hexdigest()
+
+
+def remote_digest(lg, url):
+    """body_digest of a document as it reads now; None when it cannot be read (offline, a preview's new link)."""
+    if lg.mode == "offline" or not re.match(r"https?://", url or ""):
+        return None
+    data = lg.lark("docs", "+fetch", "--doc", url)
+    return body_digest(doc_content(data)) if data is not None else None
+
+
+EDITED_ON_THE_WEB = ("%s在上次上传以后有人在网页上改过正文，没有覆盖。先把网页上的改动合进本地文件再重跑；"
+                     "确认网页上的改动不要了，加 --replace 重跑。")
+
+
+def unchanged_on_the_web(now, kept, what, replace=False):
+    """Stop when a document's text is no longer what the last upload left (kept, from the receipt): somebody
+    edited it on the web, and replacing it in place would lose that. Nothing is known without both digests;
+    --replace says the edit is to go."""
+    if now and kept and now != kept and not replace:
+        raise LedgerError(EDITED_ON_THE_WEB % what)
+
+
 def upload_receipt(lg, path, stem="upload"):
     """(path, receipt) of a draft's upload receipt packages/sent/upload-<draft file>.json; the receipt is {}
     when the draft was not uploaded. A note for the researcher keeps its own under brief-<draft file>.json."""
@@ -1654,7 +1906,8 @@ def must_be(lg, what, names=(), roles=(), seq=None, why="", any_claim=False):
     raise LedgerError("（%s）不能%s%s。" % (me.get("name"), what, "：" + why if why else ""))
 
 
-SESSION_TAG = r"\[[A-Za-z]+(?:\+[0-2]|-(?:router|ledger))\]"         # [Alg+1], [Alg+0]; the PMO's fixed members: [PMO-router], [PMO-ledger]
+# [Alg+1], [Alg+0]; the PMO's fixed members: [PMO-router], [PMO-ledger]; the researcher's own session: [研究员]
+SESSION_TAG = r"\[(?:[A-Za-z]+(?:\+[0-2]|-(?:router|ledger))|研究员)\]"
 P0_WORK_NAME = re.compile(r"^([a-z]+)-p0-(?:\d{3,}(?:-\d{1,2})?|\d+-\d{1,2})$")
 
 

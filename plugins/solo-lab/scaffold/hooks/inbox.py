@@ -63,13 +63,18 @@ The hook also:
   message breaks the dispatch norms; a +0 work name (Alg-p0-2101) stands for the
   claim that owns that work item;
 - reads inbox/<session name>.jsonl (and inbox/<role>.jsonl for one-session roles)
-  and adds one line saying who this session is.
+  and adds one line saying who this session is;
+- in a turn the researcher started in a session that carries the 研究员在用 flag,
+  tells it to end its reply with the line `notify.py focus note` prints (1.1.6);
+- takes the 研究员在用 flag off the other sessions it no longer holds for
+  (pool.focus_over: idle for 30 minutes, or idle while the researcher types here),
+  and has those with messages unread woken: the router is told to, the entry and a
+  +1 are told to ask the router (1.1.6).
 What a turn adds comes before the inbox and counts against the same context
 budget. The researcher's own session reads no inbox. This hook never blocks:
 problems go to stderr and the prompt goes through.
 Python 3.9 standard library only.
 """
-import fcntl
 import glob
 import json
 import os
@@ -82,52 +87,7 @@ import pool  # noqa: E402
 MAX_SHOWN = 20
 
 
-def key_of(msg):
-    return msg.get("id") or "%s|%s" % (msg.get("ts"), msg.get("text"))
-
-
-def peek_unread(path):
-    """Unread messages in path, oldest first; lines that are not JSON objects are skipped."""
-    if not os.path.isfile(path):
-        return []
-    out = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(msg, dict) and not msg.get("read"):
-                out.append(msg)
-    return out
-
-
-def mark_read(path, keys):
-    """Mark the messages with these keys read, under a lock; other lines are kept as they are."""
-    if not keys or not os.path.isfile(path):
-        return
-    with open(path + ".lock", "a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            with open(path, encoding="utf-8") as f:
-                lines = f.read().splitlines()
-            out = []
-            for line in lines:
-                try:
-                    msg = json.loads(line)
-                except ValueError:
-                    out.append(line)
-                    continue
-                if isinstance(msg, dict) and not msg.get("read") and key_of(msg) in keys:
-                    msg["read"] = True
-                    line = json.dumps(msg, ensure_ascii=False)
-                out.append(line)
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write("\n".join(out) + "\n")
-            os.replace(tmp, path)
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+key_of, peek_unread, mark_read = pool.inbox_key, pool.inbox_unread, pool.inbox_mark_read     # notify.py reads the inbox too
 
 
 def take_unread(path):
@@ -137,13 +97,7 @@ def take_unread(path):
     return msgs
 
 
-def describe(msg):
-    head = str(msg.get("ts", ""))[:16]
-    if msg.get("from"):
-        head += " 来自 %s" % msg["from"]
-    if msg.get("work_item"):
-        head += "，工作项 #%s" % msg["work_item"]
-    return "- %s：%s" % (head, str(msg.get("text") or "").strip())
+describe = pool.inbox_line
 
 
 def inbox_text(sources, used, budget=pool.CONTEXT_LIMIT, counts_only=False):
@@ -194,7 +148,17 @@ FIRST_TALK = "研究员来谈了。"           # no earlier message of theirs on
 BACK_AFTER = "研究员隔了 %d 分钟回来。"
 LIST_DUE = ("先回答研究员，再跑 python3.12 -I .claude/solo-lab/bin/ledger.py query queue，"
             "把待决定的决策和等研究员执行的决策附在末尾，每条一行：状态、事项、紧急程度、回复期限、执行方、要研究员亲手做的事、链接，"
-            "改过版的在事项后面写版本号；pool.py show 里的研究员任务清单和补位请求一起列，它们不算决策；清单里飞书项目的工作项合成一件事说，补位请求写明启动卡在哪个会话里。都没有就不附。")
+            "改过版的在事项后面写版本号；同一条命令列出的研究员任务和 pool.py show 里的补位请求一起列，它们不算决策：研究员任务写事项、谁提的和飞书任务的链接，"
+            "列着“已打勾，等对账”的先跑 todo.py sync 再列，补位请求写明启动卡在哪个会话里。都没有就不附。")
+# 1.1.6: a session the researcher is using says so at the end of every reply to him. The line is notify.py's, with
+# the clock and the count of that moment: the hook runs before the turn, the reply comes at its end.
+FOCUS_NOTE = ("本会话带着“研究员在用”的标记，研究员看不到它。回复研究员之前运行 python3.12 -I .claude/solo-lab/bin/notify.py focus note，"
+              "把它打印的那一行原样放在回复的最后，标记在的每一轮都带。研究员说“%s”：运行 notify.py focus close，照它的输出回复。"
+              % "”或“".join(pool.FOCUS_OFF))
+# 1.1.6: a flag is over once its session has been idle for 30 minutes, or is idle while the researcher types in
+# another session. What waited in its inbox waits for a turn: the router gives it one.
+WAKE = "%s 的“研究员在用”已解除（%s），它的收件箱里有 %d 条没读，没人叫起它就一直压着：现在给它发一条【通知】，请它处理收件箱里的留言。"
+WAKE_VIA = "%s 的“研究员在用”已解除（%s），它的收件箱里有 %d 条没读，没人叫起它就一直压着：这一轮给路由 %s 发一条【通知】，请它叫起 %s。"
 SOURCE_SHOWN = 80                     # characters of the sender's title shown
 # The local decision state ledger.py keeps (1.0.4): the decisions still waiting, with what each of them freezes.
 GATES_FILE = "gates.json"
@@ -429,8 +393,26 @@ def pool_prompt(data, policy, root):
         if not back:                                # say so when the researcher comes back
             pool.update_session(root, sid, lambda st: st.update({"focus_lapsed": True}))
     elif prev.get("focus_lapsed") and back and me["name"] not in (pl.get("focus") or {}):
-        parts.append("“研究员在用”的标记已因空闲 30 分钟失效。研究员接着和你谈的话，先重新运行 notify.py focus open --topic '…'。")
+        parts.append("“研究员在用”的标记已经解除（你空闲满 30 分钟，或者研究员去别的会话说话时你正空着）。研究员接着和你谈的话，先重新运行 notify.py focus open --topic '…'。")
         pool.update_session(root, sid, lambda st: st.pop("focus_lapsed", None))
+    if ok and back and me["name"] in (pl.get("focus") or {}):     # 1.1.6: the researcher is told the state in every reply
+        parts.append(FOCUS_NOTE)
+    if ok:                                          # 1.1.6: a flag that no longer holds is taken off by whoever's turn it is
+        hub_name = pool.fixed_name(policy, policy.get("router_role"))
+        ended = pool.end_focus(root, policy, me, pool.focus_over(root, policy, pl, me, at, back and not opened))
+        if me["name"] in (pl.get("wake") or {}):    # this session is awake now: its inbox is shown below
+            with pool.locked(root) as locked_pool:
+                locked_pool.get("wake", {}).pop(me["name"], None)
+        if hub:                                     # the router wakes them; it is asked once for each
+            with pool.locked(root) as locked_pool:
+                for gone in [n for n in locked_pool.get("wake", {}) if n not in locked_pool["claims"]]:
+                    del locked_pool["wake"][gone]    # released since: nobody to wake
+                waiting = [(n, w) for n, w in sorted(locked_pool.get("wake", {}).items()) if n != me["name"] and not w.get("asked")]
+                for _, w in waiting:
+                    w["asked"] = True
+            parts += [WAKE % (n, w.get("why"), w.get("unread") or 0) for n, w in waiting]
+        elif (entry or policy["agents"].get(me["role"], {}).get("rank") == 1) and hub_name:
+            parts += [WAKE_VIA % (n, why, unread, hub_name, n) for n, why, unread in ended if unread]
     if msg and ok:
         msg["from"] = pool.resolve(policy, pl, msg["from"]) if msg.get("from") else None
         mine = pool.addressed_to(policy, pl, msg, me)
@@ -452,12 +434,9 @@ def pool_prompt(data, policy, root):
     frozen = frozen_text(pending, load_pending(root, "returned", "returned_at"))
     if frozen:                                      # every pool session, every turn
         parts.append(frozen)
-    inbox = os.path.join(root, "inbox")
-    sources = [(os.path.join(inbox, me["name"] + ".jsonl"), "收件箱里", INBOX)]
-    if pool.role_limit(policy, me["role"]) == 1:
-        sources.append((os.path.join(inbox, me["role"] + ".jsonl"), "按角色的收件箱里", INBOX))
+    sources = list(zip(pool.inboxes(root, policy, me), ("收件箱里", "按角色的收件箱里"), (INBOX, INBOX)))
     if me["role"] == policy.get("entry_role"):
-        sources.append((os.path.join(inbox, "feishu.jsonl"), "研究员的飞书私聊里", FEISHU))
+        sources.append((os.path.join(root, "inbox", "feishu.jsonl"), "研究员的飞书私聊里", FEISHU))
     reminder = pool.reminder_line(policy, me)
     used = sum(len(p) for p in parts if p) + len(reminder)
     more, marks = inbox_text(sources, used, counts_only=opened)

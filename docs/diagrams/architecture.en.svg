@@ -67,7 +67,7 @@
   <circle cx="1144" cy="512" r="22" fill="#D9E5FF"/>
   <g transform="translate(1144,512)"><rect x="-7.5" y="-9.5" width="15" height="19" rx="2.8" fill="none" stroke="#2F6BE6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><line x1="-3.5" y1="-4" x2="3.5" y2="-4" fill="none" stroke="#2F6BE6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><line x1="-3.5" y1="0" x2="3.5" y2="0" fill="none" stroke="#2F6BE6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><line x1="-3.5" y1="4" x2="0.5" y2="4" fill="none" stroke="#2F6BE6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
   <text x="1182" y="496" font-size="17" font-weight="700" fill="#1C3D8F">Scribe PMO-p0-ledger</text>
-  <text x="1182" y="520" font-size="13" fill="#646A73">Only session that writes work items</text>
+  <text x="1182" y="520" font-size="13" fill="#646A73">Sole writer of the five workflow types</text>
   <text x="1182" y="541" font-size="13" fill="#646A73">Registers · confirms nodes · archives</text>
   </g>
 <g id="card-local">

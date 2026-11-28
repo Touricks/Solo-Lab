@@ -307,29 +307,6 @@ def tokenize(command):
     return tokens
 
 
-def substitutions(text):
-    """Return the inner text of $(...) and `...` found in a token."""
-    found, i = [], 0
-    while i < len(text):
-        if text.startswith("$(", i):
-            depth, j = 1, i + 2
-            while j < len(text) and depth:
-                if text[j] == "(":
-                    depth += 1
-                elif text[j] == ")":
-                    depth -= 1
-                j += 1
-            found.append(text[i + 2:j - 1] if depth == 0 else text[i + 2:])
-            i = j
-        elif text[i] == "`":
-            j = text.find("`", i + 1)
-            found.append(text[i + 1:] if j < 0 else text[i + 1:j])
-            i = len(text) if j < 0 else j + 1
-        else:
-            i += 1
-    return found
-
-
 def split_substitutions(text, heredoc=False, unclosed=None):
     """(text with each $(...) and `...` the shell would run replaced by $__SUB<n>, their inner texts).
     Inside single quotes and after a backslash they are plain text; a here-document body has no quotes.
@@ -794,7 +771,7 @@ def parse(command, cwd=None, _depth=0, _result=None):
         res.simple = False
         for body, quoted in bodies.values():          # $(...) in an unquoted here-document runs
             if not quoted:
-                for inner in substitutions(body):
+                for inner in split_substitutions(body, heredoc=True)[1]:   # 1.1.6: not a \` or a \$( the shell leaves as text
                     parse(inner, cwd, _depth + 1, res)
     unclosed = []
     text, subs = split_substitutions(strip_comments(text).replace("\\\n", " "), unclosed=unclosed)   # a trailing \ continues the line

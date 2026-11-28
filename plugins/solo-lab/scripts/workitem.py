@@ -467,7 +467,7 @@ def uploaded_document(lg, path, d, kind, rec, doc):
     author = d.author if core.SESSION_NAME.match(d.author or "") else "发出方的会话"
     rel = os.path.relpath(path, lg.root)
     if doc and doc.strip().lower() == "new":
-        raise core.LedgerError("书记员不建文档（1.1.0 起文档谁负责谁写）：请 %s 运行 docs.py upload %s --doc new --apply，再登记" % (author, rel))
+        raise core.LedgerError("书记员不建文档（建文档用 docs.py，谁都能做）：请 %s 运行 docs.py upload %s --doc new --apply，再登记" % (author, rel))
     if doc:
         return core.doc_from_link(lg, doc, given=True)
     if (rec or {}).get("doc"):
@@ -476,7 +476,7 @@ def uploaded_document(lg, path, d, kind, rec, doc):
         return "<主文档链接>"
     _, up = core.upload_receipt(lg, path)
     if not up.get("doc"):
-        raise core.LedgerError("这份草稿的文档还没上传：文档谁负责谁写，请 %s 先运行 python3.12 -I .claude/solo-lab/bin/docs.py upload %s --apply，再发登记请求" % (author, rel))
+        raise core.LedgerError("这份草稿的文档还没上传：书记员不传文档，请 %s 先运行 python3.12 -I .claude/solo-lab/bin/docs.py upload %s --apply，再发登记请求" % (author, rel))
     if up.get("sha256") and up["sha256"] != core.text_digest(*core.new_document(lg.spec, d, kind)):
         raise core.LedgerError("草稿在上传以后改过，文档里还是上传时的内容：请 %s 重新运行 python3.12 -I .claude/solo-lab/bin/docs.py upload %s --apply（文档链接不变），再登记" % (author, rel))
     return up["doc"]
@@ -552,7 +552,7 @@ def reply(lg, path, doc=None):
         raise core.LedgerError("#%s 已经是“%s”：工作项关闭以后不再重新交%s" % (parent_id, it["state"], spec.pkg(d.pid)))
     author = d.author or "承接方的会话"
     if doc and doc.strip().lower() == "new":
-        raise core.LedgerError("书记员不建文档（1.1.0 起文档谁负责谁写）：请 %s 运行 docs.py upload %s --doc new --apply，再 reply" % (author, rel))
+        raise core.LedgerError("书记员不建文档（建文档用 docs.py，谁都能做）：请 %s 运行 docs.py upload %s --doc new --apply，再 reply" % (author, rel))
     if doc:
         link = core.doc_from_link(lg, doc, given=True)
     elif lg.mode == "offline":
@@ -560,7 +560,7 @@ def reply(lg, path, doc=None):
     elif rec.get("doc") and rec.get("status") in ("uploaded", "created") and (rec.get("version") or 1) == d.version:
         link = rec["doc"]
     else:
-        raise core.LedgerError("这份%s的文档还没上传%s：文档谁负责谁写，请 %s 先运行 python3.12 -I .claude/solo-lab/bin/docs.py upload %s --apply，再请书记员 reply" % (
+        raise core.LedgerError("这份%s的文档还没上传%s：书记员不传文档，请 %s 先运行 python3.12 -I .claude/solo-lab/bin/docs.py upload %s --apply，再请书记员 reply" % (
             spec.pkg(d.pid), "（回执里是第 %s 版，草稿是第 %s 版）" % (rec.get("version") or 1, d.version) if rec.get("doc") else "", author, rel))
     lg.meegle("workitem", "update", "--work-item-id", parent_id, "--fields", json.dumps(
         [{"field_key": link_key, "field_value": link}]), write=True)
@@ -635,7 +635,7 @@ def attached(lg, item_id, it, wid, key, path):
     if rec.get("status") == "registered" and rec.get("doc"):
         print("%s 用的是 %s 上传的文档：%s" % (rel, rec.get("by") or "它的作者", rec["doc"]))
         return rec["doc"]
-    raise core.LedgerError("%s 还没上传，或者上传以后改过：书记员不上传文档（1.1.0 起文档谁负责谁写）。请这一步的负责会话运行 "
+    raise core.LedgerError("%s 还没上传，或者上传以后改过：书记员不上传文档。请写它的会话运行 "
                            "python3.12 -I .claude/solo-lab/bin/docs.py attach %s %s %s --apply，再重跑这条命令；"
                            "手里已经有文档链接的，直接写 --set %s=<文档链接>" % (rel, item_id, label, rel, label))
 
@@ -645,6 +645,76 @@ def attach_documents(lg, item_id, it, wid, sets):
     session uploaded (attached)."""
     return [(ref, {"field_key": v["field_key"], "field_value": attached(lg, item_id, it, wid, v["field_key"], v["upload"])}
              if "upload" in v else v) for ref, v in sets]
+
+
+# ------------------------------------------------------------- the versions of a link field (1.1.6)
+# A step's document is a new document with every version (docs.py attach), so a field that changed version
+# leaves the earlier ones beside the current one under the main document, and nothing says which counts. When
+# the scribe writes a link field, the field's documents are put in their places: the version the field now
+# holds under the main document, the field's other versions and the process documents that explain it
+# (docs.py page --field) directly under that version, one level deep. Where a document belongs follows from
+# the receipts and the field's value alone, and only a document that is elsewhere is moved, so the same value
+# written again finishes what a failed run left. Moving a node keeps its token: no link changes, and what
+# hangs under it goes along.
+GONE = re.compile(r"13101[23]|has been deleted|not found|token is invalid", re.I)
+
+
+def tidy_field(lg, item_id, it, wid, key, value):
+    """Put the documents of one link field where the value just written says they belong. Nothing moves when
+    the value is no document this item's `docs.py attach` made (a delivery, which lives in another item's tree
+    and is archived with it; a link written by hand). A document that could not be moved fails nothing: the
+    field is written all the same, and the message says how to finish."""
+    if lg.mode == "offline" or not value:
+        return
+    label = lg.label(wid, key)
+    versions = core.field_documents(lg, item_id, label)
+    current = next((r for r in versions if core.same_doc(r["doc"], value)), None)
+    if not current:
+        return
+    main, top = lg.node_of(lg.doc_url(item_id, it)), lg.node_of(current["doc"])
+    if not main or not top:
+        return
+    # the current version first: after a return to an earlier version it hangs under the one it replaces, and
+    # that one cannot be moved under its own child
+    wanted = [(current, main)] + [(r, top) for r in versions if r is not current] + [
+        (r, top) for r in core.page_receipts(lg, item_id) if r.get("field") == label]
+    moved, gone, failed = 0, [], []
+    for n, (rec, target) in enumerate(wanted):
+        node = lg.node_of(rec["doc"])
+        try:
+            data = lg.lark("wiki", "+node-get", "--node-token", node)
+            if data is not None and core._find(data, ("parent_node_token",)) == target:
+                continue
+            lg.lark("wiki", "+move", "--node-token", node, "--target-parent-token", target, write=True)
+            moved += 1
+        except core.LedgerError as e:
+            if GONE.search(str(e)):                    # deleted on the web page: nothing to place, and no failure
+                gone.append(rec["doc"])
+                continue
+            failed.append("%s（%s）" % (rec["doc"], str(e).strip().splitlines()[-1][:120]))
+            if n == 0:                                 # the others go under it: not before it is where it belongs
+                failed += [r["doc"] for r, _ in wanted[1:]]
+                break
+    done = lg.mode == "apply"
+    if moved and not failed:
+        print(("整理：“%s”的当前版挂在主文档下，它的旧版和过程文档挂在当前版下，移动了 %d 份（移动的是原节点，链接不变）。" if done
+               else "预览：会整理“%s”的文档，当前版挂在主文档下，旧版和过程文档挂在当前版下，要移动 %d 份。") % (label, moved))
+    if gone:
+        print("“%s”有 %d 份文档已经删除，跳过：%s" % (label, len(gone), "、".join(gone)))
+    if failed:
+        print("“%s”有 %d 份文档没移到位，字段已经写好，不受影响：\n  %s\n修好后重跑 python3.12 -I .claude/solo-lab/bin/workitem.py update %s --set %s --apply："
+              "值没变，不会重写字段，只接着整理。" % (label, len(failed), "\n  ".join(failed), item_id, core._quote("%s=%s" % (label, value))))
+
+
+def tidy_fields(lg, item_id, it, wid, sets):
+    """tidy_field for every link field among the values just written."""
+    for _, v in sets:
+        try:
+            link = lg.field(wid, v["field_key"]).get("field_type") == "link"
+        except (KeyError, orgspec.OrgSpecError, core.LedgerError):
+            link = False
+        if link:
+            tidy_field(lg, item_id, it, wid, v["field_key"], v["field_value"])
 
 
 def current_node(nodes, item_id, wanted=None):
@@ -971,6 +1041,7 @@ def confirm_step(lg, item_id, by=None, pairs=None, node=None, decision=None, wid
         print("预览：会确认 #%s 的“%s”（%s）。" % (item_id, cur["name"], cur["key"]))
         if note:
             lg.meegle("comment", "add", "--work-item-id", str(item_id), "--content", "%s %s" % (lg.tag, note), write=True)
+    tidy_fields(lg, item_id, it, wid, sets)                # 1.1.6: a link field's versions, each where the new value puts it
 
 
 def rollback(lg, item_id, to, reason, by=None, decision=None, wid_hint=None):
@@ -1075,7 +1146,9 @@ def reopen(lg, item_id):
 
 def update(lg, item_id, pairs, wid_hint=None):
     """Write field values. 阻塞原因 carries its date: setting it sets 阻塞开始日期 to today
-    unless given, clearing it clears both."""
+    unless given, clearing it clears both. A link field's documents are put in their places afterwards
+    (tidy_field, 1.1.6); a link field that holds the value already is not written again, only tidied: after a
+    signature every record of a write to a frozen field counts as a change, the same value included."""
     it, wid = core.typed_item(lg, item_id, wid_hint)
     sets = parse_sets(lg, wid, pairs)
     keys = lg.field_keys.get(wid) or {}
@@ -1087,8 +1160,14 @@ def update(lg, item_id, pairs, wid_hint=None):
         else:
             sets += parse_sets(lg, wid, ["blocked_since=%s" % datetime.date.today().isoformat()])   # local date
     sets = attach_documents(lg, item_id, it, wid, sets)
-    lg.meegle("workitem", "update", "--work-item-id", str(item_id), "--fields",
-              json.dumps([v for _, v in sets], ensure_ascii=False), write=True)
+    held = [(ref, v) for ref, v in sets if it is not None and v["field_value"] and str(v["field_key"]).startswith("field_")
+            and core.plain(it["fields"].get(v["field_key"])) == v["field_value"] and lg.field(wid, v["field_key"]).get("field_type") == "link"]
+    for ref, v in held:
+        print("“%s”已经是这个值，没有重写字段。" % lg.label(wid, v["field_key"]))
+    write = [v for ref, v in sets if (ref, v) not in held]
+    if write:
+        lg.meegle("workitem", "update", "--work-item-id", str(item_id), "--fields", json.dumps(write, ensure_ascii=False), write=True)
+    tidy_fields(lg, item_id, it, wid, sets)
 
 
 SESSION_TAG = re.compile(r"\s*" + core.SESSION_TAG)
@@ -1132,9 +1211,10 @@ def archive(lg, item_id, moved=False):
             # not confirmed to get it there: the researcher terminates it on the web page (the researcher,
             # 2026-11-20). The message says how to ask, since this is where a session learns that it must.
             raise core.LedgerError("#%s 还没走到最后一步“%s”：现在在“%s”。前面的步骤确认完再归档。\n这条工作项要是建错了、或者不做了，不要为了归档去确认前面的步骤，"
-                              "也不用写决策包：运行 python3.12 -I .claude/solo-lab/bin/todo.py add --for %s --terminate --text '<为什么不要它了>'，"
-                              "记进研究员任务清单，由研究员在网页上终止" % (
-                item_id, (last or {}).get("name") or "归档", "、".join(n["name"] for n in nodes if n["status"] == "doing") or "流程之外", item_id))
+                              "也不用写决策包：运行 %stodo.py add --for %s --text '在网页上终止 #%s' --why '<为什么不要它了>' --done-when '#%s 的状态是已终止'，"
+                              "记成一条研究员任务，由研究员在网页上终止" % (
+                item_id, (last or {}).get("name") or "归档", "、".join(n["name"] for n in nodes if n["status"] == "doing") or "流程之外",
+                core.RUN, item_id, item_id, item_id))
     key = "archive/%s" % (seq or "<序列>")
     if not moved:
         n = lg.nodes.get(key) if (lg.nodes.get(key) or {}).get("node_token") else None

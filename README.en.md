@@ -50,7 +50,7 @@ Once the plugin is installed, task materials are kept in the following four plac
 | --- | --- |
 | Claude Desktop | A section named after the Feishu Project space appears in the sidebar: 12 sessions by default, each taking one role |
 | Local directory | Task-related files (code, task package drafts, third-party libraries and so on) |
-| Feishu Project | The task ledger, with five types of work item: research task, same-sequence request, cross-sequence request, decision and feedback.<br>Once opened, each type of work item follows its node workflow |
+| Feishu Project | The task ledger, with five types of work item: research task, same-sequence request, cross-sequence request, decision and feedback.<br>Once opened, each type of work item follows its node workflow. There is one more type, the researcher task: something the user has to do by hand and that takes no decision. Each comes with a Feishu task, which the user ticks off |
 | Feishu Wiki | Task documents. It keeps the task packages of every stage |
 
 An overview of how Claude Desktop, Feishu Project and Feishu Wiki interact
@@ -205,7 +205,7 @@ The full guide is [docs/使用说明.md](docs/使用说明.md), in Chinese.
 **Only the scribe writes work items**
 
 - Problem: if a dozen project sessions could all change the task ledger, it would end up in a mess sooner or later, and nobody could tell who wrote what when something went wrong.
-- Our approach: creating work items and moving work item instances through their nodes are done by one session only, the scribe, through one script. A Feishu document is uploaded and revised by the session that wrote it, and the script only checks that it is the author; to create a work item or advance a node, a session must send the scribe a registration request. A hook in the project blocks the other sessions' write commands to Feishu Project.
+- Our approach: creating work items and moving work item instances through their nodes are done by one session only, the scribe, through one script. Any session can upload and revise a Feishu document, and the script records who uploaded each version; to put a document into effect, create a work item or advance a node, a session must send the scribe a registration request. The researcher task is the exception: the session that asks for one creates it directly. A hook in the project blocks the other sessions' write commands to Feishu Project.
 
 **Feishu Project is the reference for task progress**
 
@@ -245,4 +245,4 @@ The documents below are in Chinese.
 
 ## Version
 
-v1.1.5
+v1.1.6

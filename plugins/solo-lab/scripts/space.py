@@ -29,8 +29,10 @@ from concurrent.futures import ThreadPoolExecutor
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -56,11 +58,29 @@ class SpaceError(Exception):
     pass
 
 
+# What a command prints when the request never reached the service: the connection dropped, the name did not
+# resolve, the handshake timed out. Seen with both tools in one bad quarter of an hour (2026-11-27): four reads
+# of a binding failed that way, each a different one. A read is asked again; a write is not, it may have arrived.
+NOT_REACHED = re.compile(r'(?:http request|dial tcp|(?:Post|Get) "https?://)[^\n]*(?:EOF|no such host|connection reset|connection refused|'
+                         r"i/o timeout|handshake timeout)")
+READ_TRIES = 3
+
+
+def read_again(run):
+    """run() gives a finished process. Ask again, twice at most, while what it printed says the request never
+    reached the service (NOT_REACHED). Returns the last process."""
+    for attempt in range(READ_TRIES):
+        p = run()
+        if p.returncode == 0 or attempt == READ_TRIES - 1 or not NOT_REACHED.search((p.stderr or "") + (p.stdout or "")):
+            return p
+        time.sleep(1 + 2 * attempt)
+
+
 def call(argv, timeout=60):
     """Run one read-only meegle command and parse its JSON. Tests replace this function."""
     cmd = ["meegle", *argv, "--format", "json"]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = read_again(lambda: subprocess.run(cmd, capture_output=True, text=True, timeout=timeout))
     except (OSError, subprocess.TimeoutExpired) as e:
         raise SpaceError("运行不了 %s：%s" % (" ".join(cmd[:3]), e))
     if p.returncode != 0:
@@ -123,8 +143,12 @@ def node_record(n):
 
 
 def read_flow(key, type_key, flow_name):
-    """One flow's nodes, read from any work item of that flow; None when it has none yet."""
-    mql = "SELECT `work_item_id` FROM `%s`.`%s` WHERE `template` = '%s' LIMIT 1" % (
+    """One flow's nodes, read from the newest work item of that flow; None when it has none yet.
+
+    A work item keeps the version of the flow it was made with: after the flow is changed in the space, only items
+    made since (or upgraded on the web page) go by the new one. So the newest item is asked for by name; left to
+    itself the query returns them in no particular order (seen on the template space, 2026-11-28)."""
+    mql = "SELECT `work_item_id` FROM `%s`.`%s` WHERE `template` = '%s' ORDER BY `work_item_id` DESC LIMIT 1" % (
         key, type_key, flow_name.replace("\\", "\\\\").replace("'", "\\'"))
     data = call(["workitem", "query", "--project-key", key, "--mql", mql])
     groups = data.get("data") if isinstance(data, dict) else None
@@ -136,12 +160,17 @@ def read_flow(key, type_key, flow_name):
                     item = (f.get("value") or {}).get("long_value")
     if not item:
         return None
-    nodes, last = paged(["workflow", "get-node", "--project-key", key, "--work-item-id", str(item)])
+    try:
+        nodes, last = paged(["workflow", "get-node", "--project-key", key, "--work-item-id", str(item)])
+    except SpaceError as e:
+        if re.search(r"NotWorkflowMode|not workflow mode", str(e)):     # a state flow (1.1.6): it has states, no nodes
+            return {"read_from": str(item), "mode": "state", "nodes": None}
+        raise
     return {"read_from": str(item), "version": (last.get("workflow_template") or {}).get("template_version"),
             "nodes": ordered([node_record(n) for n in nodes])}
 
 
-def read_type(key, t):
+def read_type(key, t, state_flow=False):
     type_key = t["type_key"]
     fields, _ = paged(["workitem", "meta-fields", "--project-key", key, "--work-item-type", type_key])
     roles, _ = paged(["workitem", "meta-roles", "--project-key", key, "--work-item-type", type_key])
@@ -167,13 +196,16 @@ def read_type(key, t):
     rec["roles"] = [{"role_id": r.get("role_id"), "role_name": r.get("role_name")} for r in roles]
     for flow in rec["flows"].values():
         got = read_flow(key, type_key, flow["name"])
-        flow.update(got or {"nodes": None})
+        # No work item to read it from says nothing of how the type moves: one the contract has as a state flow
+        # is taken for one (1.1.6), so that a space made from the template is not told to register an item first.
+        flow.update(got or ({"mode": "state", "nodes": None} if state_flow else {"nodes": None}))
     return type_key, rec
 
 
-def snapshot(project, wanted=None, workers=4):
+def snapshot(project, wanted=None, workers=4, state_flows=()):
     """What the space has. project: {project_key, simple_name, name}. wanted(type) says which
-    enabled types to read in full; by default every type that can hold work items."""
+    enabled types to read in full; by default every type that can hold work items. state_flows: the system
+    identifiers of the types the contract has as state flows (state_flows_of)."""
     key = project["project_key"]
     types = call(["workitem", "meta-types", "--project-key", key]).get("list") or []
     snap = {"schema": SNAPSHOT_SCHEMA, "project_key": key, "simple_name": project.get("simple_name"),
@@ -188,18 +220,23 @@ def snapshot(project, wanted=None, workers=4):
         else:
             read.append(t)
     with ThreadPoolExecutor(max_workers=workers) as pool:        # independent read-only requests
-        snap["types"] = dict(pool.map(lambda t: read_type(key, t), read))
+        snap["types"] = dict(pool.map(lambda t: read_type(key, t, t.get("api_name") in state_flows), read))
     return snap
 
 
 def wanted_by(contract, maps=None, old=None):
     """Read in full only the types that can fill a type slot: by identifier, name, --map or
     the binding made last time (old)."""
-    names = set(contract.types()) | {contract.name("types", t) for t in contract.types()}
+    names = set(contract.types()) | {contract.name("types", t) for t in contract.types()} | {contract.space_type(t) for t in contract.types()}
     names |= {v for k, v in (maps or {}).items() if "." not in k}
     names |= {t.get("type_key") for t in ((old or {}).get("types") or {}).values()}
     names.discard(None)
     return lambda t: bool(names & {t.get("api_name"), t.get("name"), t.get("type_key")})
+
+
+def state_flows_of(contract):
+    """The system identifiers of the space types the contract has as state flows."""
+    return {contract.space_type(t) for t in contract.types() if contract.state_flow(t) is not None}
 
 
 # ---------------------------------------------------------------- lookup
@@ -260,12 +297,12 @@ def bind(contract, snap, old=None, maps=None):
         elif kept in space:
             hits = [kept]
         else:
-            hits = [k for k, t in space.items() if t.get("api_name") == wid] or \
+            hits = [k for k, t in space.items() if t.get("api_name") == contract.space_type(wid)] or \
                    [k for k, t in space.items() if t.get("name") == want]
         if len(hits) != 1:
-            off = [t for t in snap.get("disabled_types") or [] if wid == t.get("api_name") or want == t.get("name")]
+            off = [t for t in snap.get("disabled_types") or [] if contract.space_type(wid) == t.get("api_name") or want == t.get("name")]
             if off:
-                problems.append([want, "空间里这个类型是停用的", "在空间配置里启用“%s”" % want])
+                problems.append([want, "空间里这个类型是停用的", "在空间配置的工作项管理里启用“%s”" % (off[0].get("name") or want)])
             elif hits:
                 problems.append([want, "空间里有 %d 个对得上的类型" % len(hits), "用 `--map %s=<type_key>` 指明用哪一个" % wid])
             else:
@@ -284,7 +321,7 @@ def _bind_fields(contract, wid, t, old, maps, out, problems):
     custom = [f for f in t.get("fields") or [] if str(f.get("field_key") or "").startswith("field_")]
     by_key = {f["field_key"]: f for f in custom}
     for slot in contract.slots(wid, "fields"):
-        d, name = contract.field(slot), contract.name("fields", slot)
+        d, name = contract.field(slot), contract.name("fields", slot, wid)
         label = "%s的“%s”" % (contract.name("types", wid), name)
         asked, kept = maps.get("%s.%s" % (wid, slot)), ((old.get("field_keys") or {}).get(wid) or {}).get(slot)
         if asked:
@@ -320,7 +357,7 @@ def _bind_roles(contract, wid, t, old, out, problems):
     roles = t.get("roles") or []
     ids = {r.get("role_id") for r in roles}
     for slot in contract.slots(wid, "roles"):
-        name = contract.name("roles", slot)
+        name = contract.name("roles", slot, wid)
         kept = ((old.get("roles") or {}).get(wid) or {}).get(slot)
         hits = [kept] if kept in ids else ([slot] if slot in ids else [r["role_id"] for r in roles if r.get("role_name") == name])
         if len(hits) != 1:
@@ -337,10 +374,14 @@ def _bind_states(contract, wid, t, old, out, problems):
     states = t.get("states") or []
     by_id = {s["id"]: s for s in states}
     named = lambda n: [s for s in states if s.get("name") == n]  # noqa: E731
+    given = (contract.state_flow(wid) or {}).get("states") or {}    # a state flow names its states by their ids
     for slot in contract.slots(wid, "states"):
         names = contract.names("states", slot)
         kept = (((old.get("states") or {}).get(wid) or {}).get(slot) or {}).get("id")
-        hits = [by_id[kept]] if kept in by_id else next((named(n) for n in names if named(n)), [])
+        if slot in given:
+            hits, names = ([by_id[given[slot]]] if given[slot] in by_id else []), [given[slot]]
+        else:
+            hits = [by_id[kept]] if kept in by_id else next((named(n) for n in names if named(n)), [])
         if len(hits) != 1:
             problems.append(["%s的状态“%s”" % (contract.name("types", wid), names[0]),
                              "空间里没有" if not hits else "有 %d 个同名的状态" % len(hits),
@@ -362,6 +403,15 @@ def check(contract, snap, binding):
         cn = contract.name("types", wid)
         role_ids = set(((binding.get("roles") or {}).get(wid) or {}).values())
         scribe = ((binding.get("roles") or {}).get(wid) or {}).get(arch["role"])
+        sf = contract.state_flow(wid)
+        if sf is not None:                               # a state flow: the states the scripts move through, nothing of nodes
+            have = {s["id"] for s in t.get("states") or []}
+            lacking = [s for s in list(sf.get("resolve_via") or []) + [sf.get("reopen_to")] if s and s not in have]
+            if lacking:
+                problems.append([cn, "状态流里没有状态 %s" % "、".join(lacking), "%s：这个类型用空间自带的状态和流转，不要删改" % MAINTAINER])
+            if any(f.get("nodes") is not None for f in (t.get("flows") or {}).values()):     # read from a work item: it has nodes
+                problems.append([cn, "这个类型在空间里是节点流程，约定里是状态流", "%s：这个类型要用状态流，脚本按状态转它" % MAINTAINER])
+            continue
         if not t.get("flows"):
             problems.append([cn, "读不到流程", "%s：这个类型要是节点模式，至少有一个流程" % MAINTAINER])
         for tid, flow in (t.get("flows") or {}).items():
@@ -474,6 +524,9 @@ def flows_md(snap, binding=None, types=None):
         for tid, flow in (t.get("flows") or {}).items():
             title = t["name"] if len(t["flows"]) == 1 else "%s：%s" % (t["name"], flow.get("name"))
             lines += ["### %s" % title, ""]
+            if flow.get("mode") == "state":
+                lines += ["状态流，没有节点：状态见下面这个类型的“状态”一行。", ""]
+                continue
             if flow.get("nodes") is None:
                 lines += ["这个流程还没有工作项，流程图读不到；登记第一条以后重读。", ""]
                 continue
@@ -521,6 +574,9 @@ def structure_md(snap):
         for flow in (t.get("flows") or {}).values():
             many = len(t["flows"]) > 1
             lines += ["### 流程%s" % ("：" + flow["name"] if many else ""), ""]
+            if flow.get("mode") == "state":
+                lines += ["状态流，没有节点。", ""]
+                continue
             if flow.get("nodes") is None:
                 lines += ["这个流程还没有工作项，流程图读不到。", ""]
                 continue
@@ -678,7 +734,7 @@ def main(argv=None):
     contract = orgspec.Contract(spec)
     try:
         if args.cmd == "export":
-            snap = snapshot(find_project(args.space), wanted_by(contract))
+            snap = snapshot(find_project(args.space), wanted_by(contract), state_flows=state_flows_of(contract))
             write(os.path.abspath(args.out), dump_json(snap))
             binding, _ = bind(contract, snap)
             for note in check(contract, snap, binding)[1]:
@@ -687,7 +743,7 @@ def main(argv=None):
                   "  space.py show --snapshot %s structure" % (snap.get("space_name"), args.out, args.out))
             return 0
         if args.cmd == "check" and args.space:
-            snap = snapshot(find_project(args.space), wanted_by(contract))
+            snap = snapshot(find_project(args.space), wanted_by(contract), state_flows=state_flows_of(contract))
             binding, problems = bind(contract, snap)
             more, notes = check(contract, snap, binding)
             print("空间“%s”（simple_name %s，project_key %s）。只读了飞书，没写任何文件。" % (
@@ -713,7 +769,7 @@ def main(argv=None):
                 raise SpaceError("feishu/ids.json 里没有 project_key：先跑 space.py feishu --live --apply 找到项目空间")
             old = load_json(os.path.join(fdir, "space.json"))
             snap = snapshot({"project_key": m["project_key"], "simple_name": m.get("simple_name"), "name": m.get("space_name")},
-                            wanted_by(contract, old=binding_of(ids)))
+                            wanted_by(contract, old=binding_of(ids)), state_flows=state_flows_of(contract))
             for line in diff(old, snap) if old else []:
                 print("变化：" + line)
             if args.apply:

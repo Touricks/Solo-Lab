@@ -32,7 +32,7 @@ the expiry time read from org/decisions.md, and which decisions 到期默认 may
 
     .claude/state/pool.json            claims, permits, pending, tombstones, work item
                                        owners, refill requests, focus flags, re-attach notes,
-                                       the researcher's to-dos (todos: n, text, item, done_when, by, at)
+                                       the researcher's tasks until Feishu has them and whoever asked has heard (todos: n, text, by, at, work_item, task …)
     .claude/state/sessions/<id>.json   one session's status, written by its own hooks
     .claude/logs/dispatch.jsonl        messages seen, claims, releases, refills, queued decisions
                                        the entry was told about
@@ -80,7 +80,7 @@ BYPASS_MODES = ("bypassPermissions", "dontAsk")
 DESK_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
 LIST_KEYS = ("permits", "pending", "tombstones", "refills", "reattach", "todos")
-DICT_KEYS = ("owners", "focus")
+DICT_KEYS = ("owners", "focus", "wake")
 
 
 class PoolError(Exception):
@@ -117,7 +117,7 @@ POOL_VERSION = 2                      # 2: sessions are named as 1.1.0 names the
 
 def empty():
     return {"version": POOL_VERSION, "claims": {}, "permits": [], "pending": [], "tombstones": [], "owners": {},
-            "refills": [], "focus": {}, "reattach": [], "todos": []}
+            "refills": [], "focus": {}, "reattach": [], "todos": [], "wake": {}}
 
 
 def save_json(path, obj):
@@ -331,9 +331,9 @@ def expiry_hours(root):
 
 
 def rolled_back(entry):
-    """When a waiting decision was rolled back to 待决定 after the researcher had decided it: rolled_back_at
-    (reopened_at in a local decision state written by 1.0.4 or 1.0.5). None when it never was."""
-    return entry.get("rolled_back_at") or entry.get("reopened_at") or None
+    """When a waiting decision was rolled back to 待决定 after the researcher had decided it: rolled_back_at.
+    None when it never was."""
+    return entry.get("rolled_back_at") or None
 
 
 def takes_default(entry):
@@ -1407,6 +1407,140 @@ def load_json(path, default):
 
 
 # ------------------------------------------------------- inbox & focus
+def inbox_key(msg):
+    return msg.get("id") or "%s|%s" % (msg.get("ts"), msg.get("text"))
+
+
+def inbox_unread(path):
+    """Unread messages in path, oldest first; lines that are not JSON objects are skipped."""
+    if not os.path.isfile(path):
+        return []
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(msg, dict) and not msg.get("read"):
+                out.append(msg)
+    return out
+
+
+def inbox_mark_read(path, keys):
+    """Mark the messages with these keys read, under a lock; other lines are kept as they are."""
+    if not keys or not os.path.isfile(path):
+        return
+    with open(path + ".lock", "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+            out = []
+            for line in lines:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    out.append(line)
+                    continue
+                if isinstance(msg, dict) and not msg.get("read") and inbox_key(msg) in keys:
+                    msg["read"] = True
+                    line = json.dumps(msg, ensure_ascii=False)
+                out.append(line)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write("\n".join(out) + "\n")
+            os.replace(tmp, path)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def inbox_line(msg):
+    head = str(msg.get("ts", ""))[:16]
+    if msg.get("from"):
+        head += " 来自 %s" % msg["from"]
+    if msg.get("work_item"):
+        head += "，工作项 #%s" % msg["work_item"]
+    return "- %s：%s" % (head, str(msg.get("text") or "").strip())
+
+
+def inboxes(root, policy, claim):
+    """The inbox files of a session: its own, and its role's when the role has one session. One file where the
+    two are the same file: Alg-p1.jsonl and alg-p1.jsonl are, on a file system that does not tell upper case
+    from lower (macOS by default), and until 1.1.5 such a session was shown every message twice."""
+    box = os.path.join(root, "inbox")
+    paths = [os.path.join(box, claim["name"] + ".jsonl")]
+    if role_limit(policy, claim.get("role")) == 1:
+        by_role = os.path.join(box, claim["role"] + ".jsonl")
+        if not (os.path.exists(paths[0]) and os.path.exists(by_role) and os.path.samefile(paths[0], by_role)):
+            paths.append(by_role)
+    return paths
+
+
+# What the researcher says to end a focus at once. The note names the first; a session takes either.
+FOCUS_OFF = ("谈完了", "结束")
+FOCUS_NOTE = ("本会话现在是“研究员在用”：别的会话发来的任务只进收件箱，不会叫起我%s。我空闲满 %d 分钟这个状态自动解除，按现在算是 %s；"
+              "你到别的会话说话时我正空着，也会解除。要马上解除，说“%s”。")
+FOCUS_IDLE_OUT = "空闲满 %d 分钟" % (FOCUS_IDLE.total_seconds() // 60)
+FOCUS_LEFT = "研究员到 %s 说话了"
+
+
+def focus_note(root, policy, pl, claim, at=None):
+    """The line a session the researcher is using ends every reply to the researcher with (1.1.6): the state, what
+    it means for the other sessions, when it ends by itself and what to say to end it now. None when the session
+    carries no flag. The researcher saw none of this: two sessions kept what others sent them for 12 and 41
+    minutes while he thought the work went on (2026-11-27). The clock is this moment plus FOCUS_IDLE, so the
+    session asks for the line right before it answers; it is local time, as the researcher reads it."""
+    if claim["name"] not in (pl.get("focus") or {}):
+        return None
+    waiting = sum(len(inbox_unread(p)) for p in inboxes(root, policy, claim))
+    until = ((at or now()) + FOCUS_IDLE).astimezone()
+    return FOCUS_NOTE % ("（现在压着 %d 条）" % waiting if waiting else "", FOCUS_IDLE.total_seconds() // 60,
+                         until.strftime("%H:%M"), FOCUS_OFF[0])
+
+
+def focus_over(root, policy, pl, me, at, here=False):
+    """[(session name, why)]: the other sessions whose 研究员在用 flag no longer holds, seen from the turn of me
+    (None: from a command nobody's turn runs).
+    A flag stands for "the researcher is in that session". It is over once the session has been idle for
+    FOCUS_IDLE, and, when the researcher types in this session (here), once it is idle at all: he is here, not
+    there. A session still busy with what he asked keeps its flag. Until 1.1.5 only the session's own next turn
+    found its flag lapsed, so what waited in its inbox waited until somebody wrote to it again (41 minutes once,
+    11 of them after the flag had lapsed, 2026-11-27)."""
+    out = []
+    for name in sorted(pl.get("focus") or {}):
+        claim = pl["claims"].get(name)
+        if name == (me or {}).get("name") or not claim:
+            continue
+        st = load_session(root, claim.get("session_id") or "")
+        if focus_expired(st, at):
+            out.append((name, FOCUS_IDLE_OUT))
+        elif here and st.get("status") in ("idle", "idle_bg", "offline"):
+            out.append((name, FOCUS_LEFT % me["name"]))    # here is said of a session's own turn
+    return out
+
+
+def end_focus(root, policy, me, over):
+    """Take the flags of focus_over off, under the lock. Returns [(name, why, unread)] for those this call took
+    off: each session is told when the researcher comes back to it (focus_lapsed), and one with messages unread
+    goes onto the list of sessions to wake, which the router's turns read until that session has had a turn."""
+    done = []
+    with locked(root) as pl:
+        for name, why in over:
+            claim = pl["claims"].get(name)
+            if name not in pl.get("focus", {}) or not claim:
+                continue
+            del pl["focus"][name]
+            unread = sum(len(inbox_unread(p)) for p in inboxes(root, policy, claim))
+            if unread:
+                pl.setdefault("wake", {})[name] = {"at": stamp(), "why": why, "unread": unread}
+            done.append((name, why, unread, claim.get("session_id") or ""))
+    for name, why, unread, sid in done:
+        update_session(root, sid, lambda st: st.update({"focus_lapsed": True}))
+        log_event(root, {"event": "focus_expired", "name": name, "why": why, "seen_by": (me or {}).get("name"), "unread": unread})
+    return [d[:3] for d in done]
+
+
 def append_inbox(root, role, msg):
     path = os.path.join(root, "inbox", role + ".jsonl")
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1473,7 +1607,12 @@ def open_todos(pl):
     return [t for t in pl.get("todos", []) if isinstance(t.get("n"), int)]
 
 
-ITEM_KINDS = {"terminate": "终止", "delete": "删除"}          # what the researcher is asked to do with a work item
+def stale_todo(t):
+    """Was this line written before 1.1.6? It has no work item and lacks what a 研究员任务 is made of (why, and
+    when it counts as done), so nothing carries it to Feishu: whoever knows the matter writes it again."""
+    return not t.get("work_item") and not ((t.get("why") or "").strip() and (t.get("done_when") or "").strip())
+
+
 
 def main(argv=None):
     """`pool.py <command>`: the commands are in pool_cmd.py. The hooks load this file on every tool call and

@@ -55,7 +55,7 @@ import feishu_cmd as fc  # noqa: E402
 import pool  # noqa: E402
 
 TMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
-POLICY_VERSION = 11
+POLICY_VERSION = 12
 
 
 def glob_regex(pattern):
@@ -159,6 +159,9 @@ def as_needed(policy, c):
 
 
 DOC_DOMAINS = ("docs", "wiki", "drive", "markdown")      # where documents live: written through docs.py only (1.1.0)
+# What a session does with a command only the researcher runs (1.1.6: a 研究员任务 says what, why and when it counts as done).
+ASK_RESEARCHER = ("把它记成一条研究员任务：python3.12 -I .claude/solo-lab/bin/todo.py add --text '<完整命令>' "
+                  "--why '<为什么要跑，不跑会卡住什么>' --done-when '<跑完怎么算数>'。")
 AS_HINT = {"user": "知识库、文档和云空间的命令用研究员身份，带 --as user",
            "bot": "收发消息和订阅事件用机器人身份，带 --as bot"}
 NO_SUBCOMMAND = ("看不出这条 %s 命令的子命令，没法判断它是读还是写：把子命令和参数直接写出来，查看帮助用 --help。"
@@ -170,9 +173,9 @@ def check_lark(inv, c, who, policy, data, soft, rewritable):
     if c["help"]:
         return Verdict("allow", "查看帮助"), None
     if c["yes"]:                                      # 1.1.0: no session has a high-risk command of its own any more
-        return Verdict("deny", "带 --yes 的命令只能由研究员本人执行。不要自己加 --yes；把完整命令记进研究员任务清单：python3.12 -I .claude/solo-lab/bin/todo.py add --text '<完整命令，和为什么要跑>'。"), None
+        return Verdict("deny", "带 --yes 的命令只能由研究员本人执行。不要自己加 --yes；" + ASK_RESEARCHER), None
     if c["tier"] == "high-risk-write":
-        return Verdict("deny", "%s 是 high-risk-write，只能由研究员本人执行。把完整命令记进研究员任务清单：python3.12 -I .claude/solo-lab/bin/todo.py add --text '<完整命令，和为什么要跑>'。" % key), None
+        return Verdict("deny", "%s 是 high-risk-write，只能由研究员本人执行。" % key + ASK_RESEARCHER), None
     if c["dry_run"]:
         return Verdict("allow", "--dry-run 只预览"), None
     new_args = None
@@ -191,8 +194,9 @@ def check_lark(inv, c, who, policy, data, soft, rewritable):
     if not c["pos"]:
         return refuse(who, data, NO_SUBCOMMAND % "lark-cli"), None
     if c["pos"][0] in DOC_DOMAINS:
-        return refuse(who, data, "（%s）不能直接执行写命令 %s。文档谁负责谁写，但只经文档脚本：上传用 docs.py upload，修订用 docs.py revise，"
-                                 "状态包和交接记录用 docs.py status-block、append，简版决策用 docs.py brief；要删的文档记进研究员任务清单（todo.py add）。" % (name, key)), new_args
+        return refuse(who, data, "（%s）不能直接执行写命令 %s。建文档谁都能做，但只经文档脚本：上传用 docs.py upload，修订用 docs.py revise，"
+                                 "要研究员读的支撑材料用 docs.py page，状态包和交接记录用 docs.py status-block、append，简版决策用 docs.py brief。"
+                                 "被新版换下的字段文档不用删，书记员填字段时会挂到新版下面；确实要删的，记成研究员任务（todo.py add）。" % (name, key)), new_args
     return refuse(who, data, "（%s）不能执行写命令 %s：这个角色没有这条飞书写命令。" % (name, key)), new_args
 
 
@@ -201,7 +205,7 @@ def check_meegle(inv, c, who, data, soft, rewritable):
     if c["help"]:
         return Verdict("allow", "查看帮助"), None
     if c["tier"] == "admin":
-        return Verdict("deny", "%s 属于登录、诊断上报或配置类命令，只能由研究员本人执行。确实要跑的，把完整命令记进研究员任务清单：python3.12 -I .claude/solo-lab/bin/todo.py add --text '<完整命令，和为什么要跑>'。" % key), None
+        return Verdict("deny", "%s 属于登录、诊断上报或配置类命令，只能由研究员本人执行。确实要跑的，" % key + ASK_RESEARCHER), None
     if c["dry_run"]:
         return Verdict("allow", "--dry-run 只预览"), None
     if c["tier"] == "read":
@@ -229,7 +233,7 @@ def check_meegle(inv, c, who, data, soft, rewritable):
 LEDGER_READS = {"", "get", "next", "query", "mql", "trace", "status", "settled", "-h", "--help"}
 # The subcommands of docs.py and of workitem.py, every one a write (each takes --apply); a test holds both sets
 # to the scripts' own argparse subcommands, so a new command cannot be left out of the hook again.
-LEDGER_DOC_WORDS = {"upload", "accept", "attach", "revise", "status-block", "append", "relink", "ensure-node", "brief"}
+LEDGER_DOC_WORDS = {"upload", "accept", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief"}
 WORKITEM_WORDS = {"register", "reply", "confirm", "rollback", "update", "comment", "archive"}
 LEDGER_WRITE_WORDS = LEDGER_DOC_WORDS | WORKITEM_WORDS
 _WORDS = "|".join(re.escape(w) for w in sorted(LEDGER_WRITE_WORDS, key=len, reverse=True))
@@ -514,7 +518,7 @@ def _ledger_write(command, cwd, depth, bodies=None):
     ctx.bodies.update(new)
     for body, quoted in new.values():                  # $(...) in an unquoted here-document runs
         if not quoted:
-            for inner in fc.substitutions(body):
+            for inner in fc.split_substitutions(body, heredoc=True)[1]:   # 1.1.6: not a \` or a \$( the shell leaves as text
                 found = _ledger_write(inner, cwd, depth + 1, ctx.bodies)
                 if found:
                     return found
@@ -1237,7 +1241,7 @@ def check_git(data, who, command, root):
     if not sub:
         return None
     reason = ("（%s）不能在共享工作区里运行 git %s：会话池的会话共用这个目录，切分支、stash、reset、pull 这类命令会丢掉"
-              "或混进别的会话还没提交的改动。要研究员来做的，把完整命令记进研究员任务清单：python3.12 -I .claude/solo-lab/bin/todo.py add --text '<完整命令，和为什么要跑>'。" % (who.label, sub))
+              "或混进别的会话还没提交的改动。要研究员来做的，" % (who.label, sub)) + ASK_RESEARCHER
     return refuse(who, data, reason)
 
 
@@ -1255,7 +1259,7 @@ def check_ledger(data, who, policy, root, sub, scribes=None):
             return Verdict("allow", "唯一认领的书记员 %s 写台账" % who.name)
         return Verdict("deny", "这条书记员认领已经失效；请研究员用 pool.py show 核对。")
     if who.origin == "claim" and not scribes:
-        return Verdict("allow", "%s 运行 docs.py %s：文档谁负责谁写，脚本核对它是不是这份文档的作者" % (who.name, sub))
+        return Verdict("allow", "%s 运行 docs.py %s：建文档谁都能做，回执记下作者，该谁做的由脚本核对" % (who.name, sub))
     word = scribes or sub
     request = (policy.get("msg") or {}).get("register_request", "登记请求")
     if word in LEDGER_DOC_WORDS:                       # a command of docs.py, but not run from the project's own copy
