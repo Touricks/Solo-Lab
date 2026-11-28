@@ -1212,7 +1212,7 @@ def archive(lg, item_id, moved=False):
             # 2026-11-20). The message says how to ask, since this is where a session learns that it must.
             raise core.LedgerError("#%s 还没走到最后一步“%s”：现在在“%s”。前面的步骤确认完再归档。\n这条工作项要是建错了、或者不做了，不要为了归档去确认前面的步骤，"
                               "也不用写决策包：运行 %stodo.py add --for %s --text '在网页上终止 #%s' --why '<为什么不要它了>' --done-when '#%s 的状态是已终止'，"
-                              "记成一条研究员任务，由研究员在网页上终止" % (
+                              "记成一条研究员待办，由研究员在网页上终止" % (
                 item_id, (last or {}).get("name") or "归档", "、".join(n["name"] for n in nodes if n["status"] == "doing") or "流程之外",
                 core.RUN, item_id, item_id, item_id))
     key = "archive/%s" % (seq or "<序列>")

@@ -512,7 +512,7 @@ class Contract:
         return self.data["roles"][slot]
 
     def state_flow(self, wid):
-        """What a type that is a state flow says of its states (1.1.6: 研究员任务, the space's built-in issue type,
+        """What a type that is a state flow says of its states (1.1.6: 研究员待办, the space's built-in issue type,
         which has no nodes and no scribe): {states: {slot: state id}, resolve_via, reopen_to}. None for a
         type that is a node flow, as the other five are."""
         return (self.data["types"].get(wid) or {}).get("state_flow")
@@ -523,7 +523,7 @@ class Contract:
 
     def name(self, kind, slot, wid=None):
         """The name a slot goes by in the reference template; binding tries it first. A field or role slot
-        may go by another name on one type (wid): 研究员任务 calls its sender 提出方."""
+        may go by another name on one type (wid): 研究员待办 calls its sender 提出方."""
         own = self.spec.terms.get({"fields": "wi_field", "roles": "wi_role"}.get(kind), {}).get(wid) or {}
         if slot in own:
             return own[slot]

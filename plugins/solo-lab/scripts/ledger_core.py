@@ -1561,7 +1561,7 @@ def attach_receipt(lg, item_id, label, path, text):
     return target, rec if isinstance(rec, dict) else {}
 
 
-# ------------------------------------------------------------- 研究员任务 (1.1.6)
+# ------------------------------------------------------------- 研究员待办 (1.1.6)
 # Something the researcher is to do by hand and that takes no decision. It is a work item of the space's built-in
 # issue type, which is a state flow: two states that matter, no node, no form, no hand-over, so nothing for the
 # scribe to hold a step against, and todo.py writes it for the session that asks. Each one is paired with a
@@ -1574,7 +1574,7 @@ TASK_GUID = re.compile(r"[?&]guid=([0-9A-Fa-f-]{8,})")
 
 
 def todo_missing(lg):
-    """What this project still lacks to write a 研究员任务, in words; None when it can."""
+    """What this project still lacks to write a 研究员待办, in words; None when it can."""
     cn = lg.spec.term("wi", TODO)
     rebind = "跑 space.py feishu --target <项目目录> --live，核对后加 --apply"
     if TODO not in lg.types:
@@ -1591,19 +1591,19 @@ def todo_missing(lg):
 
 
 def todo_mark(lg, item_id):
-    """What the Feishu task of a 研究员任务 carries (its extra, and its idempotency token): the space and the item."""
+    """What the Feishu task of a 研究员待办 carries (its extra, and its idempotency token): the space and the item."""
     return "solo-lab:%s:%s" % (lg.key, item_id)
 
 
 def todo_resolved(lg, it):
-    """Is a 研究员任务 resolved? In its resolved state, or in a state on the way there (the built-in flow goes
+    """Is a 研究员待办 resolved? In its resolved state, or in a state on the way there (the built-in flow goes
     Resolved, then Closed; one left at Resolved, by hand or by a run that stopped, counts)."""
     sf = lg.contract.state_flow(TODO)
     return it.get("state_key") in [sf["states"]["resolved"]] + list(sf.get("resolve_via") or [])
 
 
 def todo_move(lg, item_id, resolve=True):
-    """Take a 研究员任务 to its resolved state, or back to waiting, along the transitions the space's flow has.
+    """Take a 研究员待办 to its resolved state, or back to waiting, along the transitions the space's flow has.
     Resolving passes through the contract's resolve_via: the space writes 完成日期 only in the last state.
     Returns the item read back, None offline."""
     sf = lg.contract.state_flow(TODO)
@@ -1634,7 +1634,7 @@ def todo_move(lg, item_id, resolve=True):
 
 
 def todo_create(lg, title, doc, sender, source=None):
-    """Create a 研究员任务 with its three fields, the researcher in its roles; return its ID."""
+    """Create a 研究员待办 with its three fields, the researcher in its roles; return its ID."""
     tid, _ = space.flow_of(lg.snap, lg.bound_type(TODO)["type_key"])
     fields = [{"field_key": "name", "field_value": title}] + ([{"field_key": "template", "field_value": str(tid)}] if tid else [])
     fields += [lg.entry(TODO, "sender", sender), lg.entry(TODO, "main_doc", doc)]
@@ -1648,12 +1648,12 @@ def todo_create(lg, title, doc, sender, source=None):
         return "<新工作项 ID>"
     item_id = _find(out, ("work_item_id",))
     if item_id in (None, ""):
-        raise WriteMaybeDone("研究员任务建了，但输出里没有工作项 ID：%s；先在网页上核对，不要重跑" % json.dumps(out, ensure_ascii=False)[:300])
+        raise WriteMaybeDone("研究员待办建了，但输出里没有工作项 ID：%s；先在网页上核对，不要重跑" % json.dumps(out, ensure_ascii=False)[:300])
     return str(item_id)
 
 
 def todo_rows(lg):
-    """The 研究员任务 of the space that still wait, as [{id, name, state, by, doc, source, task}]."""
+    """The 研究员待办 of the space that still wait, as [{id, name, state, by, doc, source, task}]."""
     keys = lg.field_keys.get(TODO) or {}
     states = {s.get("name"): s.get("id") for s in lg.space_type(TODO).get("states") or []}
     sf = lg.contract.state_flow(TODO)
@@ -1674,7 +1674,7 @@ def task_guid(link):
 
 
 def task_create(lg, item_id, summary, description, link=None):
-    """The Feishu task of a 研究员任务, assigned to the researcher, in the project's tasklist: (guid, link). The
+    """The Feishu task of a 研究员待办, assigned to the researcher, in the project's tasklist: (guid, link). The
     idempotency token is the item's mark: a run that never got the answer makes no second task."""
     lark = lg.ids.get("lark") or {}
     body = {"summary": summary[:300], "description": description, "members": [{"id": lark.get("researcher_open_id"), "role": "assignee"}],

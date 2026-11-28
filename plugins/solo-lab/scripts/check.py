@@ -86,10 +86,10 @@ def precheck():
         ok, user = setup_core.lark_user_ready(json.loads(out))
         add("lark-cli 用户身份", "通过" if ok else "失败", "status=%s tokenStatus=%s%s" % (
             user.get("status"), user.get("tokenStatus"), "" if ok else "；运行 setup.py login 发起登录，研究员扫码"))
-        if ok:                                         # 1.1.6: a 研究员任务 is paired with a Feishu task assigned to the researcher
+        if ok:                                         # 1.1.6: a 研究员待办 is paired with a Feishu task assigned to the researcher
             lacking = setup_core.lark_missing_scopes(user)
             add("飞书任务权限", "提醒" if lacking else "通过",
-                "登录里缺 %s：研究员任务建不了飞书任务，只留在本地。研究员在自己的终端运行 lark-cli auth login --domain task 补上（登录只由他本人做）" % "、".join(lacking)
+                "登录里缺 %s：研究员待办建不了飞书任务，只留在本地。研究员在自己的终端运行 lark-cli auth login --domain task 补上（登录只由他本人做）" % "、".join(lacking)
                 if lacking else "任务和任务清单的读写权限都有" if user.get("scope") else "lark-cli 没有报登录带的权限，没有核对")
     except ValueError:
         add("lark-cli 用户身份", "失败", "auth status 输出不是 JSON（退出码 %s）" % code)
@@ -244,8 +244,8 @@ def feishu_layer(target, m, live):
         return problems, []
     problems = env_gaps(target)
     lark = (setup_core.load_json_file(os.path.join(target, "feishu", "ids.json")) or {}).get("lark") or {}
-    if not (lark.get("todo_tasklist") or {}).get("guid"):      # 1.1.6: without it a 研究员任务 stays a line in pool.json
-        problems.append("还没有研究员任务的飞书任务清单：运行 space.py feishu --target <项目目录> --live --apply，按“<空间名> 研究员任务”找，没有就新建；"
+    if not (lark.get("todo_tasklist") or {}).get("guid"):      # 1.1.6: without it a 研究员待办 stays a line in pool.json
+        problems.append("还没有研究员待办的飞书任务清单：运行 space.py feishu --target <项目目录> --live --apply，按“<空间名> 研究员待办”找，没有就新建；"
                         "建不出来多半是登录没带飞书任务的读写权限，看 check.py precheck 的“飞书任务权限”一行")
     notes = []
     if live:

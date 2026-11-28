@@ -1608,7 +1608,7 @@ def open_todos(pl):
 
 
 def stale_todo(t):
-    """Was this line written before 1.1.6? It has no work item and lacks what a 研究员任务 is made of (why, and
+    """Was this line written before 1.1.6? It has no work item and lacks what a 研究员待办 is made of (why, and
     when it counts as done), so nothing carries it to Feishu: whoever knows the matter writes it again."""
     return not t.get("work_item") and not ((t.get("why") or "").strip() and (t.get("done_when") or "").strip())
 

@@ -395,7 +395,7 @@ def print_pool(root, policy, role=None, item=None):
     # 1.1.6: the researcher's tasks are in Feishu (ledger.py query queue lists them); here only those a run could
     # not write there yet
     for t in [] if role else [t for t in pool.open_todos(pl) if not t.get("linked")]:
-        print("- 研究员任务 %d（%s）：%s（%s 提，%s%s%s）" % (
+        print("- 研究员待办 %d（%s）：%s（%s 提，%s%s%s）" % (
             t["n"], "1.1.6 以前记的，写不上飞书：用 todo.py add 重记后划掉" if pool.stale_todo(t) else "还没写上飞书，补齐以后运行 todo.py push",
             t.get("text"), t.get("by"), str(t.get("at"))[:16], "，为 #%s" % t["item"] if t.get("item") else "",
             "；做完算数：%s" % t["done_when"] if t.get("done_when") else ""))
@@ -669,7 +669,7 @@ def prune_cmd(root, apply=False):
     table is checked against the ledger. Nothing is written without --apply, and nothing when the ledger
     cannot be read; an item the space no longer has is over, not unread (until 1.0.10 one deleted item in the
     table stopped this command for good). Nothing but these entries is touched. Until 1.1.5 it also struck the
-    work items the researcher was asked to terminate or delete from his list: from 1.1.6 those are 研究员任务
+    work items the researcher was asked to terminate or delete from his list: from 1.1.6 those are 研究员待办
     like any other, resolved with todo.py."""
     pl, ok = pool.load(root)
     if not ok:

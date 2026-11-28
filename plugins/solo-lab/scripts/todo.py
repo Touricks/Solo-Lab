@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""研究员任务: something the researcher is to do by hand and that takes no decision.
+"""研究员待办: something the researcher is to do by hand and that takes no decision.
 
     todo.py add --text T --why W --done-when D [--for ID] [--body FILE]
-                                              a background document, a work item of the type 研究员任务 and a
+                                              a background document, a work item of the type 研究员待办 and a
                                               Feishu task assigned to the researcher, made by this one command;
                                               a line in pool.json first, and a message in the entry's inbox
     todo.py push                              carry on with what a run could not write to Feishu
@@ -12,7 +12,7 @@
     todo.py sync                              the Feishu tasks the researcher ticked: their work items resolved,
                                               whoever asked told
 
-From 1.1.6 the list is in Feishu (ledger_core, 研究员任务): the work item is what the ledger keeps, the Feishu task
+From 1.1.6 the list is in Feishu (ledger_core, 研究员待办): the work item is what the ledger keeps, the Feishu task
 is where the researcher sees and ticks it. pool.json keeps a line only until both exist and whoever asked has
 heard that it is resolved. No scribe: a state flow has no step to hold anybody against.
 
@@ -45,9 +45,9 @@ def short(text, n=60):
 
 
 def background(entry, title=True):
-    """The background document of a 研究员任务 as Markdown: the template's header and three sections. Without its
+    """The background document of a 研究员待办 as Markdown: the template's header and three sections. Without its
     title line it is the document's text: the title is the document's own."""
-    lines = (["# 研究员任务：%s" % short(entry["text"]), ""] if title else []) + ["- 提出方：%s" % entry["by"],
+    lines = (["# 研究员待办：%s" % short(entry["text"]), ""] if title else []) + ["- 提出方：%s" % entry["by"],
              "- 所属工作项：%s" % ("#%s" % entry["item"] if entry.get("item") else "无"), "",
              "## %s" % SECTIONS[0], "", entry["text"].strip(), "", "## %s" % SECTIONS[1], "", entry["why"].strip(), "",
              "## %s" % SECTIONS[2], "", entry["done_when"].strip(), "", "做完在飞书任务里打勾，或者在对话里说一声。", ""]
@@ -57,7 +57,7 @@ def background(entry, title=True):
 
 
 def ledger(root):
-    """(a Ledger that writes, None) or (None, why this project cannot write a 研究员任务 yet)."""
+    """(a Ledger that writes, None) or (None, why this project cannot write a 研究员待办 yet)."""
     try:
         lg = core.Ledger(root, "apply")
     except (core.LedgerError, orgspec.OrgSpecError, OSError, ValueError) as e:
@@ -123,7 +123,7 @@ def carry(root, policy, lg, n):
     e = save(root, n)
     if not e.get("doc"):
         parent = lg.nodes[TODO]["node_token"]
-        url = lg.create_doc(parent, "研究员任务：%s" % short(e["text"]), background(e, title=False))
+        url = lg.create_doc(parent, "研究员待办：%s" % short(e["text"]), background(e, title=False))
         e = save(root, n, doc=url)
     if not e.get("work_item"):
         item = core.todo_create(lg, short(e["text"]), e["doc"], e["by"], e.get("item"))
@@ -158,7 +158,7 @@ def announce(root, policy, n):
     if not e or e.get("told"):
         return
     where = "工作项 #%s，飞书任务 %s" % (e["work_item"], e.get("task_link") or e.get("task")) if e.get("linked") else "还没写上飞书，补齐以后 todo.py push"
-    said = "研究员任务 %d：%s（%s 提%s）。%s。告诉研究员一句；他做完了或说不用做了，运行 %stodo.py done %d --note '<他的原话>'。" % (
+    said = "研究员待办 %d：%s（%s 提%s）。%s。告诉研究员一句；他做完了或说不用做了，运行 %stodo.py done %d --note '<他的原话>'。" % (
         n, short(e["text"], 80), e["by"], "，为 #%s" % e["item"] if e.get("item") else "", where, RUN, n)
     pool.append_inbox(root, entry_session(policy), {"id": uuid.uuid4().hex[:12], "ts": pool.stamp(), "from": e["by"], "read": False, "text": said})
     save(root, n, told=True)
@@ -167,7 +167,7 @@ def announce(root, policy, n):
 def add(root, policy, text, why, done_when, item=None, body=None):
     lacking = [flag for flag, v in (("--text", text), ("--why", why), ("--done-when", done_when)) if not (v or "").strip()]
     if lacking:
-        print("出错：研究员任务要写清三件事：--text 要他做什么，--why 为什么（不做会卡住什么），--done-when 做完怎么算数。缺 %s。" % "、".join(lacking))
+        print("出错：研究员待办要写清三件事：--text 要他做什么，--why 为什么（不做会卡住什么），--done-when 做完怎么算数。缺 %s。" % "、".join(lacking))
         return 1
     more = None
     if body:
@@ -193,7 +193,7 @@ def add(root, policy, text, why, done_when, item=None, body=None):
         return 0
     pool.log_event(root, {"event": "todo", "n": n, "by": by, "item": item, "line": text.strip()[:200]})
     seq = (policy["agents"].get((me or {}).get("role")) or {}).get("sequence") or "pmo"
-    draft = os.path.join("packages", "drafts", seq, "%s-研究员任务-%d.md" % (datetime.date.today().strftime("%Y%m%d"), n))
+    draft = os.path.join("packages", "drafts", seq, "%s-研究员待办-%d.md" % (datetime.date.today().strftime("%Y%m%d"), n))
     os.makedirs(os.path.dirname(os.path.join(root, draft)), exist_ok=True)
     with open(os.path.join(root, draft), "w", encoding="utf-8") as f:
         f.write(background(save(root, n)))
@@ -210,7 +210,7 @@ def add(root, policy, text, why, done_when, item=None, body=None):
     if failed:
         print("已记在本地（第 %d 条），入口也收到了；飞书还没写全：%s。\n补齐以后运行 %stodo.py push，从断掉的那一步接着做，不会重复建。" % (n, failed, RUN))
         return 0
-    print("已建研究员任务（第 %d 条）：工作项 #%s，飞书任务 %s，背景文档 %s。\n入口会告诉研究员。他做完了，或者你自己核对到了结果，运行 %stodo.py done %d --note '<他的原话或核对到的结果>'。" % (
+    print("已建研究员待办（第 %d 条）：工作项 #%s，飞书任务 %s，背景文档 %s。\n入口会告诉研究员。他做完了，或者你自己核对到了结果，运行 %stodo.py done %d --note '<他的原话或核对到的结果>'。" % (
         n, e["work_item"], e.get("task_link") or e["task"], e["doc"], RUN, n))
     return 0
 
@@ -222,7 +222,7 @@ def push(root, policy):
         return 1
     waiting = [t for t in pool.open_todos(pl) if not t.get("linked")]
     if not waiting:
-        print("没有留在本地的研究员任务，都已经写上飞书。")
+        print("没有留在本地的研究员待办，都已经写上飞书。")
         return 0
     old = [t for t in waiting if pool.stale_todo(t)]
     waiting = [t for t in waiting if not pool.stale_todo(t)]
@@ -249,15 +249,15 @@ def push(root, policy):
 
 
 def may(root, policy, proposer):
-    """(None, who runs it) when the session may say a 研究员任务 is done or not: the entry, whoever asked for it,
+    """(None, who runs it) when the session may say a 研究员待办 is done or not: the entry, whoever asked for it,
     and the researcher's own session. Else (why not, who)."""
     me, origin = pool.caller(root, policy)
     by = pool.sender_label(me, origin)
     if me is None:
-        return (None, by) if origin in (None, "researcher") else ("%s不能改研究员任务的状态：先认领会话（pool.py claim）" % pool.ORIGIN_LABEL.get(origin, "未认领的会话"), by)
+        return (None, by) if origin in (None, "researcher") else ("%s不能改研究员待办的状态：先认领会话（pool.py claim）" % pool.ORIGIN_LABEL.get(origin, "未认领的会话"), by)
     if me.get("role") == policy.get("entry_role") or core.same_session(me.get("name"), proposer or ""):
         return None, by
-    return "（%s）不能改这条研究员任务的状态：只由入口、提出方%s和研究员自己的会话来做。听到研究员说做完了，告诉入口" % (
+    return "（%s）不能改这条研究员待办的状态：只由入口、提出方%s和研究员自己的会话来做。听到研究员说做完了，告诉入口" % (
         me.get("name"), "（%s）" % proposer if proposer else ""), by
 
 
@@ -278,7 +278,7 @@ def settle(root, policy, ref, note, resolve):
     lg, missing = ledger(root)
     e, item = found(root, ref)
     if not e and not item:
-        print("出错：没有第 %s 条研究员任务；写编号（pool.py show、ledger.py query queue 列着）或者工作项 ID。" % ref)
+        print("出错：没有第 %s 条研究员待办；写编号（pool.py show、ledger.py query queue 列着）或者工作项 ID。" % ref)
         return 1
     if not item:                                       # never reached Feishu: the line is all there is
         no, by = may(root, policy, e.get("by"))
@@ -292,7 +292,7 @@ def settle(root, policy, ref, note, resolve):
         pool.log_event(root, {"event": "todo_done", "n": e["n"], "by": by, "line": note[:200]})
         print("第 %d 条划掉了（它还没写上飞书）：%s。" % (e["n"], short(e["text"])))
         if by != e.get("by"):
-            tell(root, policy, e.get("by"), "你提的研究员任务“%s”解决了：%s" % (short(e["text"], 40), note))
+            tell(root, policy, e.get("by"), "你提的研究员待办“%s”解决了：%s" % (short(e["text"], 40), note))
         return 0
     if not lg:
         print("出错：现在写不了飞书（%s）。" % missing)
@@ -300,7 +300,7 @@ def settle(root, policy, ref, note, resolve):
     try:
         it = lg.item(item)
         if it is None or it.get("type") != TODO:
-            print("出错：#%s 不是研究员任务%s。" % (item, "，是%s" % lg.spec.term("wi", it["type"]) if it and it.get("type") else ""))
+            print("出错：#%s 不是研究员待办%s。" % (item, "，是%s" % lg.spec.term("wi", it["type"]) if it and it.get("type") else ""))
             return 1
         proposer = (e or {}).get("by") or lg.text_of(it, "sender")
         no, by = may(root, policy, proposer)
@@ -309,7 +309,7 @@ def settle(root, policy, ref, note, resolve):
             return 1
         was = core.todo_resolved(lg, it)
         if not resolve and not was:                    # open already: nothing to say, nothing to move
-            print("研究员任务 #%s 本来就是待处理，没有动。" % item)
+            print("研究员待办 #%s 本来就是待处理，没有动。" % item)
             return 0
         guid = (e or {}).get("task") or core.task_guid(lg.text_of(it, "task_link"))
         said = [bool(resolve), note]
@@ -333,11 +333,11 @@ def settle(root, policy, ref, note, resolve):
     if resolve:
         if e:
             strike(root, e["n"])
-        print("研究员任务 #%s %s：工作项转成了“%s”%s%s。" % (
+        print("研究员待办 #%s %s：工作项转成了“%s”%s%s。" % (
             item, "已解决" if not was else "本来就已解决", lg.state(TODO, "resolved"), "，飞书任务标了完成" if guid else "，它没有飞书任务",
             "，原话记成了评论" if was != resolve or e else ""))
         if proposer and by != proposer and (not was or e):
-            tell(root, policy, proposer, "你提的研究员任务 #%s“%s”解决了：%s。照“做完怎么算数”核对一下；没做成，运行 %stodo.py reopen %s --note '<差什么>'。" % (
+            tell(root, policy, proposer, "你提的研究员待办 #%s“%s”解决了：%s。照“做完怎么算数”核对一下；没做成，运行 %stodo.py reopen %s --note '<差什么>'。" % (
                 item, short(name, 40), note, RUN, item), item)
         return 0
     with pool.locked(root) as pl:                      # open again: a line again, so that whoever asked hears when it is done
@@ -349,8 +349,8 @@ def settle(root, policy, ref, note, resolve):
             pl["todo_seq"] = n
             pl["todos"].append({"n": n, "text": name, "by": proposer or by, "at": pool.stamp(), "work_item": str(item), "task": guid,
                                 "task_link": lg.text_of(it, "task_link"), "linked": True, "told": True})
-    print("研究员任务 #%s 重开了：工作项回到待处理%s。" % (item, "，飞书任务重新打开，研究员会在清单里再看到它" if guid else ""))
-    tell(root, policy, entry_session(policy), "研究员任务 #%s“%s”重开了：%s。再跟研究员说一声。" % (item, short(name, 40), note), item)
+    print("研究员待办 #%s 重开了：工作项回到待处理%s。" % (item, "，飞书任务重新打开，研究员会在清单里再看到它" if guid else ""))
+    tell(root, policy, entry_session(policy), "研究员待办 #%s“%s”重开了：%s。再跟研究员说一声。" % (item, short(name, 40), note), item)
     return 0
 
 
@@ -400,12 +400,12 @@ def sync(root, policy):
     for item, name, by, how in done:                   # what was resolved is resolved, whatever stopped the rest
         if str(item) in lines:
             strike(root, lines[str(item)]["n"])
-        tell(root, policy, by, "你提的研究员任务 #%s“%s”解决了（%s）。照“做完怎么算数”核对一下；没做成，运行 %stodo.py reopen %s --note '<差什么>'。" % (
+        tell(root, policy, by, "你提的研究员待办 #%s“%s”解决了（%s）。照“做完怎么算数”核对一下；没做成，运行 %stodo.py reopen %s --note '<差什么>'。" % (
             item, short(name, 40), how, RUN, item), item)
     if failed:
         print("出错：%s\n已经更新的 %d 条不受影响；修好后重跑 todo.py sync。" % (failed, len(done)))
     if done:
-        print("对账：更新了 %d 条研究员任务，报给研究员：" % len(done))
+        print("对账：更新了 %d 条研究员待办，报给研究员：" % len(done))
         for item, name, by, how in done:
             print("- #%s %s（%s%s）" % (item, short(name), how, "，%s 提" % by if by else ""))
     else:
@@ -416,7 +416,7 @@ def sync(root, policy):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="研究员任务：要研究员亲手做、不用拍板的事", allow_abbrev=False)
+    ap = argparse.ArgumentParser(description="研究员待办：要研究员亲手做、不用拍板的事", allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("add")
     p.add_argument("--text", help="要研究员做什么")

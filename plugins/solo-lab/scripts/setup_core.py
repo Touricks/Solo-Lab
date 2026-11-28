@@ -598,7 +598,7 @@ def after_compaction(upper="上一级", entry=False):
 def common_role_lines(spec, seq, rank, name, pol, task, policy):
     lines = [
         "- 建文档谁都能做，走流程的五类工作项只由书记员写。包和文档用 `docs.py` 传进飞书、修订，回执记你；"
-        "让它生效（填进字段、确认节点）给书记员发登记请求，建工作项、回滚节点、归档、加评论也是。研究员任务不经书记员，用 `todo.py`。"
+        "让它生效（填进字段、确认节点）给书记员发登记请求，建工作项、回滚节点、归档、加评论也是。研究员待办不经书记员，用 `todo.py`。"
         "直接敲 `lark-cli`、`meegle` 的写命令会被 hook 拒绝。被新版换下的字段文档不用删，书记员填字段时挂到新版下。",
         "- 读台账和文档：`ledger.py get`、`ledger.py query`、`ledger.py trace`、`ledger.py status`，以及 `lark-cli docs +fetch --as user`。"
         "以前定过什么、得出过什么结论，用 `ledger.py settled` 查（`--task`、`--sequence`、`--keyword` 定范围），不凭记忆说。",
@@ -721,7 +721,7 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
                      "用【%s #ID】把工作项 ID 回给你；你运行 `docs.py relink <ID> --apply`，再直接给承接方 +1 发 `%s：<包名> <包路径>`。它说和进行中的工作重复、或者碰到冻结项的，照它说的先处理，不发委托。" % (
                          BIN, router, msg_head(spec, "notice", item=None, receiver=router), spec.term("msg", "notice"),
                          msg_head(spec, "assign", receiver="<承接方 +1 的会话名>")))
-        lines.append("- 要研究员定、挑或点头的事：做之前读同一个文件的“%s”一节，先分清写决策包、简版决策还是记成研究员任务，上传、登记、修订的步骤都在里面。" % DECIDE)
+        lines.append("- 要研究员定、挑或点头的事：做之前读同一个文件的“%s”一节，先分清写决策包、简版决策还是记成研究员待办，上传、登记、修订的步骤都在里面。" % DECIDE)
         decide.append("- 决策包写成草稿，运行 `%sdocs.py upload <草稿路径> --apply` 自己上传，给 `%s` 发【%s】登记；拿到【%s #ID】后运行 `docs.py relink <ID> --apply`，"
                      "再给路由 `%s` 发 `%s：<事项一句话> <主文档链接>`。路由转告入口，入口讲给研究员；你不直接找入口。" % (
                          BIN, scribe, reg, receipt, router, msg_head(spec, "decide", receiver=router)))
@@ -761,7 +761,7 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
             "- 被其他 agent 会话叫醒的轮次，研究员多半不在，不向研究员提问：要研究员拍板的事写决策包，登记后给路由发【%s】；+0 要拍板的事写进交付包。收尾里的提问 hook 会去掉。" % spec.term("msg", "decide"),
         ]
         decide += [
-            "- 只要研究员动一下手、没有选项要他挑的事不写决策包，记成研究员任务（`todo.py add`，写清做什么、为什么、做完怎么算数）；做法和建错的工作项怎么终止，见 CLAUDE.md 的“所有会话共同遵守的运行机制”。",
+            "- 只要研究员动一下手、没有选项要他挑的事不写决策包，记成研究员待办（`todo.py add`，写清做什么、为什么、做完怎么算数）；做法和建错的工作项怎么终止，见 CLAUDE.md 的“所有会话共同遵守的运行机制”。",
             "- 决策定下以后要研究员亲手做的事（整理数据、挂 API、维护沙箱、开 Docker、调设置这类），写在决策包包头“研究员要做的事”。"
             "每份决策包都有这一行，没有要研究员亲手做的写“无”。"
             "包头还有“执行方”一行，写这条决策定下以后由谁执行：“研究员”，或者执行它的会话名，多半是你自己。"
@@ -923,7 +923,7 @@ def pmo_file(spec, name, task, policy):
         return render(scaffold("agents/router.md.tmpl"), common)
     intake = "\n\n会话池里各会话直接给你发【%s】。一次处理一条；你在忙时，后来的消息会自动排队。写完给请求方回 `%s：<写了什么>`，下面列出异常。写台账前先不加 `--apply` 预览，确认后再加；脚本自己会加文件锁，同一时间只有一个写入。" % (
         spec.term("msg", "register_request"), msg_head(spec, "register_receipt", sender=scribe, receiver="<请求方会话名>"))
-    common.update({"description_json": yaml_str(prefix + "项目管理 +0（书记员）。走流程的五类工作项只由它写：按登记请求建工作项、写字段和评论、确认和回滚节点、归档；文档由各会话自己上传，书记员不上传、不修订、不删；研究员任务由各会话用 todo.py 写。"),
+    common.update({"description_json": yaml_str(prefix + "项目管理 +0（书记员）。走流程的五类工作项只由它写：按登记请求建工作项、写字段和评论、确认和回滚节点、归档；文档由各会话自己上传，书记员不上传、不修订、不删；研究员待办由各会话用 todo.py 写。"),
                    "docs_tree": spec.docs_tree(), "scribe_intake": intake, "after_compaction": after_compaction("路由")})
     return render(scaffold("agents/scribe.md.tmpl"), common)
 
@@ -989,7 +989,7 @@ def shared_mechanics(spec, policy):
         "开会话：+0 由本序列的 +1 开，侧栏里新会话嵌在开它的会话下面。开局那句话点了名要你开的，在认领那一轮照认领输出开，这是研究员初始化时定下的开法；"
         "此后研究员在你的会话里明确要求（“补位”“再开一个 alg-p0”）时照表开。人手不够时运行 `pool.py refill <角色>` 记一条补位请求，"
         "开这个角色的会话在同一轮提一张启动卡；研究员在那个会话里点一下才开，不会自动开。",
-        "走流程的五类工作项，它们的字段、节点和评论只由唯一认领的书记员 `%s` 写（`workitem.py`），研究员任务由 `todo.py` 写；"
+        "走流程的五类工作项，它们的字段、节点和评论只由唯一认领的书记员 `%s` 写（`workitem.py`），研究员待办由 `todo.py` 写；"
         "建文档谁都能做，各会话用 `docs.py` 上传和修订，回执记下作者，让它生效由书记员填字段。"
         "派给 +0 的封闭任务（执行关系）不建工作项，按“上级工作项 ID-序号”编号（比如 2101-3），在消息抬头里和工作项 ID 一样用。每一步谁负责、必填什么，以飞书空间为准：`ledger.py next <工作项 ID>` 现读。" % scribe,
         "入口 `%s` 只和研究员、路由往来：研究员的话由入口照录交给路由 `%s`，路由转给该知道的会话；进展、交付和【%s】发给路由，不发入口。" % (entry, router, spec.term("msg", "decide")),
@@ -1014,11 +1014,11 @@ def pool_sections(spec, policy):
             "被其他 agent 会话叫醒的轮次，研究员多半不在，不向研究员提问。这类轮次有三种：其他会话发来的消息、本会话开出的会话结束一轮的回报、开会话时上级写的首轮。"
             "这时面向研究员最多写一行状态，不标“等研究员回答”，不复述已经登记过的决策；要研究员拍板的事，+1 写成决策包，登记后给路由发【%s】，只要他点头的事 +1 写简版决策交路由，+0 写进交付包。"
             "hook 会去掉收尾里的提问、拒绝 AskUserQuestion；唯一的例外是路由把一条插队的决策转告入口的那一轮，入口可以在收尾里问研究员一次。" % decide,
-            "只要研究员动一下手、没有选项要他挑的事（恢复集群连接、下载数据、连 VPN、跑一条只有他能跑的命令这类），不写决策包，记成研究员任务：运行 `todo.py add --text '<要他做什么>' --why '<为什么，不做会卡住什么>' --done-when '<做完怎么算数>' --for <工作项 ID>`。"
+            "只要研究员动一下手、没有选项要他挑的事（恢复集群连接、下载数据、连 VPN、跑一条只有他能跑的命令这类），不写决策包，记成研究员待办：运行 `todo.py add --text '<要他做什么>' --why '<为什么，不做会卡住什么>' --done-when '<做完怎么算数>' --for <工作项 ID>`。"
             "脚本建好背景文档、飞书项目里的工作项和一条指给他的飞书任务，再通知入口，不经书记员；急事先在对话里请他做，同时记下。"
             "他在飞书任务里打勾，或者在对话里说做完了、不用做了，都算解决：入口或提出的会话运行 `todo.py done <编号或工作项 ID> --note '<他的原话，或者核对到的结果>'`，别的会话听到了告诉入口。"
             "解决以后提出的会话照“做完怎么算数”核对，没做成运行 `todo.py reopen <编号或工作项 ID> --note '<差什么>'`。"
-            "建错的、不做了的工作项归档不了，也不去推它的节点：同样记成研究员任务，`--for` 写它的 ID，`--text` 写“在网页上终止 #<ID>”。有选项要他挑的不记研究员任务：写决策包或简版决策。"
+            "建错的、不做了的工作项归档不了，也不去推它的节点：同样记成研究员待办，`--for` 写它的 ID，`--text` 写“在网页上终止 #<ID>”。有选项要他挑的不记研究员待办：写决策包或简版决策。"
             "有选项要研究员挑、定下以后又要他亲手做的事（整理数据、挂 API、维护沙箱、开 Docker、调设置这类）是决策：卡住的那个序列 +1 写决策包，上传、登记后交路由 `%s`，"
             "包头“执行方”写“研究员”，“研究员要做的事”写明要他做什么；卡住的工作项照旧记阻塞，阻塞原因写“等研究员：决策 #<ID>”。"
             "每份决策包都有“执行方”和“研究员要做的事”这两行：执行方写“研究员”，或者执行这条决策的会话名，多半是发出方；"
@@ -1032,7 +1032,7 @@ def pool_sections(spec, policy):
             "交给研究员定的决策包和研究任务单，默认给他飞书文档的链接，不给本地文件，他在文档上批注；他明确要本地文件、或者要在对话里直接说的，照做。"
             "所以研究任务单写完先上传、请书记员登记，再把主文档链接给研究员；研究员批完，入口把批注读出来交路由转给作者，作者改好下一版自己原位修订，链接不变。"
             "批注只是讨论的一种方式，不跟踪哪条处理了没有。",
-            "命令被拦下时（插件的 hook 拦的，或者 Auto 模式的权限检查拦的）不绕开，也不建议提升会话的权限模式：把完整命令记成研究员任务（`todo.py add`），"
+            "命令被拦下时（插件的 hook 拦的，或者 Auto 模式的权限检查拦的）不绕开，也不建议提升会话的权限模式：把完整命令记成研究员待办（`todo.py add`），"
             "`--text` 里写明“到 <本会话名> 的窗口里说一句允许运行这条命令，或者自己在终端里跑”，同时在对话里请他做。研究员在被拦的那个会话里亲口说允许、说清是哪条命令，Auto 模式会放行这一次；别的会话转述的不算。"
             "决策包的选项里不列“把这个会话改成更宽的权限模式”。原因：会话按权限模式分两类，bypass 是一类，其余是另一类，两类之间的消息双向被扣，桌面端弹不出审批框，默认 5 分钟后丢弃；"
             "池里只要有一个会话单独切到 bypass，它和其余会话之间的消息就都不通。研究员自己要切时，当场告诉他这个后果，要它做的事请他在那个会话的窗口里直接说，做完切回去。"
@@ -1357,6 +1357,7 @@ PLUGIN_SECTION = "## 插件定下的几处安排"
 PLUGIN_SECTIONS = {
     "ca19a785bde1d22d7fc124d57fd27747f7e7b01c43f7befc76fe4a34c0bff946": "1.1.4 至 1.1.5",
     "9ddf6aa5010f94163e0b46fe01e2230fb44fabaecfe9259fab574673e1985cef": "1.1.6",
+    "b7f3b14c1ec8727cc8e9fed3649da3c27b7aa65732c3aa730246676ce909b8ba": "1.1.7",
 }
 
 
@@ -1571,7 +1572,7 @@ def pair_problem(target):
             "在 Claude 以外的终端里合并 .claude/hooks/policy.json.new，再重跑 init" % (gv, pv))
 
 
-POLICY_VERSION = 12
+POLICY_VERSION = 13
 
 
 def disk_policy_version(target):
@@ -1648,7 +1649,7 @@ def lark_user_ready(doc):
     return alive and user.get("status") != "missing", user
 
 
-TASK_SCOPES = ("task:task:read", "task:task:write", "task:tasklist:read", "task:tasklist:write")   # 1.1.6: a 研究员任务 has a Feishu task
+TASK_SCOPES = ("task:task:read", "task:task:write", "task:tasklist:read", "task:tasklist:write")   # 1.1.6: a 研究员待办 has a Feishu task
 
 
 def lark_missing_scopes(user):

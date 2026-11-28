@@ -57,7 +57,7 @@ def next_step(lg, item_id):
     it, wid = core.typed_item(lg, item_id)
     if it is None:
         return None
-    if lg.contract.state_flow(wid) is not None:         # 1.1.6: 研究员任务 has no step and nobody to ask for one
+    if lg.contract.state_flow(wid) is not None:         # 1.1.6: 研究员待办 has no step and nobody to ask for one
         done = core.todo_resolved(lg, it)
         return "#%s  %s  %s  %s\n  %s" % (item_id, lg.spec.term("wi", wid), it["state"], it["name"], (
             "已经解决。没做成的话，提出方运行 %stodo.py reopen %s --note '<差什么>'。" % (core.RUN, item_id) if done else
@@ -166,7 +166,7 @@ def brief_lines(lg, pending=False):
 
 
 def todo_lines(lg):
-    """(the 研究员任务 that wait for the researcher, those he ticked in Feishu whose work item does not say so
+    """(the 研究员待办 that wait for the researcher, those he ticked in Feishu whose work item does not say so
     yet), as lines. Reads only: the ticked ones are resolved by `todo.py sync`, which the entry runs."""
     if lg.mode == "offline" or core.TODO not in lg.types or not (lg.field_keys.get(core.TODO) or {}).get("task_link"):
         return [], []
@@ -186,7 +186,7 @@ def todo_lines(lg):
 def print_todos(lg, alone=False):
     waiting, ticked = todo_lines(lg)
     if waiting:
-        print("%s等研究员亲手做的研究员任务（不算决策；研究员来谈时列在决策清单后面，带上飞书任务的链接）：\n%s" % ("" if alone else "\n", "\n".join(waiting)))
+        print("%s等研究员亲手做的研究员待办（不算决策；研究员来谈时列在决策清单后面，带上飞书任务的链接）：\n%s" % ("" if alone else "\n", "\n".join(waiting)))
     if ticked:
         print("\n已打勾，等对账（研究员在飞书任务里标了完成，飞书项目还没更新）：入口运行 %stodo.py sync。\n%s" % (core.RUN, "\n".join(ticked)))
     if alone:

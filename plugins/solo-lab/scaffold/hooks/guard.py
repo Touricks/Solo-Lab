@@ -55,7 +55,7 @@ import feishu_cmd as fc  # noqa: E402
 import pool  # noqa: E402
 
 TMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
-POLICY_VERSION = 12
+POLICY_VERSION = 13
 
 
 def glob_regex(pattern):
@@ -159,8 +159,8 @@ def as_needed(policy, c):
 
 
 DOC_DOMAINS = ("docs", "wiki", "drive", "markdown")      # where documents live: written through docs.py only (1.1.0)
-# What a session does with a command only the researcher runs (1.1.6: a 研究员任务 says what, why and when it counts as done).
-ASK_RESEARCHER = ("把它记成一条研究员任务：python3.12 -I .claude/solo-lab/bin/todo.py add --text '<完整命令>' "
+# What a session does with a command only the researcher runs (1.1.6: a 研究员待办 says what, why and when it counts as done).
+ASK_RESEARCHER = ("把它记成一条研究员待办：python3.12 -I .claude/solo-lab/bin/todo.py add --text '<完整命令>' "
                   "--why '<为什么要跑，不跑会卡住什么>' --done-when '<跑完怎么算数>'。")
 AS_HINT = {"user": "知识库、文档和云空间的命令用研究员身份，带 --as user",
            "bot": "收发消息和订阅事件用机器人身份，带 --as bot"}
@@ -196,7 +196,7 @@ def check_lark(inv, c, who, policy, data, soft, rewritable):
     if c["pos"][0] in DOC_DOMAINS:
         return refuse(who, data, "（%s）不能直接执行写命令 %s。建文档谁都能做，但只经文档脚本：上传用 docs.py upload，修订用 docs.py revise，"
                                  "要研究员读的支撑材料用 docs.py page，状态包和交接记录用 docs.py status-block、append，简版决策用 docs.py brief。"
-                                 "被新版换下的字段文档不用删，书记员填字段时会挂到新版下面；确实要删的，记成研究员任务（todo.py add）。" % (name, key)), new_args
+                                 "被新版换下的字段文档不用删，书记员填字段时会挂到新版下面；确实要删的，记成研究员待办（todo.py add）。" % (name, key)), new_args
     return refuse(who, data, "（%s）不能执行写命令 %s：这个角色没有这条飞书写命令。" % (name, key)), new_args
 
 

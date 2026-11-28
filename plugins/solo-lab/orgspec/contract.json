@@ -3,7 +3,7 @@
   "contract_version": 3,
   "template": {
     "name": "Solo-Lab Template v4",
-    "version": "1.1.6",
+    "version": "1.1.7",
     "url": "https://project.feishu.cn/templates/detail/7f6a4158ee6b42078080ec1d72606d91"
   },
   "types": {
@@ -34,7 +34,7 @@
       "states": ["archived"]
     },
     "todo": {
-      "_说明": "研究员任务：用空间自带的缺陷类型（系统标识 issue），状态流，没有节点，不经书记员。state_flow 写的是自带流转里的状态标识：解决时从待处理经 resolve_via 转到 resolved，系统的完成日期只在那里写；重开转到 reopen_to。停在 resolve_via 上的算已解决。",
+      "_说明": "研究员待办：用空间自带的缺陷类型（系统标识 issue），状态流，没有节点，不经书记员。state_flow 写的是自带流转里的状态标识：解决时从待处理经 resolve_via 转到 resolved，系统的完成日期只在那里写；重开转到 reopen_to。停在 resolve_via 上的算已解决。",
       "space_type": "issue",
       "state_flow": {"states": {"unresolved": "OPEN", "resolved": "CLOSED"}, "resolve_via": ["RESOLVED"], "reopen_to": "REOPENED"},
       "fields": ["sender", "main_doc", "source_item", "task_link"],

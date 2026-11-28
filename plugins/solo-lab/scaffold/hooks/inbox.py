@@ -148,7 +148,7 @@ FIRST_TALK = "研究员来谈了。"           # no earlier message of theirs on
 BACK_AFTER = "研究员隔了 %d 分钟回来。"
 LIST_DUE = ("先回答研究员，再跑 python3.12 -I .claude/solo-lab/bin/ledger.py query queue，"
             "把待决定的决策和等研究员执行的决策附在末尾，每条一行：状态、事项、紧急程度、回复期限、执行方、要研究员亲手做的事、链接，"
-            "改过版的在事项后面写版本号；同一条命令列出的研究员任务和 pool.py show 里的补位请求一起列，它们不算决策：研究员任务写事项、谁提的和飞书任务的链接，"
+            "改过版的在事项后面写版本号；同一条命令列出的研究员待办和 pool.py show 里的补位请求一起列，它们不算决策：研究员待办写事项、谁提的和飞书任务的链接，"
             "列着“已打勾，等对账”的先跑 todo.py sync 再列，补位请求写明启动卡在哪个会话里。都没有就不附。")
 # 1.1.6: a session the researcher is using says so at the end of every reply to him. The line is notify.py's, with
 # the clock and the count of that moment: the hook runs before the turn, the reply comes at its end.

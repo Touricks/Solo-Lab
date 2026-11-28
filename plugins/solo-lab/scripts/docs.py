@@ -429,8 +429,8 @@ def attach(lg, item_id, field, path):
 # explanation in plain words, notes of a survey. It goes into no field, so it is neither a package nor a step's
 # document: it hangs under the document it backs and is replaced in place, its link staying what the 决策包 or
 # 简版决策 that cites it wrote down. What he is asked to decide is a 简版决策 or a 决策包, what he is asked to do
-# a 研究员任务; a rule for the plugin is no document at all.
-PAGE_HINT = "过程文档只放支撑材料：要研究员定的写简版决策或决策包，要他做的记研究员任务，把这个链接写进去。"
+# a 研究员待办; a rule for the plugin is no document at all.
+PAGE_HINT = "过程文档只放支撑材料：要研究员定的写简版决策或决策包，要他做的记研究员待办，把这个链接写进去。"
 PAGE_SIGNED = "这条研究任务的假设已经签过字：交接记录里这一版标了“签字后”。要改依据里的结论，照旧写决策包。"
 PAGE_REVISED = "研究员已经写在文档上的批注还读得到，但不再挂在原文上。要改依据里的结论，照旧写决策包。"
 

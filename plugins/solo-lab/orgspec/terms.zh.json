@@ -50,7 +50,7 @@
     "decision": "决策",
     "feedback": "反馈",
     "research_task": "研究任务",
-    "todo": "研究员任务"
+    "todo": "研究员待办"
   },
   "node": {
     "research_task": "研究任务",
@@ -59,7 +59,7 @@
     "decision": "决策包",
     "brief": "简版决策",
     "feedback": "反馈包",
-    "todo": "研究员任务",
+    "todo": "研究员待办",
     "report": "汇报文档",
     "archive": "归档文档"
   },
