@@ -28,7 +28,7 @@ turn); the guard hook reads them.
 setup.py copies this file to .claude/hooks/ (for the hooks) and .claude/solo-lab/bin/
 (for the scripts). Being the one module both sides load, it also holds what
 ledger.py and the inbox hook must agree on about decisions that wait for the researcher:
-the expiry time read from org/decisions.md, and which decisions 到期默认 may take.
+the expiry time read from .solo-lab/org/decisions.md, and which decisions 到期默认 may take.
 
     .claude/state/pool.json            claims, permits, pending, tombstones, work item
                                        owners, refill requests, focus flags, re-attach notes,
@@ -50,6 +50,10 @@ import html
 import json
 import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))      # python -I leaves the script's directory out
+import project_paths  # noqa: E402
 
 # Session names, from 1.1.0. A sequence's lead (+1) is named without a number, Alg-p1: there is one. Its members
 # (+0) are pool slots, Alg-p0-01; on a package or a work item a member goes by a work name after the task,
@@ -68,13 +72,19 @@ REATTACH_WINDOW = datetime.timedelta(seconds=60)
 STALE_BUSY = datetime.timedelta(minutes=15)
 FOCUS_IDLE = datetime.timedelta(minutes=30)
 OFFLINE_LONG = datetime.timedelta(hours=24)
-INJECT_LIMIT = 9500
+# 1.1.8: Claude Code shows a session what a hook injects up to 10000 characters, counted as JavaScript counts
+# them (UTF-16 code units: units). A longer text goes into a file, the session sees its first 2000 characters and
+# is not told to read the rest. So both limits are that number, and the plugin cuts what it injects itself.
+INJECT_LIMIT = 10000                  # the role text with its opening, the open items and the line after a compaction
 # 1.1.2: a role file has two parts. What a session keeps to in every turn is injected; how a thing is done that
 # it does now and then (handing work to a +0, putting a decision to the researcher) comes under this heading and
 # is read from the file when the session is about to do it. A real pool read a skill only when its role text named
 # it for an act; a rule in the last fifth of 9000 injected characters went unread.
 ON_DEMAND = "## 做下面的事之前先读"
-CONTEXT_LIMIT = 9500
+CONTEXT_LIMIT = 10000                 # everything the inbox hook injects in one turn, blank lines included
+ROLE_FLOOR = 2000                     # of it, what the role text is left at least in the turn that opens a session
+JOIN = "\n\n"                         # the hooks put a blank line between the paragraphs they inject
+LEFT_OUT = "其余提示这一轮放不下，下一轮显示。"
 ITEMS_SHOWN = 20
 BYPASS_MODES = ("bypassPermissions", "dontAsk")
 DESK_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
@@ -85,6 +95,50 @@ DICT_KEYS = ("owners", "focus", "wake")
 
 class PoolError(Exception):
     pass
+
+
+# --------------------------------------------------------------- length
+def units(text):
+    """The length of text as Claude Code counts it: UTF-16 code units, JavaScript's String.length. A character
+    outside the basic plane (an emoji) is 2; Chinese, punctuation and arrows are 1, as len has them."""
+    return len(text) + sum(1 for c in text if c > "\uffff")
+
+
+def clip(text, limit):
+    """The start of text that is limit units long at most; no character is cut in two."""
+    if limit <= 0:
+        return ""
+    if len(text) * 2 <= limit:
+        return text
+    n = 0
+    for i, c in enumerate(text):
+        n += 2 if c > "\uffff" else 1
+        if n > limit:
+            return text[:i]
+    return text
+
+
+def fit_parts(parts, limit=CONTEXT_LIMIT, floor=0):
+    """(parts, room): the paragraphs a hook injects in one turn, fitted into limit units with the blank lines
+    between them (JOIN). One of them may be None, the place of the role text, which is written last: it is left
+    floor units at least, and room is what the paragraphs that stay leave it. The other paragraphs make way from
+    the end: those that do not fit are dropped, and LEFT_OUT says so in their place. Until 1.1.8 the floor came
+    on top of the limit, and the blank lines were not counted."""
+    kept = list(parts)
+    budget = limit - (floor if None in kept else 0)
+
+    def cost(some):
+        return sum(units(p) for p in some if p is not None) + units(JOIN) * max(len(some) - 1, 0)
+    if cost(kept) > budget:
+        while True:
+            last = max((i for i, p in enumerate(kept) if p is not None), default=None)
+            if last is None:
+                break
+            del kept[last]
+            if cost(kept + [LEFT_OUT]) <= budget:
+                kept.append(LEFT_OUT)
+                break
+    return kept, limit - cost(kept)
 
 
 # ----------------------------------------------------------------- time
@@ -274,7 +328,7 @@ def manifest_version(root):
 # ---------------------------------------------------- decisions waiting
 # How long a reversible decision waits before 到期默认 may take it, and which waiting decisions may take it.
 # ledger.py (confirm --by 到期默认, query queue) and the inbox hook (the entry's lines about decisions past
-# their expiry) both work it out here, each time they need it, from org/decisions.md and the decision's
+# their expiry) both work it out here, each time they need it, from .solo-lab/org/decisions.md and the decision's
 # registration time: the local decision state keeps no expiry time of its own (1.0.6), so the two never disagree.
 EXPIRY_HOURS = 24
 EXPIRY_KEY = "可逆决策的到期时长"
@@ -285,12 +339,12 @@ EXPIRY_CHANGED = re.compile(r"(?:%s)[^0-9\n，,。；;]{0,8}?%s" % (EXPIRY_CHANG
 # What follows the key when a line states a time, readable or not: a colon or an equals sign, 是 / 为 / 定为 with a
 # number after it, or a number straight away (：48h, ：一周, 是 2d, 72). A line that only mentions the key does not.
 EXPIRY_STATED = re.compile(r"\s*(?:[:：=＝]|(?:是|为|定为|定成|设为|设成)\s*(?:登记后\s*)?[0-9一二两三四五六七八九十半]|[0-9])")
-EXPIRY_UNREADABLE = ("提醒：org/decisions.md 里“%s”一行读不出时长（写成“登记后 24 小时”或“登记后 2 天”；改时长的写成“改成登记后 36 小时”），"
+EXPIRY_UNREADABLE = ("提醒：.solo-lab/org/decisions.md 里“%s”一行读不出时长（写成“登记后 24 小时”或“登记后 2 天”；改时长的写成“改成登记后 36 小时”），"
                      "按 %d 小时算" % (EXPIRY_KEY, EXPIRY_HOURS))
 
 
 def read_expiry(line):
-    """(hours, says nothing) for a line of org/decisions.md that names the expiry time. hours when the line
+    """(hours, says nothing) for a line of .solo-lab/org/decisions.md that names the expiry time. hours when the line
     states one time (登记后 24 小时, 登记后 2 天) or says what the time becomes (从 24 小时改成 36 小时 is 36);
     None otherwise: (None, True) for a line that only mentions the key (先不动，下个月再看), which settles
     nothing; (None, False) for one that states a time and cannot be read without guessing: several times and
@@ -313,18 +367,18 @@ def read_expiry(line):
 
 def expiry_hours(root):
     """(hours, where from, reminder or None): how long a reversible decision waits before 到期默认 may take
-    it, counted from its registration. The last line of org/decisions.md that states the time decides, so what
+    it, counted from its registration. The last line of .solo-lab/org/decisions.md that states the time decides, so what
     the researcher wrote under 补充决定 wins over the plugin's own line; without one, 24 hours. A line that
     cannot be read without guessing is not guessed at: 24 hours, with a reminder."""
     try:
-        with open(os.path.join(root, "org", "decisions.md"), encoding="utf-8") as f:
+        with open(os.path.join(root, project_paths.HOME, "org", "decisions.md"), encoding="utf-8") as f:
             lines = [line for line in f.read().splitlines() if EXPIRY_KEY in line]
     except (OSError, UnicodeDecodeError):
         return EXPIRY_HOURS, "默认", None
     for line in reversed(lines):
         hours, nothing = read_expiry(line)
         if hours:
-            return hours, "org/decisions.md", None
+            return hours, ".solo-lab/org/decisions.md", None
         if not nothing:
             break
     return EXPIRY_HOURS, "默认", EXPIRY_UNREADABLE if lines else None
@@ -609,7 +663,7 @@ def tombstoned(pool, sid, desk):
 def first_writes_due(root):
     """The scribe's two first writes (the knowledge nodes, the first research task) are still to
     do: nothing has been registered from this directory yet."""
-    sent = os.path.join(root, "packages", "sent")
+    sent = os.path.join(root, project_paths.HOME, "packages", "sent")
     for name in os.listdir(sent) if os.path.isdir(sent) else []:
         if name.endswith(".json") and not name.startswith("reply-"):
             try:
@@ -1014,7 +1068,7 @@ def kind_allowed(policy, kind, sender, receiver):
 def receipt_exists(root, item_id):
     if not item_id:
         return False
-    sent, key = os.path.join(root, "packages", "sent"), glob.escape(str(item_id))
+    sent, key = os.path.join(root, project_paths.HOME, "packages", "sent"), glob.escape(str(item_id))
     return bool(files_in(sent, key + ".json") or files_in(sent, key + "-*.json"))
 
 
@@ -1036,14 +1090,14 @@ def receive_checks(policy, root, pool, msg, me):
         fixed = policy["agents"][hub].get("fixed_session") or hub
         out.append("入口只和研究员、路由往来，这条越过了路由 %s：%s" % (fixed, (
             "进展、交付和要研究员拍板的事该发给路由，由它改状态包、把里程碑告诉你；这条转给路由，并请发出方以后直接发给它"
-            if me["role"] == entry_role else "研究员的话该由入口照录交给路由，路由转给你；这条照常处理，回话发给路由，不发入口")))
+            if me["role"] == entry_role else "研究员的话该由入口记成文件交给路由，路由转给你；这条照常处理，回话发给路由，不发入口")))
     elif sender_claim and not kind_allowed(policy, kind, sender_claim["role"], me["role"]):
         out.append("派发图里 %s（%s）不给 %s（%s）发【%s】；照规范该走本序列 +1，跨序列的该由两边的 +1 往来，接不接先和发出方确认" % (
             sender, sender_claim["role"], me["name"], me["role"], names.get(kind, kind)))
     routing = sender_claim and sender_claim["role"] == policy.get("entry_role") and me["role"] == policy.get("router_role")
     if kind == "assign" and item and not receipt_exists(root, item):
-        out.append(("#%s 在 packages/sent/ 里没有回执；这是没建工作项的任务，派活的会话要先运行 docs.py upload 取得编号，先跟委托方确认" if "-" in item else
-                    "#%s 在 packages/sent/ 里没有登记回执；委托要先登记，先跟委托方确认") % item)
+        out.append(("#%s 在 .solo-lab/packages/sent/ 里没有回执；这是没建工作项的任务，派活的会话要先运行 docs.py upload 取得编号，先跟委托方确认" if "-" in item else
+                    "#%s 在 .solo-lab/packages/sent/ 里没有登记回执；委托要先登记，先跟委托方确认") % item)
     if kind == "assign" and not item and not routing:
         out.append("委托消息没写工作项 ID；先跟委托方确认是否已登记")
     mine = policy["agents"].get(me["role"]) or {}
@@ -1112,7 +1166,7 @@ def open_items(root, name, owners=None):
 # research task: which decision the task waits on, which conditions of the experiment are settled, what is
 # paused. The task's main document keeps that in its 状态包 (`ledger.py status <研究任务 ID>`; the entry keeps it
 # current). So what is injected after a compaction names the research tasks of the items the session holds,
-# as far as the registration receipts say (packages/sent/<ID>.json, written by ledger.py: type, task, source),
+# as far as the registration receipts say (.solo-lab/packages/sent/<ID>.json, written by ledger.py: type, task, source),
 # with the command that prints a task's 状态包, given once. Local files only: nothing here calls Feishu, and
 # whatever cannot be found becomes one line that says so, never an error. The line shares the injection's
 # limit with the role text and the open items, and the entry's role text nearly fills it: the line names the
@@ -1141,9 +1195,9 @@ RECEIPT_NAME = re.compile(r"(\d+(?:-\d{1,2})?)(?:-.*)?\.json$")
 
 
 def receipt_files(root):
-    """{work item ID: [paths]} of the registration receipts in packages/sent/, <ID>.json before <ID>-<draft
+    """{work item ID: [paths]} of the registration receipts in .solo-lab/packages/sent/, <ID>.json before <ID>-<draft
     file>.json, from one listing of the folder; {} when it cannot be listed."""
-    sent, out = os.path.join(root, "packages", "sent"), {}
+    sent, out = os.path.join(root, project_paths.HOME, "packages", "sent"), {}
     try:
         names = os.listdir(sent)
     except OSError:
@@ -1156,7 +1210,7 @@ def receipt_files(root):
 
 
 def registration_receipt(root, item_id, files=None, seen=None):
-    """The registration receipt of a work item, packages/sent/<ID>.json or <ID>-<draft file>.json; {} when
+    """The registration receipt of a work item, .solo-lab/packages/sent/<ID>.json or <ID>-<draft file>.json; {} when
     there is none or it cannot be read. files: receipt_files(root), when the caller looks up many; seen:
     receipts read before, by ID."""
     key = str(item_id)
@@ -1310,7 +1364,7 @@ def held_items(sent, owed, current=None):
 
 def injection(root, policy, claim, reason="", limit=INJECT_LIMIT, owners=None, compacted=False, current=None):
     """Role text injected after a claim, a resume, a compaction or a /clear: the role definition
-    without frontmatter, the open items and a pointer, at most limit characters: what does not fit is cut
+    without frontmatter, the open items and a pointer, at most limit units (units): what does not fit is cut
     from the end of the role text, with a pointer to the file. After a compaction (compacted) it ends with
     the research tasks of the items the session holds and the command that reads a task's 状态包
     (status_hint); current is the work item the session's status file names."""
@@ -1327,12 +1381,11 @@ def injection(root, policy, claim, reason="", limit=INJECT_LIMIT, owners=None, c
     if compacted:
         tail += "\n\n" + status_hint(root, held_items(sent, owed, current), entry=reads_every_task(policy, role))
     body = role_core(role_body(root, role))
-    room = limit - len(head) - len(tail) - 4
-    if len(body) > room:
+    room = limit - units(head) - units(tail) - 2 * units(JOIN)
+    if units(body) > room:
         cut = "……（下文略，见 .claude/agents/%s.md）" % role
-        body = body[:max(room - len(cut), 0)] + cut
-    text = "\n\n".join(x for x in (head, body, tail) if x)
-    return text[:limit]
+        body = clip(body, room - units(cut)) + cut
+    return clip(JOIN.join(x for x in (head, body, tail) if x), limit)
 
 
 def reminder_line(policy, claim):
@@ -1468,7 +1521,7 @@ def inboxes(root, policy, claim):
     """The inbox files of a session: its own, and its role's when the role has one session. One file where the
     two are the same file: Alg-p1.jsonl and alg-p1.jsonl are, on a file system that does not tell upper case
     from lower (macOS by default), and until 1.1.5 such a session was shown every message twice."""
-    box = os.path.join(root, "inbox")
+    box = os.path.join(root, project_paths.HOME, "inbox")
     paths = [os.path.join(box, claim["name"] + ".jsonl")]
     if role_limit(policy, claim.get("role")) == 1:
         by_role = os.path.join(box, claim["role"] + ".jsonl")
@@ -1542,7 +1595,7 @@ def end_focus(root, policy, me, over):
 
 
 def append_inbox(root, role, msg):
-    path = os.path.join(root, "inbox", role + ".jsonl")
+    path = os.path.join(root, project_paths.HOME, "inbox", role + ".jsonl")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".lock", "a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -1617,8 +1670,6 @@ def stale_todo(t):
 def main(argv=None):
     """`pool.py <command>`: the commands are in pool_cmd.py. The hooks load this file on every tool call and
     must not pay for what the commands import."""
-    import sys
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))      # python -I leaves the script's directory out
     import pool_cmd
     return pool_cmd.main(argv)
 

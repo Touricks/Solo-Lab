@@ -3,7 +3,8 @@
 
     ledger.py get <ID> [--raw]              type, state, flow, name and the fields that have a value
     ledger.py next <ID>                     the step the item is at: who is responsible, what is still to fill in
-    ledger.py query <name> [--sequence s]   queue | blocked | verifying | open | cross | tasks | recent | source:<ID>;
+    ledger.py query <name> [--sequence s]   queue | blocked | verifying | open | cross | tasks | recent | feedback |
+                                            source:<ID>; feedback: every 反馈, the archived ones too;
                                             queue: the decisions waiting on the researcher, each with its stage
                                             (待决定, or 待执行 while the researcher, its 执行方, has still to
                                             carry it out) and 紧急程度; blocked with 阻塞原因; both with the
@@ -34,15 +35,26 @@ sys.path.insert(0, HERE)
 import orgspec  # noqa: E402
 import pool  # noqa: E402
 import ledger_core as core  # noqa: E402
+import project_paths  # noqa: E402
 
-def step_lines(lg, wid, it, node, nodes):
-    """What `next` shows for the node an item is at."""
+def step_lines(lg, wid, it, node, nodes, item_id="<任务 ID>"):
+    """What `next` shows for the node an item is at. 1.1.8: a step of a research task that still lacks a link
+    field says the two ways such a field is filled, the document its +1 wrote and the delivery of what it handed
+    down, and names the section of the role file that has the rest: the role text no longer carries them."""
     label, _ = core.responsible(lg, wid, it, node)
     lines = ["  这一步：%s（%s），负责方：%s" % (node["name"], node["key"], label)]
+    links = []
     for r in node["required"]:
         filled = core.plain(it["fields"].get(r["field_key"])) is not None or r.get("value") not in (None, "", [])
         slot = next((s for s, k in (lg.field_keys.get(wid) or {}).items() if k == r["field_key"]), None)
         lines.append("    %s %s%s" % ("已填" if filled else "待填", r.get("name") or r["field_key"], "（%s）" % slot if slot else ""))
+        if not filled and r.get("field_type") == "link":
+            links.append(r.get("name") or r["field_key"])
+    if links and wid == lg.contract.main_line():
+        field = links[0] if len(links) == 1 else "<字段>"
+        lines.append("    待填的链接字段（%s）有两条路。自己写的：运行 %sdocs.py attach %s %s <本地文件> --apply 自己上传，"
+                     "登记请求里写 %s=@<本地文件>。委托下去做的：用承接方那份交付包的链接，它在那条同序列需求的“交付包”字段里。"
+                     "做之前读角色文件的“%s”一节。" % ("、".join(links), core.RUN, item_id, field, field, core.STEP_SECTION))
     if not node["required"]:
         lines.append("    没有必填项")
     for slot, _ in core.sign_slots(lg, wid, node):
@@ -70,7 +82,7 @@ def next_step(lg, item_id):
     if not doing:
         lines.append("  流程已经走完。" if all(n["status"] == "finished" for n in nodes) else "  没有进行中的节点：工作项可能已终止。")
     for node in doing:
-        lines += step_lines(lg, wid, it, node, nodes)
+        lines += step_lines(lg, wid, it, node, nodes, item_id)
         cmd = "archive %s" % item_id if core.is_last(node) else "confirm %s --by <会话名>" % item_id
         lines.append("  书记员推进：workitem.py %s" % cmd)
     reason = lg.text_of(it, "blocked_reason") if "blocked_reason" in lg.contract.slots(wid, "fields") else None
@@ -78,7 +90,14 @@ def next_step(lg, item_id):
         lines.append("  阻塞中（%s 起）：%s" % ((lg.text_of(it, "blocked_since") or "?")[:10], reason))
     return "\n".join(lines)
 SHOWN = (("urgency", "紧急程度"), ("due", "回复期限"), ("executor", orgspec.EXECUTOR),
-         ("researcher_action", orgspec.RESEARCHER_ACTION), ("blocked_reason", "阻塞原因"), ("doc", "主文档"))
+         ("researcher_action", orgspec.RESEARCHER_ACTION), ("blocked_reason", "阻塞原因"),
+         ("sender", "发出方"), ("category", "类别"), ("handling", "处理说明"), ("doc", "主文档"))
+# 1.1.8, query feedback: every 反馈, the archived ones too, each with who said it (导师 or 研究员), its 类别 and
+# 处理说明 once it is resolved, and its main document, which holds the words as they were said. The entry writes a
+# commitment to the advisor into 处理说明 as a line of its own, so the list is where 运营 finds the earlier ones.
+# The three fields are read by name where the contract has no slot for them (core.QUERY_FIELDS, in this order);
+# the document's link comes from the registration receipt, as it does for queue and blocked.
+FEEDBACK_CELLS = ("sender", "category", "handling")
 # A decision goes through three stages (the researcher, 2026-11-16): 待决定; 待执行 (the scribe confirms 决定 as soon as the researcher decides and tells
 # the 执行方, so every session knows the choice); 归档, which means it was carried out. The package header's
 # 执行方 carries it out: the researcher, or a session, which asks the scribe to archive it as soon as it is
@@ -90,7 +109,7 @@ PAST_DUE = "待决定（已到期，继续等研究员）"     # past its expiry
 
 def past_due_waiting(lg):
     """IDs of the pending decisions past their expiry time (their registration plus the expiry time in
-    org/decisions.md, as the inbox hook works it out) that keep waiting for the researcher: irreversible,
+    .solo-lab/org/decisions.md, as the inbox hook works it out) that keep waiting for the researcher: irreversible,
     carried out by the researcher, or decided once and rolled back to 待决定."""
     at, hours, out = core.now_at(), core.expiry_hours(lg.root)[0], set()
     for item_id, entry in core.load_gates(lg.root)["pending"].items():
@@ -107,7 +126,15 @@ def shown_fields(lg, name, rows):
     researcher has something to do, nothing otherwise), its 研究员要做的事 (无 when the receipt says
     null, nothing on an older receipt) and its stage (STAGES). A decided one that a session carries out
     is left out of queue; one past its expiry time that keeps waiting for the researcher comes first, its stage
-    PAST_DUE."""
+    PAST_DUE. Rows of feedback carry their extra cells under FEEDBACK_CELLS."""
+    if name == "feedback":
+        cells = dict(zip((lg.key_of("feedback", ref) for ref in core.QUERY_FIELDS["feedback"]), FEEDBACK_CELLS))
+        rows = [{cells.get(key, key): value for key, value in r.items()} for r in rows]
+        for r in rows:
+            doc = core.receipt_of(lg, r.get("work_item_id")).get("doc")
+            if doc:
+                r["doc"] = doc
+        return rows
     if name not in ("queue", "blocked"):
         return rows
     slots = {}
@@ -146,7 +173,7 @@ def shown_fields(lg, name, rows):
 def brief_lines(lg, pending=False):
     """One line for each 简版决策 this project uploaded, the oldest first: what the researcher is asked, who wrote
     it, since when, its link; a decided one with the first line of his answer and whether it was promoted to a
-    work item. They are read from the upload receipts (packages/sent/brief-*.json): a 简版决策 is no work item
+    work item. They are read from the upload receipts (.solo-lab/packages/sent/brief-*.json): a 简版决策 is no work item
     and the space knows nothing of it. pending keeps the ones he has not decided."""
     out = []
     for rec in core.brief_receipts(lg):
@@ -211,8 +238,8 @@ def query(lg, name, sequence=None, as_json=False):
     else:
         for r in rows:
             extra = "  版本：第 %s 版" % r["version"] if r.get("version") else ""
-            extra += "".join("  %s：%s" % (label, r[key] if isinstance(r[key], str) else core.plain(r[key]))
-                             for key, label in SHOWN if r.get(key) not in (None, "", [], {}))
+            extra += "".join("  %s：%s" % (label, core.one_line(r[key] if isinstance(r[key], str) else core.plain(r[key])))
+                             for key, label in SHOWN if r.get(key) not in (None, "", [], {}))    # an item a line, whatever a text field holds
             print("#%s  %s  %s%s" % (r.get("work_item_id"), r.get("stage") or r.get("work_item_status", ""), r.get("name", ""), extra))
         if lg.mode != "offline":
             print("共 %d 项。" % len(rows))
@@ -494,11 +521,11 @@ def card(lg, item_id):
 
 
 def write_section(lg, path, body):
-    """Put body in place of what the draft's section 已有的决定和结论 holds. The draft is one under packages/drafts/."""
-    drafts = os.path.realpath(os.path.join(lg.root, "packages", "drafts"))
+    """Put body in place of what the draft's section 已有的决定和结论 holds. The draft is one under .solo-lab/packages/drafts/."""
+    drafts = os.path.realpath(os.path.join(lg.root, project_paths.HOME, "packages", "drafts"))
     real = os.path.realpath(path)
     if not real.startswith(drafts + os.sep):
-        raise core.LedgerError("--into 只写 packages/drafts/ 下面的草稿：%s" % path)
+        raise core.LedgerError("--into 只写 .solo-lab/packages/drafts/ 下面的草稿：%s" % path)
     with open(real, encoding="utf-8") as f:
         text = "\n" + f.read()
     m = re.search(r"(\n## %s[ \t]*\n)(.*?)(?=\n## |\Z)" % re.escape(orgspec.SETTLED), text, re.S)

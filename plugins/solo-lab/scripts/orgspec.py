@@ -27,7 +27,8 @@ import pool          # the names of sessions are read in one place (standard lib
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ORGSPEC_DIR = os.path.join(PLUGIN_ROOT, "orgspec")
-TOKEN = re.compile(r"\{(pkg|rel|wi|seq|rank|node|field|role|channel|abbrev|state|sign):([a-z0-9_]+)\}")
+TOKEN = re.compile(r"\{(pkg|rel|wi|seq|rank|node|field|role|channel|abbrev|state|sign|msg):([a-z0-9_]+)\}")
+CN_NUM = "一二三四五六七八九十"
 RANK_NUM = {"p0": 0, "p1": 1}
 # The dispatch graph's groups of edges (rules.json dispatch). assign is the hierarchy, and the roles a role
 # opens and hands work to are read from it alone (dispatch_targets); direct holds the edges beside it: a +1 to
@@ -151,7 +152,7 @@ class OrgSpec:
         return self._edge_targets(role, seq, rank, self.rules["dispatch"]["assign"], seqs)
 
     def dispatch_table(self):
-        """The dispatch graph as text for org/org.md: who assigns work to whom, and the message kinds."""
+        """The dispatch graph as text for .solo-lab/org/org.md: who assigns work to whom, and the message kinds."""
         d = self.rules["dispatch"]
         rank_cn = {"p0": "+0", "p1": "+1"}
 
@@ -197,19 +198,47 @@ class OrgSpec:
         cn = self.term("seq", sid)
         ranks = {}
         for rid, row in s["ranks"].items():
-            ranks[RANK_NUM[rid]] = {"label": row["label"], "given": self.render(row["given"]),
-                                   "outputs": self.render(row["outputs"]), "escalate": self.render(row["escalate"])}
+            outputs, core, member = self._outputs(row["outputs"])
+            ranks[RANK_NUM[rid]] = {"label": row["label"], "given": self.render(row["given"]), "outputs": outputs,
+                                   "core_outputs": core, "to_member": member, "escalate": self.render(row["escalate"])}
         if sorted(s["ranks"]) != list(RANKS) or (sid == "pmo") != ("router" in s):
             raise OrgSpecError("%s 序列的职级分工不是 %s" % (cn, "入口、路由、书记员三行" if sid == "pmo" else "+0、+1 两行"))
         rows = {role: ranks[rank] for role, rank in self.roles_of(sid)}
         if sid == "pmo":                        # the router's row stands beside the two ranks
             row = s["router"]
+            tell = self.to_entry()
+            outputs = self.render(row["outputs"])
+            outputs.insert(1, "给入口：只有%s种消息：%s。另有一类异常也告诉入口：%s" % (
+                tell["count"], "、".join(tell["messages"] + [tell["unsure"]]), "，".join(tell["exceptions"])))
             rows[ROUTER] = {"label": row["label"], "given": self.render(row["given"]),
-                            "outputs": self.render(row["outputs"]), "escalate": self.render(row["escalate"])}
+                            "outputs": outputs, "escalate": self.render(row["escalate"])}
         return {"id": sid, "cn": cn, "abbrev": s["abbrev"], "title": s["title"],
                 "heading": "序列设置 - %s：%s" % (cn, s["title"]), "focus": self.render(s["focus"]),
                 "intro": self.render(s["intro"]), "ranks": ranks, "roles": rows, "notes": self.render(s.get("notes") or ""),
                 "plan": self.render(s.get("plan") or "")}
+
+    def _outputs(self, items):
+        """A rank's outputs: the whole of each (.solo-lab/org/org.md), what a role's text keeps of each, and the package for
+        the sequence's +0. 1.1.8: that one is written as {core, detail}; the role text keeps the core and reads the
+        detail when it writes the package, so nothing depends on where a sentence ends."""
+        whole, core, member = [], [], None
+        for item in items:
+            if isinstance(item, dict):
+                member = {"core": self.render(item["core"]), "detail": self.render(item["detail"])}
+                whole.append("%s。%s" % (member["core"], member["detail"]))
+                core.append(member["core"])
+            else:
+                whole.append(self.render(item))
+                core.append(whole[-1])
+        return whole, core, member
+
+    def to_entry(self):
+        """What the router passes to the entry (1.1.8): a fixed set of messages and one class of exceptions. The
+        router's text, its row in .solo-lab/org/org.md and the entry's text are rendered from this one list."""
+        t = next(s for s in self.rules["sequences"] if s["id"] == "pmo")["router"]["to_entry"]
+        return {"messages": self.render(t["messages"]), "unsure": self.render(t["unsure"]),
+                "exceptions": self.render(t["exceptions"] + t["cross_exceptions"]), "cross": self.render(t["cross_exceptions"]),
+                "count": CN_NUM[len(t["messages"])]}
 
     # ------------------------------------------------------- whole-org text
     def rank_rows(self):
@@ -342,7 +371,7 @@ class OrgSpec:
         return md_table(["类别", "包括", "判据"], rows)
 
     def irreversible_section(self):
-        """The body of org/org.md's section on irreversible actions: the criteria, the list and the rule
+        """The body of .solo-lab/org/org.md's section on irreversible actions: the criteria, the list and the rule
         that goes with it."""
         irr = self.irreversible()
         lines = ["一件事可逆不可逆，由决策包的作者按下面的判据判断：满足任一条的算不可逆，到期只能等研究员；都不满足的算可逆，"
@@ -464,7 +493,7 @@ class Contract:
 
     A slot is a type, field, role or state the scripts must find in a space: the main-line
     type, the field that holds the main document, the role that signs, the state that means
-    archived. Which object of a space fills a slot is the project's binding (feishu/ids.json).
+    archived. Which object of a space fills a slot is the project's binding (.solo-lab/feishu/ids.json).
     Flows, nodes and forms are not here: they stay in the space and are read at run time.
     """
 

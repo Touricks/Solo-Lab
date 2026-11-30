@@ -5,7 +5,7 @@ description: 读懂项目绑定的飞书项目空间：运行 space.py snapshot 
 
 # 读懂空间
 
-插件不内置流程。这个项目有哪些工作项类型、每类怎么走、每一步谁负责、要交什么，都在飞书项目空间里。`space.py snapshot` 把空间的结构读成两份文件：`feishu/space.json` 给脚本用，`feishu/space.md` 给人看。本技能做两件事：把快照读新，再照快照把空间讲清楚。
+插件不内置流程。这个项目有哪些工作项类型、每类怎么走、每一步谁负责、要交什么，都在飞书项目空间里。`space.py snapshot` 把空间的结构读成两份文件：`.solo-lab/feishu/space.json` 给脚本用，`.solo-lab/feishu/space.md` 给人看。本技能做两件事：把快照读新，再照快照把空间讲清楚。
 
 只想知道一条工作项走到哪一步、还缺什么，不用本技能，跑 `python3.12 -I .claude/solo-lab/bin/ledger.py next <工作项 ID>`。
 
@@ -15,7 +15,7 @@ description: 读懂项目绑定的飞书项目空间：运行 space.py snapshot 
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/space.py snapshot --target .           # 预览：读飞书，不写文件
-python3.12 -I .claude/solo-lab/bin/space.py snapshot --target . --apply   # 写入 feishu/space.json 和 feishu/space.md
+python3.12 -I .claude/solo-lab/bin/space.py snapshot --target . --apply   # 写入 .solo-lab/feishu/space.json 和 .solo-lab/feishu/space.md
 ```
 
 预览只跑只读的 meegle 命令。它打印两样东西：和上一份快照相比的变化，每条以“变化：”开头；各流程的表。照变化决定下一步：
@@ -36,20 +36,20 @@ python3.12 -I .claude/solo-lab/bin/space.py check --target .
 
 最后一行以“通过”结尾就接着讲。列出问题的，报给入口，用技能 `solo-lab:space-bind` 处理。
 
-开池时各会话同时开局，不用每个都重读。`feishu/space.md` 开头写着读取时间，是当天读的就直接照它讲。
+开池时各会话同时开局，不用每个都重读。`.solo-lab/feishu/space.md` 开头写着读取时间，是当天读的就直接照它讲。
 
 命令没跑成时输出以“出错：”开头，退出码是 2：
 
 | 输出 | 怎么办 |
 | --- | --- |
-| “feishu/ids.json 里没有 project_key：…” | 项目还没绑定空间。报给入口，请研究员照技能 `solo-lab:setup` 绑定 |
-| “还没有 feishu/space.json：…” | 本地还没有快照，先跑 `snapshot --target . --apply` |
+| “.solo-lab/feishu/ids.json 里没有 project_key：…” | 项目还没绑定空间。报给入口，请研究员照技能 `solo-lab:setup` 绑定 |
+| “还没有 .solo-lab/feishu/space.json：…” | 本地还没有快照，先跑 `snapshot --target . --apply` |
 | “要给 --target <项目目录>” | 加 `--target .` |
 | “运行不了 meegle …”“meegle … 失败（退出码 …）：…” | meegle 没装好、登录过期或者没有权限。重试一次，还不行就把原文报给研究员 |
 
 ## 再讲清楚
 
-讲的依据是快照，用下面的命令看，或者直接读 `feishu/space.md`：
+讲的依据是快照，用下面的命令看，或者直接读 `.solo-lab/feishu/space.md`：
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/space.py show --target . flows     # 每个流程一张表：步、节点、负责角色、完成时必填
@@ -92,7 +92,7 @@ python3.12 -I .claude/solo-lab/bin/space.py show --target . binding   # 约定�
 - 节点进行中时工作项显示哪个状态，快照里没有。状态和节点的对应是空间里的计算规则，命令行读不到；快照只列每个类型有哪些状态。
 - 只有名字或系统标识对得上约定的类型读全了。其余类型只记名字，停用的类型单列。
 - 快照是读的那一刻的结构。空间配置改了，快照不会跟着变，要重读。
-- `org/phases.md` 是绑定时生成的研究任务流程对照，重读快照不更新它。研究任务的流程变了，报给入口，请研究员照技能 `solo-lab:setup` 重跑绑定。
+- `.solo-lab/org/phases.md` 是绑定时生成的研究任务流程对照，重读快照不更新它。研究任务的流程变了，报给入口，请研究员照技能 `solo-lab:setup` 重跑绑定。
 
 ## 模板维护者怎么用
 

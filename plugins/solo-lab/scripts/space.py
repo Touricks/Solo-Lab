@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Read a Feishu Project space and bind the plugin's contract to it.
 
-    space.py snapshot --target <项目目录> [--apply]      read the project's space: feishu/space.json, feishu/space.md
+    space.py snapshot --target <项目目录> [--apply]      read the project's space: .solo-lab/feishu/space.json, .solo-lab/feishu/space.md
     space.py bind     --target <项目目录> [--map k=v]    show which object of the space would fill each slot
-    space.py check    --target <项目目录>                contract check on feishu/space.json and feishu/ids.json
+    space.py check    --target <项目目录>                contract check on .solo-lab/feishu/space.json and .solo-lab/feishu/ids.json
     space.py check    --space <名字、simple_name 或 project_key>   read any space (a template) and check it; writes nothing
     space.py show     --target <项目目录> [flows|fields|binding|structure]
     space.py show     --snapshot <space.json> structure   the structure without any key of the space
@@ -16,7 +16,7 @@ work item must fill, states and, for every flow that already has a work item, th
 in order with their roles and required form items. Binding says which object of the space
 fills each slot; it matches by --map, then what was bound last time, then the identifier
 (api_name, role id, the field alias shown on the new-item page), then the name. The binding
-itself (feishu/ids.json) is written by `space.py feishu --apply` only, which the researcher's
+itself (.solo-lab/feishu/ids.json) is written by `space.py feishu --apply` only, which the researcher's
 own session runs: every session can read a space, one place changes what the ledger trusts.
 
 Only read-only meegle commands are used. A flow chart can only be read from a work item
@@ -37,6 +37,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import orgspec  # noqa: E402
+import project_paths  # noqa: E402
 
 SNAPSHOT_SCHEMA = "solo-lab/space-v1"
 IDS_SCHEMA = "solo-lab/ids-v2"
@@ -515,7 +516,7 @@ def diff(old, new):
 
 # -------------------------------------------------------------- markdown
 def flows_md(snap, binding=None, types=None):
-    """The flows as 节点、负责角色、交付物 tables: what org/phases.md and space.md show."""
+    """The flows as 节点、负责角色、交付物 tables: what .solo-lab/org/phases.md and space.md show."""
     lines = []
     for type_key, t in (snap.get("types") or {}).items():
         if types is not None and type_key not in types:
@@ -651,7 +652,7 @@ def binding_of(ids):
 
 
 def stale(contract, binding, fresh):
-    """Problems where feishu/ids.json records something else than the snapshot now shows:
+    """Problems where .solo-lab/feishu/ids.json records something else than the snapshot now shows:
     any session may re-read the snapshot, the binding is written in one place only, so a
     renamed state or a slot the space has since gained leaves the ledger on old names."""
     rows, fix = [], "重跑 space.py feishu --target <项目目录> --live，核对后加 --apply"
@@ -761,12 +762,12 @@ def main(argv=None):
             return 0
         if not args.target:
             raise SpaceError("要给 --target <项目目录>")
-        fdir = os.path.join(os.path.abspath(args.target), "feishu")
+        fdir = os.path.join(os.path.abspath(args.target), project_paths.HOME, "feishu")
         ids = load_json(os.path.join(fdir, "ids.json")) or {}
         m = ids.get("meegle") or {}
         if args.cmd == "snapshot":
             if not m.get("project_key"):
-                raise SpaceError("feishu/ids.json 里没有 project_key：先跑 space.py feishu --live --apply 找到项目空间")
+                raise SpaceError(".solo-lab/feishu/ids.json 里没有 project_key：先跑 space.py feishu --live --apply 找到项目空间")
             old = load_json(os.path.join(fdir, "space.json"))
             snap = snapshot({"project_key": m["project_key"], "simple_name": m.get("simple_name"), "name": m.get("space_name")},
                             wanted_by(contract, old=binding_of(ids)), state_flows=state_flows_of(contract))
@@ -775,14 +776,14 @@ def main(argv=None):
             if args.apply:
                 write(os.path.join(fdir, "space.json"), dump_json(snap))
                 write(os.path.join(fdir, "space.md"), to_markdown(snap, contract, binding_of(ids)) + "\n")
-                print("已写入 feishu/space.json 和 feishu/space.md。")
+                print("已写入 .solo-lab/feishu/space.json 和 .solo-lab/feishu/space.md。")
             else:
                 print(flows_md(snap))
-                print("这是预览。加 --apply 写入 feishu/space.json 和 feishu/space.md。")
+                print("这是预览。加 --apply 写入 .solo-lab/feishu/space.json 和 .solo-lab/feishu/space.md。")
             return 0
         snap = load_json(os.path.join(fdir, "space.json"))
         if not snap:
-            raise SpaceError("还没有 feishu/space.json：先跑 space.py snapshot --target <项目目录> --apply")
+            raise SpaceError("还没有 .solo-lab/feishu/space.json：先跑 space.py snapshot --target <项目目录> --apply")
         if args.cmd == "bind":
             binding, problems = bind(contract, snap, binding_of(ids), parse_maps(contract, args.map))
             more, notes = check(contract, snap, binding)
@@ -795,7 +796,7 @@ def main(argv=None):
             problems += stale(contract, binding, fresh)
             more, notes = check(contract, snap, binding)
             if m.get("contract_version") not in (None, contract.version):
-                problems.append(["feishu/ids.json", "绑定按约定第 %s 版做的，插件现在是第 %d 版" % (m.get("contract_version"), contract.version),
+                problems.append([".solo-lab/feishu/ids.json", "绑定按约定第 %s 版做的，插件现在是第 %d 版" % (m.get("contract_version"), contract.version),
                                  "重跑 space.py feishu --target <项目目录> --live，核对后加 --apply"])
             report(contract, snap, binding, problems + more, notes)
             return 1 if problems + more else 0

@@ -11,7 +11,7 @@
     "infra": "基础设施",
     "quality": "质量",
     "pmo": "项目管理",
-    "liaison": "外联"
+    "comms": "运营"
   },
   "abbrev": {
     "product": "Product",
@@ -20,7 +20,7 @@
     "infra": "Infra",
     "quality": "Quality",
     "pmo": "PMO",
-    "liaison": "Liaison"
+    "comms": "Comms"
   },
   "pkg": {
     "request": "需求包",

@@ -31,6 +31,7 @@ sys.path.insert(0, HERE)
 import orgspec  # noqa: E402
 import ledger_core as core  # noqa: E402
 import pool  # noqa: E402
+import project_paths  # noqa: E402
 
 RUN = core.RUN
 TODO = core.TODO
@@ -193,7 +194,7 @@ def add(root, policy, text, why, done_when, item=None, body=None):
         return 0
     pool.log_event(root, {"event": "todo", "n": n, "by": by, "item": item, "line": text.strip()[:200]})
     seq = (policy["agents"].get((me or {}).get("role")) or {}).get("sequence") or "pmo"
-    draft = os.path.join("packages", "drafts", seq, "%s-研究员待办-%d.md" % (datetime.date.today().strftime("%Y%m%d"), n))
+    draft = os.path.join(project_paths.HOME, "packages", "drafts", seq, "%s-研究员待办-%d.md" % (datetime.date.today().strftime("%Y%m%d"), n))
     os.makedirs(os.path.dirname(os.path.join(root, draft)), exist_ok=True)
     with open(os.path.join(root, draft), "w", encoding="utf-8") as f:
         f.write(background(save(root, n)))

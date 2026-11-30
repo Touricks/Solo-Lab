@@ -11,14 +11,14 @@ Document bodies go to lark-cli on stdin (`--content -`): lark-cli only reads @fi
 under the working directory, /tmp or ~/files. The shapes parsed here are the ones
 recorded from a real space (tests/fixtures/feishu/). --offline prints every command
 without calling Feishu (used by tests). Every --apply holds an exclusive lock on
-feishu/.ledger.lock (waiting up to 60 seconds), so two writers never interleave; ids.json
+.solo-lab/feishu/.ledger.lock (waiting up to 60 seconds), so two writers never interleave; ids.json
 and receipts are replaced atomically.
 
 Every work item type has node flows. Which flows there are, how the nodes follow each
 other, who is responsible for a step and what it requires is read from the space, never
 kept here. What the scripts must find by meaning (the main-line type, the main document
-field, the role that signs ...) is the contract, orgspec/contract.json; feishu/ids.json
-binds each slot to this project's space and feishu/space.json is the space's structure as
+field, the role that signs ...) is the contract, orgspec/contract.json; .solo-lab/feishu/ids.json
+binds each slot to this project's space and .solo-lab/feishu/space.json is the space's structure as
 `space.py snapshot` read it.
 
 A field is named by its slot (main_doc), its name in the space (成功标准) or its field_key.
@@ -55,21 +55,26 @@ QUERIES = {
     "cross": ("cross_request", None, ["accepted", "archived"], None, "进行中的跨序列需求"),
     "tasks": ("research_task", None, ["archived"], None, "没归档的研究任务"),
     "recent": ("same_seq", None, [], "RELATIVE_DATETIME_BETWEEN(`updated_at`, 'past', '7d')", "近 7 天更新过的同序列需求"),
+    "feedback": ("feedback", None, [], None, "全部反馈，含已归档的"),
 }
-QUERY_NAMES = ["queue", "blocked", "verifying", "open", "cross", "tasks", "recent"]
+QUERY_NAMES = ["queue", "blocked", "verifying", "open", "cross", "tasks", "recent", "feedback"]
 READ_COMMANDS = ("get", "next", "query", "mql", "trace", "status", "settled")
 TRUE_WORDS = {"是", "true", "True", "1", "yes", "要"}
 FALSE_WORDS = {"否", "false", "False", "0", "no", "不要"}
 RESEARCHER = "研究员"
 RESEARCHER_TAG = "[研究员]"                          # what the researcher's own session writes under (1.1.6)
 RUN = "python3.12 -I .claude/solo-lab/bin/"         # how a message names one of the project's own scripts
-FIRST_TASK = "packages/drafts/pmo/研究任务单-首条.md"    # the sheet init writes; the scribe registers it while the pool opens
+# The section of a sequence +1's role file that says how a step of a research task is carried (setup_core.STEP).
+# 1.1.8: the role text injected into a session only names it; `ledger.py next` and the scribe's confirmation say
+# where to read at the moment the step is the session's.
+STEP_SECTION = "推进研究任务的一步"
+FIRST_TASK = ".solo-lab/packages/drafts/pmo/研究任务单-首条.md"    # the sheet init writes; the scribe registers it while the pool opens
 # Alg-p1, PMO-p0-router; a +0's slot and its work names: Alg-p0-01, Alg-p0-2101, Alg-p0-2101-3; and the names of
 # before 1.1.0 (Alg-p2-01), which pool.current_name reads as they are called now
 SESSION_NAME = re.compile(r"^%s$" % pool.NAME_IN_TEXT)
 # 1.1.0: a closed task handed to a +0 (a 需求包 in the 执行 relation) has no work item. It goes by a number of its own,
 # <the work item it belongs to>-<a running number>, 2101-3: in the message headers, in the +0's work name, in the
-# receipts packages/sent/2101-3.json. Its documents hang under the main document of #2101; its state is local.
+# receipts .solo-lab/packages/sent/2101-3.json. Its documents hang under the main document of #2101; its state is local.
 LOCAL_REF = re.compile(r"^(\d{3,})-(\d{1,2})$")
 ITEM_REF = r"\d+(?:-\d{1,2}(?!\d))?"                # a work item ID or such a number, inside a longer text
 
@@ -108,9 +113,9 @@ LOCK_WAIT = 60
 
 @contextlib.contextmanager
 def write_lock(root, wait=None):
-    """Hold feishu/.ledger.lock for one --apply run. The file names the holder (session and pid)."""
+    """Hold .solo-lab/feishu/.ledger.lock for one --apply run. The file names the holder (session and pid)."""
     wait = LOCK_WAIT if wait is None else wait
-    path = os.path.join(root, "feishu", ".ledger.lock")
+    path = os.path.join(root, project_paths.HOME, "feishu", ".ledger.lock")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "a+", encoding="utf-8") as f:
         deadline = time.monotonic() + wait
@@ -135,7 +140,7 @@ def write_lock(root, wait=None):
 
 
 def other_space(task, meegle):
-    """The space spec/task.json names when it is not the bound one; None when they agree or
+    """The space .solo-lab/task.json names when it is not the bound one; None when they agree or
     the binding does not record a space name to compare with."""
     fs = task.get("feishu") if isinstance(task, dict) else None
     wanted = str(fs.get("meegle_space") or "").strip() if isinstance(fs, dict) else ""
@@ -240,8 +245,8 @@ class Ledger:
         self.root, self.mode = root, mode          # mode: apply | preview | offline
         self.spec = orgspec.OrgSpec()
         self.contract = orgspec.Contract(self.spec)
-        self.ids = load_json(os.path.join(root, "feishu", "ids.json"), {}) or {}
-        self.snap = load_json(os.path.join(root, "feishu", "space.json"), {}) or {}
+        self.ids = load_json(os.path.join(root, project_paths.HOME, "feishu", "ids.json"), {}) or {}
+        self.snap = load_json(os.path.join(root, project_paths.HOME, "feishu", "space.json"), {}) or {}
         m = self.ids.get("meegle") or {}
         self.key = m.get("project_key") or "<project_key>"
         self.simple_name = m.get("simple_name")
@@ -301,7 +306,7 @@ class Ledger:
             if ref in self.contract.data["fields"]:
                 raise LedgerError("%s的字段 %s（%s）还没绑定：报给模板维护者补上，名字不同的用 --map 指认，再跑 space.py feishu --live --apply" % (
                     self.spec.term("wi", wid), ref, self.spec.field_name(ref)))
-            raise LedgerError("%s上没有字段“%s”：写字段名、约定里的标识或 field_key；这个类型有哪些字段见 feishu/space.md" % (
+            raise LedgerError("%s上没有字段“%s”：写字段名、约定里的标识或 field_key；这个类型有哪些字段见 .solo-lab/feishu/space.md" % (
                 self.spec.term("wi", wid), ref))
         slot = ref if key else next((s for s, k in bound.items() if k == found["field_key"]), None)
         return dict(found, slot=slot)
@@ -425,7 +430,7 @@ class Ledger:
         return self.run(["lark-cli", *args, "--as", "user"], write, stdin)
 
     def log(self, argv, code, out):
-        path = os.path.join(self.root, "feishu", "write-log.jsonl")
+        path = os.path.join(self.root, project_paths.HOME, "feishu", "write-log.jsonl")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         ids = sorted(set(re.findall(r'"(?:work_item_id|node_token|obj_token|document_id|url)"\s*:\s*"?([^",}\s]+)', out)))
         rec = {"ts": now(), "tool": "ledger.py", "session": self.tag,
@@ -607,7 +612,7 @@ class Ledger:
             return
         self.tenant = m.group(1)
         if self.mode == "apply":
-            path = os.path.join(self.root, "feishu", "ids.json")
+            path = os.path.join(self.root, project_paths.HOME, "feishu", "ids.json")
             ids = load_json(path, {})
             if isinstance(ids, dict) and not (ids.get("wiki") or {}).get("tenant_domain"):
                 ids.setdefault("wiki", {})["tenant_domain"] = self.tenant
@@ -889,13 +894,13 @@ class Sheet(Draft):
 
 
 # ------------------------------------------------------------- receipts
-# Receipts in packages/sent/ that are not a registration's: a delivery, an upload before its registration, a
+# Receipts in .solo-lab/packages/sent/ that are not a registration's: a delivery, an upload before its registration, a
 # step's output document, a note for the researcher (1.1.2). <ID>.json and its like are registrations.
 OTHER_RECEIPTS = ("reply-", "upload-", "attach-", "brief-", "page-")
 
 
 def brief_receipts(lg):
-    """The receipts of the 简版决策 this project uploaded (packages/sent/brief-*.json), the oldest first; each
+    """The receipts of the 简版决策 this project uploaded (.solo-lab/packages/sent/brief-*.json), the oldest first; each
     carries _file, its path from the project directory."""
     d, out = sent_dir(lg), []
     if os.path.isdir(d):
@@ -903,23 +908,23 @@ def brief_receipts(lg):
             if name.startswith("brief-") and name.endswith(".json"):
                 rec = load_json(os.path.join(d, name))
                 if isinstance(rec, dict) and rec.get("doc"):
-                    rec["_file"] = "packages/sent/%s" % name
+                    rec["_file"] = ".solo-lab/packages/sent/%s" % name
                     out.append(rec)
     return sorted(out, key=lambda r: (r.get("day") or "", r["_file"]))
 
 
 def sent_dir(lg):
-    return os.path.join(lg.root, "packages", "sent")
+    return os.path.join(lg.root, project_paths.HOME, "packages", "sent")
 
 
 def receipts(lg, prefix):
-    """The receipts packages/sent/<prefix>*.json, by file name; each carries _file, its path from the project."""
+    """The receipts .solo-lab/packages/sent/<prefix>*.json, by file name; each carries _file, its path from the project."""
     d, out = sent_dir(lg), []
     for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         if name.startswith(prefix) and name.endswith(".json"):
             rec = load_json(os.path.join(d, name))
             if isinstance(rec, dict):
-                rec["_file"] = "packages/sent/%s" % name
+                rec["_file"] = ".solo-lab/packages/sent/%s" % name
                 out.append(rec)
     return out
 
@@ -961,13 +966,13 @@ def find_receipt(lg, path):
         if name.endswith(".json") and not name.startswith(OTHER_RECEIPTS):
             rec = load_json(os.path.join(d, name))
             if isinstance(rec, dict) and rec.get("draft") == rel:
-                rec["_file"] = "packages/sent/%s" % name
+                rec["_file"] = ".solo-lab/packages/sent/%s" % name
                 return rec
     return None
 
 
 def receipt_file(lg, stems, path):
-    """packages/sent/<stem>.json for the first stem (then <stem>-2.json, -3 ...) that is free
+    """.solo-lab/packages/sent/<stem>.json for the first stem (then <stem>-2.json, -3 ...) that is free
     or already belongs to this draft: a receipt is never taken over by another draft."""
     rel = os.path.relpath(path, lg.root)
     for stem in stems:
@@ -978,7 +983,7 @@ def receipt_file(lg, stems, path):
                 return full
             if stem == stems[0] and len(stems) > 1:
                 break
-    raise LedgerError("packages/sent/ 里同名的回执太多了：%s" % stems[-1])
+    raise LedgerError(".solo-lab/packages/sent/ 里同名的回执太多了：%s" % stems[-1])
 
 
 def safe_name(path):
@@ -986,7 +991,7 @@ def safe_name(path):
 
 
 def receipt_path(lg, path, item_id):
-    """packages/sent/<ID>.json, or <ID>-<draft file>.json when another draft already holds <ID>.json
+    """.solo-lab/packages/sent/<ID>.json, or <ID>-<draft file>.json when another draft already holds <ID>.json
     (the same draft file name registered again)."""
     return receipt_file(lg, [str(item_id), "%s-%s" % (item_id, safe_name(path))], path)
 
@@ -1027,7 +1032,9 @@ def receipt_kind(spec, wid, d, pairs=None):
     back to 待决定 is put back into the local decision state from them. Confirming 决定 adds how it was
     decided (settle); a rollback to 待决定 adds rolled_back_at (reopen). supersedes: the IDs of the decisions
     its header line 取代的决策 names ([] without the line); confirming 决定 marks them (workitem.mark_superseded).
-    cards: the IDs its section 已有的决定和结论 gives a card for, counted by `route.py audit`."""
+    cards: the IDs its section 已有的决定和结论 gives a card for, counted by `route.py audit`. From 1.1.8 also
+    signing (待签版本 names what is signed) and affected (the IDs of its line 受影响的工作项): confirming 决定 says
+    what follows from each, so that the router's role text need not carry it."""
     version = getattr(d, "version", None)
     if wid != "decision":
         return dict({"type": wid, "queue": False, "urgent": False}, **({"version": version} if version else {}))
@@ -1041,7 +1048,18 @@ def receipt_kind(spec, wid, d, pairs=None):
             "reversible": terms.get("reversible"), "criteria": terms.get("criteria") or [], "default": terms.get("default"),
             "default_option": terms.get("default_option"), "options": terms.get("options"), "frozen": terms.get("frozen") or [],
             "supersedes": orgspec.read_superseded(d.header.get(orgspec.SUPERSEDES))[0] or [],
-            "cards": orgspec.CARD_HEAD.findall(orgspec.section_of(getattr(d, "text", "") or "", orgspec.SETTLED) or "")}
+            "cards": orgspec.CARD_HEAD.findall(orgspec.section_of(getattr(d, "text", "") or "", orgspec.SETTLED) or ""),
+            "signing": bool(terms.get("signing")), "affected": affected_items(getattr(d, "text", "") or "")}
+
+
+AFFECTED = "受影响的工作项"
+
+
+def affected_items(text):
+    """The work items a decision package's 决定 section names in its line 受影响的工作项, by ID and in the order
+    written (#2030（…）、#2001 gives 2030 and 2001); [] when the line is missing, empty or names none."""
+    line = re.search(r"^- %s[：:](.*)$" % AFFECTED, orgspec.section_of(text, "决定") or "", re.M)
+    return list(dict.fromkeys(re.findall(r"#(%s)" % ITEM_REF, line.group(1)))) if line else []
 
 
 # A decision package's header lines that go into the template's fields of the same name; its view 待定决策 lists
@@ -1089,7 +1107,7 @@ def carried_out_by(rec, sender=None):
 
 
 def save_receipt(lg, path, item_id, status, kind=None, **extra):
-    """packages/sent/<ID>.json: written right after the work item exists, updated as steps finish.
+    """.solo-lab/packages/sent/<ID>.json: written right after the work item exists, updated as steps finish.
 
     Keeps what a --resume needs: the source, the --set pairs, and the document as
     soon as it exists (docx), then its /wiki/ link (doc). register also writes what the
@@ -1159,7 +1177,7 @@ def update_receipt(lg, item_id, **values):
 # when a signing decision of its research task is approved (here, on the web page, or with the step it signs),
 # when the task is archived, terminated or deleted, and when the returned decision is rolled back to 待决定. A
 # file without it (1.1.4) is read with none.
-# Nothing else is kept. Not the expiry time: pool.expiry_hours reads org/decisions.md whenever it is needed,
+# Nothing else is kept. Not the expiry time: pool.expiry_hours reads .solo-lab/org/decisions.md whenever it is needed,
 # here and in the inbox hook, so the two cannot disagree. And nothing is released: no hook reads this file to
 # let a command pass. Whatever else the file holds is gone the next time it is written.
 GATES_VERSION = 3
@@ -1331,7 +1349,7 @@ def release_returned(lg, task):
 
 def save_gates(lg, change, keep=None):
     """Apply change(gates) to the local decision state and write it: only with --apply, which only the
-    scribe can run. While a decision waits that 到期默认 may take, an expiry time in org/decisions.md that
+    scribe can run. While a decision waits that 到期默认 may take, an expiry time in .solo-lab/org/decisions.md that
     cannot be read is said."""
     if lg.mode != "apply":
         return None
@@ -1383,7 +1401,7 @@ def typed_item(lg, item_id, wid_hint=None):
 
 # ------------------------------------------------- documents of new work items
 # From 1.1.0 the document comes first and the work item second: the author runs `docs.py upload`, which creates
-# the document and keeps a receipt (packages/sent/upload-<draft file>.json); the scribe's `workitem.py register`
+# the document and keeps a receipt (.solo-lab/packages/sent/upload-<draft file>.json); the scribe's `workitem.py register`
 # reads the draft's header and that receipt and creates the work item with the link in its 主文档 field; the
 # author's `docs.py relink` writes the item's ID into the document. What the two scripts share is here.
 STATUS_SECTION = "## 状态包\n\n### 简介\n\n%s### 当前状态\n\n### 近期变化\n\n### 风险\n"
@@ -1539,7 +1557,7 @@ def read_text_file(lg, full):
 
 def delivered(lg, parent_id):
     """The deliveries a request has received so far, from the reply receipts that finished
-    (packages/sent/reply-<ID>-*.json): [(version, receipt)], lowest first. A receipt from before 1.0.6 keeps
+    (.solo-lab/packages/sent/reply-<ID>-*.json): [(version, receipt)], lowest first. A receipt from before 1.0.6 keeps
     no version: None, which sorts as the first."""
     out, folder = [], glob.escape(sent_dir(lg))
     for path in sorted(glob.glob(os.path.join(folder, "reply-%s-*.json" % parent_id))):
@@ -1553,7 +1571,7 @@ def delivered(lg, parent_id):
 
 def attach_receipt(lg, item_id, label, path, text):
     """(path, receipt) of the upload of a local file for one of an item's link fields: one receipt per file
-    and content (packages/sent/attach-<ID>-<field>-<file>-<hash>.json). A rerun with the same content finds the
+    and content (.solo-lab/packages/sent/attach-<ID>-<field>-<file>-<hash>.json). A rerun with the same content finds the
     document it made; a changed file has no receipt yet and becomes a new document with a new link."""
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
     target = receipt_file(lg, ["attach-%s-%s-%s-%s" % (item_id, safe_name(label), safe_name(path), digest)], path)
@@ -1586,7 +1604,7 @@ def todo_missing(lg):
         return "知识库里还没有“%s”节点：请书记员运行 %sdocs.py ensure-node %s --apply" % (lg.spec.term("node", TODO), RUN, TODO)
     lark = lg.ids.get("lark") or {}
     if not (lark.get("todo_tasklist") or {}).get("guid") or not lark.get("researcher_open_id"):
-        return "feishu/ids.json 里还没有飞书任务清单或研究员的 open_id：%s" % rebind
+        return ".solo-lab/feishu/ids.json 里还没有飞书任务清单或研究员的 open_id：%s" % rebind
     return None
 
 
@@ -1726,19 +1744,19 @@ LOCAL_OPEN, LOCAL_DELIVERED, LOCAL_ACCEPTED = "执行中", "待验收", "已验�
 
 
 def local_task(lg, ref):
-    """(path, receipt) of a task without a work item, packages/sent/<ref>.json; LedgerError when there is none."""
+    """(path, receipt) of a task without a work item, .solo-lab/packages/sent/<ref>.json; LedgerError when there is none."""
     ref = str(ref).strip().lstrip("#")
     path = os.path.join(sent_dir(lg), "%s.json" % ref)
     rec = load_json(path, {}) if os.path.exists(path) else {}
     if not (isinstance(rec, dict) and rec.get("local") and str(rec.get("work_item_id")) == ref):
-        raise LedgerError("packages/sent/ 里没有 #%s 的回执：这个编号的任务没有上传过。派活的会话先运行 docs.py upload <需求包草稿> --source %s --apply" % (
+        raise LedgerError(".solo-lab/packages/sent/ 里没有 #%s 的回执：这个编号的任务没有上传过。派活的会话先运行 docs.py upload <需求包草稿> --source %s --apply" % (
             ref, ref.split("-")[0]))
     return path, rec
 
 
 def next_local_ref(lg, source):
     """The number the next task under a work item takes: <source>-<n>, n one more than the highest in
-    packages/sent/ (unfinished uploads count: their documents may exist)."""
+    .solo-lab/packages/sent/ (unfinished uploads count: their documents may exist)."""
     taken = [0]
     for path in glob.glob(os.path.join(glob.escape(sent_dir(lg)), "%s-*.json" % source)):
         m = LOCAL_REF.match(os.path.basename(path)[:-5])
@@ -1841,7 +1859,7 @@ def unchanged_on_the_web(now, kept, what, replace=False):
 
 
 def upload_receipt(lg, path, stem="upload"):
-    """(path, receipt) of a draft's upload receipt packages/sent/upload-<draft file>.json; the receipt is {}
+    """(path, receipt) of a draft's upload receipt .solo-lab/packages/sent/upload-<draft file>.json; the receipt is {}
     when the draft was not uploaded. A note for the researcher keeps its own under brief-<draft file>.json."""
     target = receipt_file(lg, ["%s-%s" % (stem, safe_name(path))], path)
     rec = load_json(target, {}) if os.path.exists(target) else {}
@@ -1990,6 +2008,44 @@ def responsible(lg, wid, it, node):
     return "%s（工作项上还没记是谁）" % cn, lambda by: bool(by)
 
 
+def lead_named(lg, value):
+    """The +1 a field's value names, as a session name: the +1 of the sequence it names in Chinese (算法 gives
+    Alg-p1; 项目管理 gives the entry), or the +1's own session name written there. None for anything else
+    (研究员, a +0, nothing)."""
+    value = (value or "").strip()
+    seq = next((s for s, cn, _ in lg.spec.sequences() if cn == value), None)
+    if seq:
+        return "%s-p1" % lg.spec.term("abbrev", seq)
+    seq = seq_of_session(lg, value)
+    return value if seq and is_lead_of(lg, value, seq) else None
+
+
+def lead_session(lg, wid, it, node):
+    """The session of the +1 a node belongs to: the +1 of the sequence its role is (Alg-p1; the entry for 项目管理),
+    or the +1 the item's field for that role names (the 发出方 of a research task). None for a step of the scribe
+    or the researcher, and where the field names no +1."""
+    slot = role_slot(lg, wid, node)
+    rule = lg.contract.role(slot)
+    if rule["who"] == "sequence":
+        return "%s-p1" % lg.spec.term("abbrev", slot)
+    return lead_named(lg, lg.text_of(it, rule["field"][wid])) if rule["who"] == "field" else None
+
+
+def fixed_session(lg, role):
+    """The session name of one of the three fixed roles: pmo-p1 (the entry), pmo-router, pmo-scribe."""
+    return lg.spec.rules["naming"]["fixed_sessions"][role]
+
+
+def message_head(lg, kind, item_id, sender, receiver):
+    """The heading of a message as the project's CLAUDE.md writes it: 【通知 #2101】PMO-p0-ledger → Alg-p1."""
+    return "【%s #%s】%s → %s" % (lg.spec.term("msg", kind), item_id, sender, receiver)
+
+
+def one_line(text):
+    """A field's text on one line, for a message a session copies: line breaks and runs of blanks become one blank."""
+    return " ".join(str(text or "").split())
+
+
 def sign_slots(lg, wid, node):
     """[(slot, field_key)] of the signature fields a node's form requires."""
     keys = lg.field_keys.get(wid) or {}
@@ -2117,12 +2173,13 @@ def _select(lg, wid, cond, extra=()):
 
 # Fields a named query shows besides ID, state and name (blocked shows blocked_reason), and how they are
 # labelled. The entry lists query queue when the researcher comes back, each decision with who carries
-# it out and what the researcher must do by hand.
-QUERY_FIELDS = {"queue": ("urgency",)}
+# it out and what the researcher must do by hand. feedback (1.1.8) shows who said it and how it was resolved:
+# 类别 and 处理说明 are no contract slots and are found by name, like every field outside the contract.
+QUERY_FIELDS = {"queue": ("urgency",), "feedback": ("sender", "类别", "处理说明")}
 
 
 def receipt_of(lg, item_id):
-    """The registration receipt of a work item: packages/sent/<ID>.json, or <ID>-<draft file>.json; {} when none."""
+    """The registration receipt of a work item: .solo-lab/packages/sent/<ID>.json, or <ID>-<draft file>.json; {} when none."""
     num = str(item_id)
     folder = glob.escape(sent_dir(lg))
     for path in sorted(glob.glob(os.path.join(folder, num + ".json"))) + sorted(glob.glob(os.path.join(folder, num + "-*.json"))):
@@ -2221,7 +2278,7 @@ def also_to_router(lg, item_id):
     """One more line for the scribe once it has written on a 跨序列需求: the receipt goes to the router too. From
     1.0.12 the two +1 of such a request talk to each other and ask the scribe themselves, the entry is not in
     between; the router keeps the record of who waits for whom, and a receipt is what wakes it. The type is
-    read from the registration receipt (packages/sent/<ID>.json): nothing more is asked of the space."""
+    read from the registration receipt (.solo-lab/packages/sent/<ID>.json): nothing more is asked of the space."""
     kind = receipt_of(lg, str(item_id).lstrip("#")).get("type") if lg.mode == "apply" and item_id else None
     router = lg.spec.rules["naming"]["fixed_sessions"]["pmo-router"]
     if kind == "cross_request":
@@ -2252,12 +2309,12 @@ def run(ap, argv, command):
               "绑定以前台账脚本不读也不写飞书。")
         return 1
     if mode != "offline" and lg.ids.get("schema") != space.IDS_SCHEMA:
-        print("出错：feishu/ids.json 是旧版的绑定（%s）。这一版只认用节点流程的空间：照 setup 技能用模板建空间，"
+        print("出错：.solo-lab/feishu/ids.json 是旧版的绑定（%s）。这一版只认用节点流程的空间：照 setup 技能用模板建空间，"
               "再跑 space.py feishu --target <项目目录> --live --apply 重新绑定。" % (lg.ids.get("schema") or "没有 schema"))
         return 1
-    moved = other_space(load_json(os.path.join(lg.root, "spec", "task.json"), {}), m)
+    moved = other_space(load_json(os.path.join(lg.root, project_paths.HOME, "task.json"), {}), m)
     if mode != "offline" and moved:
-        print("出错：spec/task.json 里的飞书项目空间是“%s”，绑定的是“%s”。重跑 space.py feishu --target <项目目录> --live 核对，"
+        print("出错：.solo-lab/task.json 里的飞书项目空间是“%s”，绑定的是“%s”。重跑 space.py feishu --target <项目目录> --live 核对，"
               "再加 --apply；在这以前台账脚本不读也不写飞书。" % (moved, m["space_name"]))
         return 1
     lock = write_lock(lg.root) if mode == "apply" else contextlib.nullcontext()

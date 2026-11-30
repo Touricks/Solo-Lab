@@ -2,7 +2,7 @@
 """PostToolUse / PostToolUseFailure audit log for Feishu write commands.
 
 Appends one JSON line per lark-cli or meegle write invocation to
-feishu/write-log.jsonl: time, session, agent, command (redacted), result,
+.solo-lab/feishu/write-log.jsonl: time, session, agent, command (redacted), result,
 returned IDs and meegle trace IDs. Read-only commands are not logged.
 
 Also:
@@ -21,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import feishu_cmd as fc  # noqa: E402
 import pool  # noqa: E402
+import project_paths  # noqa: E402
 
 SECRET_FLAGS = {"--app-secret", "--secret", "--password", "--access-token", "--user-access-token",
                 "--tenant-access-token", "--client-secret"}
@@ -115,7 +116,7 @@ def main():
     except ValueError:
         return 0
     root = os.path.normpath(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd())
-    log_path = os.path.join(root, "feishu", "write-log.jsonl")
+    log_path = os.path.join(root, project_paths.HOME, "feishu", "write-log.jsonl")
     try:
         policy = fc.load_json(os.path.join(HERE, "policy.json"), {}) or {}
         command = (data.get("tool_input") or {}).get("command") or ""

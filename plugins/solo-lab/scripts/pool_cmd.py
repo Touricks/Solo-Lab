@@ -29,6 +29,7 @@ import orgspec  # noqa: E402
 import ledger  # noqa: E402
 import ledger_core  # noqa: E402
 import pool  # noqa: E402
+import project_paths  # noqa: E402
 
 CLAIM_WAIT = 60
 
@@ -439,10 +440,10 @@ def queue_rows(root, policy, me, seq):
 
 def local_waiting(root, pl, me):
     """The tasks without a work item this claim handed out that nobody holds yet (1.1.0: closed tasks, 执行),
-    from the receipts packages/sent/<ID>-<n>.json and the dispatch log alone: nothing here asks Feishu."""
+    from the receipts .solo-lab/packages/sent/<ID>-<n>.json and the dispatch log alone: nothing here asks Feishu."""
     held = set(pl.get("owners") or {}) | set(pool.all_open_items(root, pl.get("owners")).get(me["name"], ({}, {}))[0])
     out = []
-    for path in pool.files_in(os.path.join(root, "packages", "sent"), "*.json"):
+    for path in pool.files_in(os.path.join(root, project_paths.HOME, "packages", "sent"), "*.json"):
         rec = pool.load_json(path, {}) or {}
         if isinstance(rec, dict) and rec.get("local") and rec.get("status") == "registered" and rec.get("by") == me["name"] \
                 and rec.get("state") == ledger_core.LOCAL_OPEN and str(rec.get("work_item_id")) not in held:
@@ -487,12 +488,12 @@ RECOVER_BEFORE = ("busy", "uncertain", "waiting_researcher")
 
 def recover_receipts(root):
     """(the authors' steps, the registrations the scribe finishes with --resume, the deliveries whose field is still
-    empty) left halfway, from the receipts in packages/sent/ alone. Only a registration (<ID>.json and its like, not
+    empty) left halfway, from the receipts in .solo-lab/packages/sent/ alone. Only a registration (<ID>.json and its like, not
     ledger_core.OTHER_RECEIPTS, not a task without a work item) is the scribe's. A 简版决策 is no work item: what is
     left of it is its author's, and nothing once its 决策包 is uploaded (that upload's own line) or registered. A link
     field's document (attach-) is not listed: the scribe's --set <字段>=@<文件> stops with the command to run. A
     process document (page-) left halfway is the step of whoever ran it."""
-    recs = [(os.path.basename(p), pool.load_json(p, {}) or {}) for p in pool.files_in(os.path.join(root, "packages", "sent"), "*.json")]
+    recs = [(os.path.basename(p), pool.load_json(p, {}) or {}) for p in pool.files_in(os.path.join(root, project_paths.HOME, "packages", "sent"), "*.json")]
     recs = [(base, rec) for base, rec in recs if isinstance(rec, dict)]
     known = {rec.get("draft") for base, rec in recs if not base.startswith(ledger_core.OTHER_RECEIPTS)}   # registered or halfway
     uploaded = {rec.get("draft") for base, rec in recs if base.startswith("upload-")}

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What the initialisation scripts share: what a project should look like. The files init renders (agents,
-project settings with permissions and hooks, CLAUDE.md, org/, packages/, spec/, the hook policy, the pool
+project settings with permissions and hooks, CLAUDE.md, .solo-lab/org/, .solo-lab/packages/, .solo-lab/spec/, the hook policy, the pool
 plan, the copy of the plugin's scripts and rules), the plan that holds them and what it would change in a
 directory, and the helpers that read a project back.
 
@@ -36,12 +36,12 @@ REQUIRED_SEQUENCES = ("pmo", "quality")
 BIN_SCRIPTS = ("orgspec.py", "ledger_core.py", "ledger.py", "docs.py", "workitem.py", "route.py", "notify.py", "todo.py", "space.py",
                "pool.py", "pool_cmd.py", "project_paths.py", "onboarding.py")
 HOOK_SCRIPTS = ("guard.py", "audit.py", "instances.py", "inbox.py", "feishu_cmd.py")
-SHARED_HOOK_SCRIPTS = ("pool.py",)         # kept in scripts/, copied into the hooks too
-# liaison writes for readers other than the researcher: its +0s are opened when the first piece is due
-# later: sequences that open with their +1 alone. 产品 and 算法 joined 外联 in 1.0.12 (the researcher, 2026-11-20): their
+SHARED_HOOK_SCRIPTS = ("pool.py", "project_paths.py")     # kept in scripts/, copied into the hooks too (pool.py loads the other)
+# comms writes for readers other than the researcher: its +0s are opened when the first piece is due
+# later: sequences that open with their +1 alone. 产品 and 算法 joined 运营 in 1.0.12 (the researcher, 2026-11-20): their
 # work is one line of thought, and of 1217 messages a real pool sent in a day the sessions below their +1 received five.
 # 1.1.0: a sequence has no middle rank (the researcher, 2026-11-21), so p0 is the only size left.
-POOL_DEFAULTS = {"p0": 1, "later": ["liaison", "product", "alg"], "max_sessions": 30, "label": ""}
+POOL_DEFAULTS = {"p0": 1, "later": ["comms", "product", "alg"], "max_sessions": 30, "label": ""}
 # plugin scripts the researcher's own session runs from the plugin directory; the hook trusts them by path and hash
 PLUGIN_RUN = ("setup.py", "check.py", "space.py", "pool.py", "onboarding.py")
 FIRST_TASK = ledger_core.FIRST_TASK
@@ -97,6 +97,15 @@ ADMIN_DENY = [
 
 class SetupError(Exception):
     pass
+
+
+class LaterOff(SetupError):
+    """pool.later names a sequence that is not enabled. plain: the sentence without the way to enable it, for a
+    run that has its own way to give (the rehearsal of a migration)."""
+
+    def __init__(self, text, plain):
+        super().__init__(text)
+        self.plain = plain
 
 
 # ------------------------------------------------------------- helpers
@@ -161,7 +170,7 @@ def load_task(path):
 
     The task file holds only what scripts and hooks use: names, editable_paths (可改范围),
     protected_paths (评测协议), the Feishu space this project is bound to and the models.
-    What the experiment is goes into spec/spec.md and spec/eval-protocol.md.
+    What the experiment is goes into .solo-lab/spec/spec.md and .solo-lab/spec/eval-protocol.md.
     """
     try:
         raw = json.loads(read_text(path))
@@ -231,7 +240,7 @@ def load_pool_settings(raw):
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
-        raise SetupError("研究任务的 pool 要写成 {\"p0\": 1, \"later\": [\"liaison\", \"product\", \"alg\"], \"max_sessions\": 30}")
+        raise SetupError("研究任务的 pool 要写成 {\"p0\": 1, \"later\": [\"comms\", \"product\", \"alg\"], \"max_sessions\": 30}")
     if "p1" in raw:
         raise SetupError("研究任务的 pool.p1 从 1.1.0 起没有了：各序列只有 +1 和 +0 两级，把这一行删掉")
     unknown = sorted(k for k in raw if k not in POOL_DEFAULTS and not k.startswith("_"))
@@ -246,7 +255,7 @@ def load_pool_settings(raw):
             raise SetupError("研究任务的 pool.%s 要写 0 到 %d 之间的整数：每个序列初始开几个 +%s 会话" % (key, limits[key], key[1]))
     later = out["later"]
     if not isinstance(later, list) or not all(isinstance(x, str) for x in later):
-        raise SetupError("研究任务的 pool.later 要写成序列名的列表，比如 [\"liaison\"]")
+        raise SetupError("研究任务的 pool.later 要写成序列名的列表，比如 [\"comms\"]")
     if "pmo" in later:
         raise SetupError("pool.later 不能有 pmo：路由和书记员开池时就要在")
     cap = out["max_sessions"]
@@ -275,13 +284,34 @@ def pick_sequences(spec, wanted):
     return [s for s in all_ids if s in chosen]
 
 
-def settle_later(task, seqs):
-    """pool.later against the enabled sequences: the default only speaks of those that are enabled."""
-    if task["pool"]["later"] == POOL_DEFAULTS["later"]:
-        task["pool"]["later"] = [x for x in task["pool"]["later"] if x in seqs]
-    unknown = [x for x in task["pool"]["later"] if x not in seqs]
+def settle_later(spec, task, seqs, own=False):
+    """pool.later against the enabled sequences: the default only speaks of those that are enabled.
+    A sequence of the rules that is not enabled is enabled with --sequences, which names the whole list and not
+    the ones to add: the error says so and writes the list out, and says the other way too, to take the name off
+    pool.later. Until the review of 1.1.8 it named the sequence and no more, and --sequences with that one alone
+    met the next error. The list is written out only when every name that is not enabled is a sequence of the
+    rules: beside one that is none (liaison, in a task file of 1.1.7) it read as the way on, and a migration
+    that followed it enabled a sequence nobody had asked for.
+    own: the task file is the one in effect, which init wrote itself (no --task). A sequence it keeps in
+    pool.later that is not enabled now was dropped with --sequences since then: it goes from the list. It was
+    this error, which told a run that was taking a sequence away how to enable it. Returns the names that went."""
+    later = task["pool"]["later"]
+    if later == POOL_DEFAULTS["later"]:
+        later = [x for x in later if x in seqs]
+    known = [s for s, _, _ in spec.sequences()]
+    unknown = [x for x in later if x not in seqs]
+    off = [x for x in unknown if x in known]
+    went = []
+    if own and off == unknown:
+        went, later, unknown = off, [x for x in later if x in seqs], []
+    task["pool"]["later"] = later
     if unknown:
-        raise SetupError("pool.later 里的序列没有启用：%s" % "、".join(unknown))
+        it = "它" if len(off) == 1 else "它们"
+        how = "。这次启用的是 %s。要启用 %s，--sequences 里把这几个和%s都写上：--sequences %s；不启用的话，把%s从任务文件的 pool.later 里去掉" % (
+            "、".join(seqs), "、".join(off), it, ",".join(s for s in known if s in seqs or s in off), it) if off == unknown else ""
+        plain = "pool.later 里的序列没有启用：%s" % "、".join(unknown)
+        raise LaterOff(plain + how, plain)
+    return went
 
 
 def refuse_other_runtime(target):
@@ -290,8 +320,36 @@ def refuse_other_runtime(target):
         raise SetupError("目标目录已有另一运行平台的组织。请使用独立目录，先保留原绑定、任务包与回执，再迁移")
 
 
+def old_layout_keys(target):
+    """The files a project's manifest still keeps at the project's root, in the five directories as init made
+    them until 1.1.7: such a project was not migrated. [] for a project in the layout of today, and for a
+    directory that was never initialised. It reads the plugin's own record, so directories of those names that
+    are the user's count for nothing."""
+    m = load_json_file(os.path.join(project_paths.runtime_dir(target), "manifest.json"))
+    keys = list(m.get("files") or {}) + list(m.get("pending_new") or []) if isinstance(m, dict) else []
+    return sorted({k for k in keys if isinstance(k, str) and "/" in k and k.split("/", 1)[0] in project_paths.TOPS})
+
+
+def not_migrated(keys):
+    """What init and the check say of a project that was not migrated. It stays when init --migrate is gone:
+    an init that went on made a second, empty set of files inside the hidden directory and wrote the old keys out
+    of the manifest, after which the binding was not read and nothing could be migrated any more.
+    The steps are all here, in their order: the command alone, as this said until the review of 1.1.8, stopped
+    on any project 1.1.7 had made, at a sequence that has another id now, and said nothing of the pool.
+    The task file is named as the manifest names it: where it lay until 1.1.7 is not said in this file."""
+    task = next((k for k in keys if k.rsplit("/", 1)[-1] == "task.json"), None)
+    return ("这个项目还是 1.1.7 以前的布局：manifest 里有 %d 个文件记在项目根目录的 %s 下，1.1.8 起它们在 %s/ 里。"
+            "没迁移就接着跑，脚本会在 %s/ 里另建一套空的，绑定和回执都读不到，所以停在这里，不写任何文件。"
+            "迁移照这个顺序做。一，先停会话池：没有会话在忙、在等批准或者有后台任务。"
+            "二，把项目里生效的任务文件%s复制到项目目录以外，pool.later 里改了名的序列换成新名字（1.1.8 把 liaison 改成了 comms）。"
+            "三，运行 setup.py init --target <项目目录> --migrate --task <改好的文件> 预览，核对后加 --apply。"
+            "手上的插件已经没有 --migrate 的（在用的项目都迁完以后它会删掉）：先装 1.1.8 迁移一次，再升到新版；或者换一个空目录重新初始化。" % (
+                len(keys), "、".join("%s/" % t for t in project_paths.TOPS), project_paths.HOME, project_paths.HOME,
+                "（%s）" % task if task else ""))
+
+
 def load_ids(target):
-    path = os.path.join(target, "feishu", "ids.json")
+    path = os.path.join(target, project_paths.HOME, "feishu", "ids.json")
     if not os.path.isfile(path):
         return {}
     try:
@@ -322,9 +380,9 @@ def tag_of(abbrev, rank, fixed=None):
 
 def write_paths(name, seq, rank, task):
     if seq == "pmo":
-        return {ENTRY: ["packages/**", "inbox/**", "org/**"], ROUTER: ["packages/drafts/pmo/**"],
-                SCRIBE: ["packages/**", "feishu/**"]}[name]
-    paths = ["packages/drafts/%s/**" % seq]
+        return {ENTRY: [".solo-lab/packages/**", ".solo-lab/inbox/**", ".solo-lab/org/**"], ROUTER: [".solo-lab/packages/drafts/pmo/**"],
+                SCRIBE: [".solo-lab/packages/**", ".solo-lab/feishu/**"]}[name]
+    paths = [".solo-lab/packages/drafts/%s/**" % seq]
     if rank == LEAD:
         paths.append(".claude/agent-memory/%s/**" % name)
     if seq == "rnd":
@@ -360,13 +418,13 @@ def build_policy(spec, task, seqs):
     infra = [role for role, _ in spec.roles_of("infra")] if "infra" in seqs else []
     # Hard: what the rules and the claims depend on. The researcher changes these through init.
     owned = {".claude/hooks/**": [], ".claude/settings.json": [], ".claude/settings.local.json": [],
-             ".claude/state/**": [], ".claude/agents/**": [], ".claude/solo-lab/**": [], "spec/task.json": [],
+             ".claude/state/**": [], ".claude/agents/**": [], ".claude/solo-lab/**": [], ".solo-lab/task.json": [],
              ".claude/**": infra}
-    # Soft: who drafts which document; the settings still ask the researcher before org/ and spec/ change.
-    soft_owned = {".claude/agent-memory/**": leads, "org/**": ["pmo-p1"],
-                  "spec/spec.md": ["alg-p1"] if "alg" in seqs else [],
-                  "spec/requirements.md": ["product-p1"] if "product" in seqs else [],
-                  "spec/eval-protocol.md": ["quality-p1"]}
+    # Soft: who drafts which document; the settings still ask the researcher before .solo-lab/org/ and .solo-lab/spec/ change.
+    soft_owned = {".claude/agent-memory/**": leads, ".solo-lab/org/**": ["pmo-p1"],
+                  ".solo-lab/spec/spec.md": ["alg-p1"] if "alg" in seqs else [],
+                  ".solo-lab/spec/requirements.md": ["product-p1"] if "product" in seqs else [],
+                  ".solo-lab/spec/eval-protocol.md": ["quality-p1"]}
     entry = rules["entry"]
     policy = {
         "version": POLICY_VERSION,
@@ -470,8 +528,8 @@ def build_settings(task, risk, policy):
     high = sorted(k for k, v in risk.get("commands", {}).items() if v == "high-risk-write")
     deny = ADMIN_DENY + ["Bash(lark-cli %s *)" % k for k in high if k != "update"]
     ask = ["Edit(/.claude/settings.json)", "Edit(/.claude/settings.local.json)", "Edit(/.claude/hooks/**)",
-           "Edit(/.claude/agents/**)", "Edit(/.claude/solo-lab/**)", "Edit(/.claude/state/**)", "Edit(/org/**)",
-           "Edit(/spec/**)"]
+           "Edit(/.claude/agents/**)", "Edit(/.claude/solo-lab/**)", "Edit(/.claude/state/**)", "Edit(/%s/org/**)" % project_paths.HOME,
+           "Edit(/%s/spec/**)" % project_paths.HOME]
     ask += ["Edit(/%s)" % p for p in task["protected_paths"]]
     allow = list(READ_ALLOW)
 
@@ -538,7 +596,7 @@ def naming_lines(spec):
         "入口是 `%s`，路由是 `%s`，书记员是 `%s`。" % (n["session"], n["session_p0"], entry, router, scribe),
         "会话标签写作 `%s`，路由和书记员是 `[PMO-router]`、`[PMO-ledger]`；飞书评论和交接记录的开头都带上它。" % n["tag"],
         "工作项名称写作 `%s`；主文档标题写作 `%s`；挂在下面的答复写作 `%s`。" % (n["work_item"], n["main_doc"], n["reply_doc"]),
-        "草稿路径写作 `%s`，序列用 product、alg、rnd、infra、quality、pmo、liaison。" % n["draft"],
+        "草稿路径写作 `%s`，序列用 product、alg、rnd、infra、quality、pmo、comms。" % n["draft"],
         "日期字段写目标日期的 UTC 中午。meegle 的 workitem 命令里工作项类型写 api_name；MQL 的表名认 type_key 或类型现名，不认 api_name。台账脚本已经处理好，手写时注意。",
     ]
 
@@ -561,16 +619,7 @@ def tools_for(seq, pol):
     return tools
 
 
-def general_rank_text(spec, rank):
-    row = spec.rank_rows()[rank]
-    return "\n".join([
-        "- 给定的上下文：%s" % row["given"], "- 需要产出：%s" % row["outputs"],
-        "- 上下文维护标准：%s" % row["context"], "- 什么时候上报：%s" % row["escalate"],
-        "- 通用规则：%s。" % "；".join(h.rstrip("。") for h in spec.general_rules_heads()),
-    ])
-
-
-SPEC_DOC_NAMES = {"spec/spec.md": "实验规格", "spec/eval-protocol.md": "评测协议", "spec/requirements.md": "需求文档"}
+SPEC_DOC_NAMES = {".solo-lab/spec/spec.md": "实验规格", ".solo-lab/spec/eval-protocol.md": "评测协议", ".solo-lab/spec/requirements.md": "需求文档"}
 
 
 def msg_head(spec, kind, item="<工作项 ID>", sender="<你的会话名>", receiver="<接收方会话名>"):
@@ -595,70 +644,78 @@ def after_compaction(upper="上一级", entry=False):
                 whose, STATUS_CMD, upper, nothing))
 
 
-def common_role_lines(spec, seq, rank, name, pol, task, policy):
-    lines = [
-        "- 建文档谁都能做，走流程的五类工作项只由书记员写。包和文档用 `docs.py` 传进飞书、修订，回执记你；"
-        "让它生效（填进字段、确认节点）给书记员发登记请求，建工作项、回滚节点、归档、加评论也是。研究员待办不经书记员，用 `todo.py`。"
-        "直接敲 `lark-cli`、`meegle` 的写命令会被 hook 拒绝。被新版换下的字段文档不用删，书记员填字段时挂到新版下。",
-        "- 读台账和文档：`ledger.py get`、`ledger.py query`、`ledger.py trace`、`ledger.py status`，以及 `lark-cli docs +fetch --as user`。"
-        "以前定过什么、得出过什么结论，用 `ledger.py settled` 查（`--task`、`--sequence`、`--keyword` 定范围），不凭记忆说。",
-    ]
+def common_role_lines(name, pol, task, policy):
+    """The lines both ranks of a sequence keep. The read commands are in neither CLAUDE.md nor the hook, so one line
+    names them (1.1.8). The read-only paths are in CLAUDE.md and the hook refuses edits there; only the quality
+    sequence, which may change them with the researcher's consent, is told about them here."""
+    lines = ["- 读文档用 `lark-cli docs +fetch --as user`；读台账用 `ledger.py get/query/status/trace`；以前定过什么用 `ledger.py settled` 查，不凭记忆说。"]
     docs = [p for p, owners in sorted(policy["soft_owned"].items()) if name in owners and p in SPEC_DOC_NAMES]
     writable = code_list(pol["write_paths"]) + ("，以及你起草的 %s（写之前会请研究员确认）" % code_list(docs) if docs else "")
-    lines.append("- 本地文件照规范只写：%s；评测协议的只读路径（%s）%s。" % (
-        writable, code_list(task["protected_paths"]), "改动要研究员确认" if name in policy["h_writers"] else "不能改"))
+    lines.append("- 本地文件照规范只写：%s%s。" % (
+        writable, "；评测协议的只读路径（%s）改动要研究员确认" % code_list(task["protected_paths"]) if name in policy["h_writers"] else ""))
     for doc in docs:
-        how = "" if doc == "spec/requirements.md" else "用技能 `solo-lab:spec` 访谈研究员后写，每条标来源；"
-        lines.append("- 你负责起草%s `%s`：%s正式实验流程第 4 步研究员签字时，它和别的前四步产出一起冻结。" % (SPEC_DOC_NAMES[doc], doc, how))
+        how = "" if doc == ".solo-lab/spec/requirements.md" else "：用技能 `solo-lab:spec`"
+        lines.append("- 你负责起草%s `%s`%s。" % (SPEC_DOC_NAMES[doc], doc, how))
     return lines
 
 
-def sequence_lines(seq):
-    lines = []
-    if seq == "quality":
-        lines.append("- 正式分数只由质量序列在冻结的 Eval Set 上跑出，正式集每一轮只跑一次；别的序列自己跑的是开发分，不进结论。评测协议的只读路径只有质量序列能改，改动要研究员确认。")
-    if seq == "liaison":
-        lines.append("- 材料写成交付包，自己用 `docs.py upload` 传进知识库；每份材料发出前要研究员签字（走决策包），研究员自己转交。读者不用飞书：不给他们开任何飞书权限。读者是研究员本人或组织里的会话的东西，不归外联写。")
-    return lines
+def sequence_lines(spec, seq, rank):
+    """What only one sequence keeps to and its 重心 does not say (1.1.8: quality's rules are its 重心 word for word).
+    运营 (1.1.8, 外联 before): the one place that says the researcher hands the material over himself; its +1 is
+    also told that what the entry asked for goes back through the router, and where the 导师意见对照 is written up."""
+    if seq != "comms":
+        return []
+    material = ("- 材料写成交付包，自己用 `docs.py upload` 传进知识库。每份材料发出前要研究员签字（走决策包），研究员自己转交。"
+                "读者不用飞书，不给他们开任何飞书权限。写给研究员本人或组织里的会话看的材料，不归运营写")
+    if rank != LEAD:
+        return [material + "。"]
+    return ["- 入口发起的需求由路由委托给你。接单的三项、交付、签字用的决策包，都回给路由，不直接发给入口。",
+            material + "；导师意见对照例外，见下一条。",
+            "- 导师意见对照：路由用【%s #反馈ID】交给你，一条反馈写一份，只摆事实。怎么查、怎么写、写完怎么交、手上有材料时谁先，做之前读角色文件的“%s”一节。" % (
+                spec.term("msg", "assign"), ADVISOR)]
+
+
+def sequence_sections(spec, seq, rank):
+    """[(title, lines)]: the on-demand sections only one sequence's role has (1.1.8). 运营 +1 writes a 导师意见对照 for
+    every piece of the advisor's feedback: how is read when one is due, not in every turn."""
+    if seq != "comms" or rank != LEAD:
+        return []
+    return [(ADVISOR, [
+        "- 先读反馈的原话（`ledger.py get` 列出链接），再用 `ledger.py settled`、`ledger.py query`、`ledger.py status` 查相关的工作项，"
+        "照 `.claude/solo-lab/templates/advisor-crossref.md` 写到 `.solo-lab/packages/drafts/comms/`。运行 `docs.py page <反馈ID> <对照文件> --note '导师意见对照' --apply` 挂到反馈下面，"
+        "再给路由发【%s #反馈ID】：首行写对照的链接，下面三行以内写拆出几个要点、几处冲突和缺口、几条新出现的承诺。" % spec.term("msg", "report"),
+        "- 对照只摆事实：不评价导师的意见，不提实验设计，不写该交给哪个序列，不改台账，不登记承诺。和台账对不上的、台账里找不到出处的，写进“冲突和缺口”，不另外上报。"
+        "交出去以后不再写第二份；链接或状态写错了，原位改成第 2 版。入口和产品后来补问的新问题，回一句请对方自己查，不替他们查。对照由你自己写，不派给 +0。",
+        "- 手上在写材料时收到对照的委托，做完这一轮就先写对照，交了再接着写材料。材料只差请研究员签字的，先把决策包交出去。",
+    ])]
 
 
 def agent_mechanics(spec, seq, rank, name, pol, task, policy):
-    n = spec.rules["naming"]
     scribe = policy["agents"]["pmo-scribe"]["fixed_session"]
-    entry = policy["agents"]["pmo-p1"]["fixed_session"]
     router = policy["agents"]["pmo-router"]["fixed_session"]
     reg, receipt = spec.term("msg", "register_request"), spec.term("msg", "register_receipt")
-    if rank == 0:
-        session = ("会话池里你是一个桌面会话，池位名写作 `%s-p0-01` 这样的两位序号：侧栏标题、短名和消息抬头都用它。"
-                   "接受委托时，委托消息里“会话名：”那一行给的 `%s` 只写进包里；任务编号是“上级工作项 ID-序号”，比如 2101-3。" % (pol["abbrev"], pol["session_pattern"]))
-    else:
-        session = "会话池里你是一个桌面会话，会话名是 `%s`，本序列只有你一个 +1；认领后不变，消息抬头用它。" % pol["session_pattern"]
-    delegate, decide = [], []      # the lead's on-demand part (pool.ON_DEMAND): read from the file, not injected
-    lines = [
-        "- 会话名：%s会话标签是 `%s`。" % (session, pol["tag"]),
-        "- 开工或接手：先读交给你的包；再用 `python3.12 -I .claude/solo-lab/bin/ledger.py get <工作项 ID 或任务编号>` 读它，读主文档的“状态包”接上进度。不靠对话记状态。"
-        "替别的会话起草某条工作项的文档也一样：先用 `ledger.py get` 或 `ledger.py status` 读它的上下文，不只靠来信。",
-        "- " + after_compaction("路由" if rank == LEAD else "委托你的会话"),
-        "- 写包用技能 `solo-lab:packages`（模板副本在 `.claude/solo-lab/templates/`）。草稿写到 `packages/drafts/%s/`，文件名照 `%s`；写完跑 `python3.12 -I .claude/solo-lab/bin/orgspec.py lint <路径>`。" % (seq, n["draft"]),
-    ]
-    # 1.1.0: whoever delivers uploads its own delivery (docs.py upload). For a work item the scribe then fills the
-    # request's 交付包 field and confirms 执行; a closed task has no work item, and its delivery needs nobody else.
-    report_head = msg_head(spec, "report", item="<编号>" if rank == 0 else "<工作项 ID>", receiver="<委托方会话名>")
-    sent_line = "发完把回执（delivered 或 queued，以及 message_id）写进本轮的最后一句。"
-    notice, resume = spec.term("msg", "notice"), spec.term("msg", "resume")
+    notice, resume, report = spec.term("msg", "notice"), spec.term("msg", "resume"), spec.term("msg", "report")
     zero, plan = agent_name(seq, 0), spec.sequence(seq)["plan"]
+    # the on-demand part (pool.ON_DEMAND): read from the file when the session is about to do the thing, not injected.
+    # 1.1.8: what to do after a compaction is one of them; the hook's line after a compaction names the section.
+    delegate, decide, cross, step, split = [], [], [], [], []
+    compact = ["- " + after_compaction("路由" if rank == LEAD else "委托你的会话")]
+    # 1.1.8: the session name, tag and header rule are in the hook's first line, the reminder line and CLAUDE.md
+    lines = [
+        "- 开工、接手或替别的会话起草文档：先读交给你的包，再用 `python3.12 -I .claude/solo-lab/bin/ledger.py get <工作项 ID 或任务编号>` 读主文档的“状态包”接上进度，不靠对话和来信记状态。",
+        "- 写包用技能 `solo-lab:packages`，草稿写到 `.solo-lab/packages/drafts/%s/`。" % seq,
+    ]
+    # 1.1.0: whoever delivers uploads its own delivery (docs.py upload), and the upload prints the next step: for a
+    # work item the scribe fills the request's 交付包 field and confirms 执行; a closed task needs nobody else.
     if rank == 0:
-        lines.append("- 交付：写好交付包，运行 `%sdocs.py upload <交付包路径> --apply` 自己上传。执行的任务，包头“关联工作项”写委托给你的任务编号（#<上级工作项 ID>-<序号>），"
-                     "它挂在需求包下面，不找书记员。下发的需求，包头“关联工作项”写那条工作项的 ID，上传以后给 `%s` 发【%s】：写 `workitem.py reply <交付包路径> --apply`，"
-                     "再写一行“确认节点：#<需求 ID>，由 <你的会话名> 提出”，它填“交付包”字段并确认“执行”这一步，等它回【%s】。"
-                     "两种都是最后给委托方发消息，首行写 `%s：<包名> <包路径>`，下面是三行以内的摘要。%s" % (
-                         BIN, scribe, reg, receipt, report_head, sent_line))
+        lines.append("- 交付：照模板写交付包，“关联工作项”写委托消息里的编号（任务编号像 2101-3，或工作项 ID），运行 `%sdocs.py upload <交付包路径> --apply` 自己上传，"
+                     "照它打印的下一步做：下发的需求给书记员发【%s】，等它回【%s】。最后给委托方发【%s #<编号>】，回执写进本轮最后一句。" % (
+                         BIN, reg, receipt, report))
     else:
-        lines.append("- 交付：写好交付包，运行 `%sdocs.py upload <交付包路径> --apply` 自己上传，它挂在需求的主文档下面。再给 `%s` 发【%s】：写 `workitem.py reply <交付包路径> --apply`，"
-                     "再写一行“确认节点：#<需求 ID>，由 <你的会话名> 提出”，它填“交付包”字段并确认“执行”这一步。"
-                     "拿到【%s】后给委托方发消息，首行写 `%s：<包名> <包路径>`，下面是三行以内的摘要。%s%s" % (
-                         BIN, scribe, reg, receipt, report_head,
-                         "别的序列发来的跨序列需求，委托方就是发起它的那个 +1：交付直接发给它，不经入口和路由。", sent_line))
+        # 1.1.8: that a cross-sequence delivery goes straight to the +1 that sent the request, and what the receipt
+        # holds, are in CLAUDE.md
+        lines.append("- 交付：写好交付包，运行 `%sdocs.py upload <交付包路径> --apply` 自己上传，照输出请书记员登记；拿到【%s】后给委托方发【%s #<工作项 ID>】。"
+                     "回执写进本轮最后一句。" % (BIN, receipt, report))
     # 1.1.0: a closed task (执行) has no work item. The session that hands it out uploads the package, gets a
     # number for it, sends it and accepts the delivery itself; the scribe is not asked.
     to_p0 = ("这类活不建工作项，也不找书记员：运行 `%sdocs.py upload <草稿路径> --source <%s> --apply`，输出里给出任务编号（上级工作项 ID-序号，比如 2101-3）。"
@@ -669,7 +726,12 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
     if rank == LEAD:
         # 1.1.0: a sequence has no middle rank. What needs judgement on the way goes to a +0 as a 下发 request: the +0 hands in
         # a plan first and the +1 confirms it (the first step of a 同序列需求). A closed task goes out as before.
-        lines.append("- 把活交给本序列的 +0：做之前读 `.claude/agents/%s.md` 的“%s”一节，分下发和执行两种，派给谁、怎么委托、确认方案、验收、补位都在里面。" % (name, DELEGATE))
+        lines.append("- 把活交给本序列的 +0：做之前读角色文件的“%s”一节，分下发和执行两种，派给谁、怎么委托、确认方案、验收、补位都在里面。" % DELEGATE)
+        # 1.1.8: the core names the package for the +0 (产出); what goes into it is read when the package is written.
+        # rules.json keeps the two parts apart (core, detail): nothing here depends on where a sentence ends.
+        member = spec.sequence(seq)["ranks"][LEAD]["to_member"]
+        if member:
+            delegate.append("- 给 +0 的需求包：%s。" % member["detail"].rstrip("。"))
         delegate.append("- 同序列的活委托给 +0，分两种，看一件事做到一半还需不需要新的信息或新的判断。需要的（要设计、要开跑一个批次并盯着、要合并和解冲突这类）写下发关系："
                      "建工作项，承接的 +0 先交方案，你确认了它才动手，之后它在方案的范围内自己判断。不需要的是封闭任务，写执行关系：方法和验收标准一起写明，不建工作项。"
                      "补 +0 之前先看：%s。" % overlap)
@@ -679,8 +741,8 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
                      "新活接着某个 +0 手上的事，或者和它碰同一批文件的，排给那个 +0，等它交付了再委托，不新开。" % zero)
         delegate.append("- 委托下发的需求：写好需求包，运行 `%sdocs.py upload <草稿路径> --apply` 自己上传，再给 `%s` 发【%s】（写草稿路径）。"
                      "拿到【%s #ID】后先运行 `docs.py relink <ID> --apply` 把工作项 ID 写进文档，再跑 `python3.12 -I .claude/solo-lab/bin/pool.py show --role %s` 找空闲的 +0，"
-                     "发 `%s：<包名> <包路径>`。没有空闲的，工作项留在“%s”排队，等有会话空出来再委托。" % (
-                         BIN, scribe, reg, receipt, zero, msg_head(spec, "assign", receiver="<+0 的池位名>"), spec.term("state", "queued")))
+                     "发 `%s：<包名> <包路径>`，消息里单独写一行“会话名：%s-p0-<编号>”。没有空闲的，工作项留在“%s”排队，等有会话空出来再委托。" % (
+                         BIN, scribe, reg, receipt, zero, msg_head(spec, "assign", receiver="<+0 的池位名>"), pol["abbrev"], spec.term("state", "queued")))
         delegate.append("- 确认方案：承接的 +0 用【%s #ID】把方案交给你。对照需求包的目标和验收标准看三件事：照这个做法能不能达到验收标准，拆出去的子任务是不是封闭任务，资源够不够。"
                      "本序列的方案是%s。可以：给 `%s` 发【%s】，写“确认节点：#<ID>，由 <你的会话名> 提出，必填项：方案=@<方案文件>”，拿到【%s】后给那个 +0 发【%s #ID】让它动手。"
                      "要改：用【%s #ID】告诉它改什么，不确认节点。方案确认以后，要改目标、改验收标准、超出资源上限或者超出方案的事，它会停下来找你："
@@ -688,40 +750,43 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
                          notice, plan, scribe, reg, receipt, resume, resume))
         delegate.append("- 委托封闭任务：需求包写执行关系。" + to_p0 % (
             BIN, "这件活所属的工作项 ID：研究任务、跨序列需求或下发的需求", zero, msg_head(spec, "assign", item="<编号>", receiver="<+0 的池位名>"), pol["abbrev"],
-            spec.term("msg", "report"), resume))
+            report, resume))
         if seq in (task.get("pool") or {}).get("later", []):
             lines.append("- 本序列开池时只有你一个会话：活自己做。有封闭任务（查文献、跑一段分析、独立复核这类），或者有可以先交方案再做的问题时补 +0。")
         delegate.append("- 验收工作项（下发的需求、跨序列需求）：收到【%s】后，对照需求包的验收标准看交付包，`ledger.py get <需求 ID>` 的“交付包”字段是它的链接。通过：给 `%s` 发【%s】，动作“确认节点”和“归档”，"
                      "写“确认节点：#<需求 ID>，由 <你的会话名> 提出”。不通过：动作“回滚节点”，写“回滚节点：#<需求 ID> 退回到 执行，原因：<一句话>”，"
                      "拿到【%s】后给承接方发【%s】说明要改什么。你发起的跨序列需求，承接方 +1 直接给你发【%s】，验收的做法一样，要改什么也直接告诉它。" % (
-                         spec.term("msg", "report"), scribe, reg, receipt, resume, spec.term("msg", "report")))
+                         report, scribe, reg, receipt, resume, report))
         delegate.append("- 上限和补位：本序列的 +0 最多 %d 个会话，由你开，侧栏里嵌在你下面。没有空闲会话就排队。"
                      "开局那句话点了名的，认领那一轮就开；此后研究员在你的会话里明确说“补位”或“再开一个 …”时照表开"
                      "（开法照 `pool.py claim` 输出里的表，开好马上 `pool.py expect` 预登记）。人手不够时运行 `pool.py refill %s` 记一条补位请求，"
                      "同一轮为表里“补位用”的那一行提一张启动卡（先 `pool.py expect … --card`，再 start_session，initiation 写 own_initiative），"
                      "研究员在你的会话里点一下就开。+0 记了补位请求的，也由你提卡。" % (spec.rules["limits"]["p0"], zero))
-        lines.append("- 你开的会话每结束一轮，应用会叫醒你一次。这不算交付：先跑 `pool.py show --queue <你的会话名>`，有等你委托的事、又有空闲会话就委托出去，没有就一句话结束本轮。")
     else:
-        lines.append("- 委托给你的活分两种，看需求包包头的“关系”。执行：封闭任务，编号是“上级工作项 ID-序号”，照需求包的方法和验收标准做完就交付。"
-                     "任务中途第二次被要求转向（改方法、改范围、撤掉重来这类）时先停下，告诉委托方“这个任务不是封闭任务”，由它改成下发的需求或者收回自己做；第一次转向照做。"
-                     "下发：编号是纯数字的工作项 ID，做法由你定，先交方案。")
-        lines.append("- 下发的需求先交方案：照 `.claude/solo-lab/templates/plan.md` 写，本序列的方案是%s。存到 `packages/drafts/%s/`，运行 `%sdocs.py attach <工作项 ID> 方案 <方案文件> --apply` 自己上传，"
-                     "再给委托方发 `%s：方案 <方案文件的路径>`。它确认了（你会收到【%s #ID】）才动手；要你改的，改好重新上传，再发一次。"
-                     "方案确认以后，范围内的调整自己定，记进交付包的“和方案的出入”一节。要改目标、改验收标准、超出资源上限或者超出方案的，停下来用【%s #ID】告诉委托方；"
-                     "它同意了，你写方案的下一版重新上传，把新文件的路径告诉它。" % (
-                         plan, seq, BIN, msg_head(spec, "notice", receiver="<委托方会话名>"), resume, notice))
-        lines.append("- 下发的需求里有能分给别人做的封闭部分时，写进方案的“拆分”一节，方案确认以后由你派给本序列别的 +0：需求包写执行关系，按验收标准划分，不按运行次数划分。" + to_p0 % (
+        lines.append("- 委托给你的活看需求包包头的“关系”分两种。执行：封闭任务，编号是“上级工作项 ID-序号”，照需求包的方法和验收标准做完就交付；"
+                     "任务中途第二次被要求转向（改方法、改范围、撤掉重来这类）时先停下，告诉委托方“这个任务不是封闭任务”，第一次转向照做。下发：编号是纯数字的工作项 ID，做法由你定。")
+        # 1.1.8: the plan template says what to write, how to upload it and whom to hand it to; the core keeps when to start
+        lines.append("- 下发的需求先交方案：照 `.claude/solo-lab/templates/plan.md` 写（本序列要写清的几项见上面“产出”第一条），上传和交给委托方的步骤在模板里。"
+                     "收到【%s #ID】才动手；之后要改目标、验收标准、资源上限或者超出方案的，先停下用【%s #ID】告诉委托方。" % (resume, notice))
+        lines.append("- 方案的“拆分”一节有子任务的，方案确认以后、派出去之前，读角色文件的“%s”一节。" % SPLIT)
+        split.append("- 下发的需求里有能分给别人做的封闭部分时，写进方案的“拆分”一节，方案确认以后由你派给本序列别的 +0：需求包写执行关系，按验收标准划分，不按运行次数划分。" + to_p0 % (
             BIN, "你手上这条下发需求的工作项 ID", zero, msg_head(spec, "assign", item="<编号>", receiver="<+0 的池位名>"), pol["abbrev"],
-            spec.term("msg", "report"), resume)
+            report, resume)
             + "没有空闲的 +0 时运行 `pool.py refill %s` 记一条补位请求，本序列 +1 会提启动卡。子任务都验收以后，把它们的结论写进你的交付包的“子任务汇总”一节。" % zero)
     if rank == LEAD:
         # 1.0.12: a request to another sequence goes to the router once (duplicates, conflicts, registration), and
-        # from then on the two +1 talk to each other. Until then every message of it passed through the entry.
-        lines.append("- 跨序列的需求包写成草稿，运行 `%sdocs.py upload <草稿路径> --apply` 自己上传，再给路由 `%s` 发 `%s：跨序列需求包 <包路径>`。它对照台账查重复和冲突，请书记员登记，"
-                     "用【%s #ID】把工作项 ID 回给你；你运行 `docs.py relink <ID> --apply`，再直接给承接方 +1 发 `%s：<包名> <包路径>`。它说和进行中的工作重复、或者碰到冻结项的，照它说的先处理，不发委托。" % (
-                         BIN, router, msg_head(spec, "notice", item=None, receiver=router), spec.term("msg", "notice"),
+        # from then on the two +1 talk to each other (CLAUDE.md 交接规则). docs.py upload names the scribe for every
+        # new item, so the core keeps that this one goes to the router.
+        # 1.1.8: where a request goes is printed by docs.py upload; that one which came in is taken on first is said
+        # by the inbox hook when it comes, and what its sender is told then by the confirmation of 接单
+        lines.append("- 跨序列需求：自己发出的，和别的序列的 +1 用【%s #ID】发来的，做之前都读角色文件的“%s”一节。" % (
+            spec.term("msg", "assign"), CROSS))
+        cross.append("- 跨序列的需求包写成草稿，运行 `%sdocs.py upload <草稿路径> --apply` 自己上传，再给路由 `%s` 发 `%s：跨序列需求包 <包路径>`。它对照台账查重复和冲突，请书记员登记，"
+                     "用【%s #ID】把工作项 ID 回给你；你运行 `docs.py relink <ID> --apply`，再直接给承接方 +1 发 `%s：<包名> <包路径>`；承接方是项目管理的，登记以后由路由转给入口，不直接发委托。路由说和进行中的工作重复、或者碰到冻结项的，照它说的先处理，不发委托。" % (
+                         BIN, router, msg_head(spec, "notice", item=None, receiver=router), notice,
                          msg_head(spec, "assign", receiver="<承接方 +1 的会话名>")))
-        lines.append("- 要研究员定、挑或点头的事：做之前读同一个文件的“%s”一节，先分清写决策包、简版决策还是记成研究员待办，上传、登记、修订的步骤都在里面。" % DECIDE)
+        # 1.1.8: how a decision package, a 简版决策 and a 研究员待办 differ is in CLAUDE.md
+        lines.append("- 要研究员定、挑或点头的事：做之前读角色文件的“%s”一节。" % DECIDE)
         decide.append("- 决策包写成草稿，运行 `%sdocs.py upload <草稿路径> --apply` 自己上传，给 `%s` 发【%s】登记；拿到【%s #ID】后运行 `docs.py relink <ID> --apply`，"
                      "再给路由 `%s` 发 `%s：<事项一句话> <主文档链接>`。路由转告入口，入口讲给研究员；你不直接找入口。" % (
                          BIN, scribe, reg, receipt, router, msg_head(spec, "decide", receiver=router)))
@@ -734,32 +799,29 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
         decide.append("- 决策包的“已有的决定和结论”一节不手写：先运行 `%sledger.py settled`（加 `--task`、`--sequence` 或 `--keyword` 定范围）看清单，"
                      "挑出和这次要定的事直接有关的，最多 5 条，再运行 `%sledger.py settled <同样的范围> --cards <ID,ID> --into <草稿路径>`，"
                      "脚本把范围、清单和卡片写进草稿。以前的决定对这次有什么影响，写在“建议”里，只引有卡片的；这条决策定下以后不再算数的旧决策，写在包头“取代的决策”。" % (BIN, BIN))
-        lines.append("- 进展和里程碑发给路由 `%s`，不发入口：研究任务走完一步、跨序列需求验收、出现要研究员动手的事、工作项过了截止时间，用【%s #ID】告诉它，它改状态包、转告入口。"
-                     "研究员的话由入口交路由、路由转给你，抬头是【%s】或【%s #ID】，是原话，路由只加了抬头。" % (
-                         router, spec.term("msg", "notice"), spec.term("msg", "notice"), spec.term("msg", "resume")))
-        lines.append("- 别的序列发来的跨序列需求，发起方 +1 直接用【%s #ID】发给你。先接单：给 `%s` 发【%s】，写“确认节点：#<ID>，由 <你的会话名> 提出”和三项必填（需求复述、承接范围、预计交付时间），"
+        # how the researcher's words reach a +1, and that the two +1 of a cross-sequence request talk directly, are in CLAUDE.md
+        lines.append("- 进展和里程碑发给路由 `%s`，不发入口：研究任务走完一步、跨序列需求验收、出现要研究员动手的事、工作项过了截止时间，用【%s #ID】告诉它。" % (router, notice))
+        cross.append("- 别的序列发来的跨序列需求，发起方 +1 直接用【%s #ID】发给你。先接单：给 `%s` 发【%s】，写“确认节点：#<ID>，由 <你的会话名> 提出”和三项必填（需求复述、承接范围、预计交付时间），"
                      "这时还不写交付包；拿到【%s】后用【%s #ID】把这三项告诉发起方。不接：请书记员“回滚节点：#<ID> 退回到 提出”并写原因，再告诉发起方。接了以后序列内照常委托。" % (
-                         spec.term("msg", "assign"), scribe, reg, receipt, spec.term("msg", "notice")))
-        lines.append("- 跨序列需求登记以后，澄清、答复、进度和验收意见都带着工作项 ID 直接和对方 +1 往来，不经入口和路由；路由从登记回执和派发日志看进展。"
-                     "改范围、改成功标准、改冻结项不在往来里谈定：写决策包，照上面登记后交路由。")
-        lines.append("- 研究任务走到你们序列负责的那一步时，这一步归你推进；书记员确认上一步以后会用【%s】告诉你。先用 `python3.12 -I .claude/solo-lab/bin/ledger.py next <研究任务 ID>` 看这一步必填什么，"
-                     "序列内的事委托 +0，要别的序列配合就发跨序列的需求包。要填链接的产出有两条路。你自己写的（和研究员谈出来的规格、需求文档这一类）：写在本地，"
-                     "运行 `docs.py attach <任务 ID> <字段> <本地文件> --apply` 自己传到研究任务单下面，登记请求里把字段写成 `<字段>=@<本地文件>`，书记员照文件找到那份文档、填上链接；"
-                     "研究员签字前要看的，把 attach 输出的链接写进决策包。委托下去做的（要查、要跑、要整理的调研文档、实验方案、探索记录这一类）："
-                     "走本序列的一条同序列需求，验收通过以后用承接方那份交付包文档的链接，它在那条需求的“交付包”字段里。产出齐了，给 `%s` 发【%s】请它确认节点，写明各必填字段的值。"
-                     "正式分数只认质量序列在冻结的 Eval Set 上跑出的。"
-                     "不进字段、要研究员读或批注的支撑材料（基线文档、白话说明、调研记录这一类），运行 `docs.py page <工作项 ID> <文件> --note '<写了什么>' --apply` "
-                     "挂到它支撑的那份文档下（说明某个字段文档的加 `--field <字段>`），链接写进决策包或简版决策，不整篇抄进去。" % (spec.term("msg", "notice"), scribe, reg))
+                         spec.term("msg", "assign"), scribe, reg, receipt, notice))
+        # 1.1.8: ledger.py next says the two ways a link field is filled, the delivery of what was handed down among them
+        lines.append("- 研究任务走到你们序列负责的那一步时，这一步归你推进，书记员确认上一步以后会用【%s】告诉你：先用 `ledger.py next <研究任务 ID>` 看必填什么。"
+                     "填字段、挂支撑材料、请书记员确认节点之前，读角色文件的“%s”一节。" % (notice, STEP))
+        step.append("- 研究任务走到你们序列负责的那一步时，这一步归你推进；书记员确认上一步以后会用【%s】告诉你。先用 `python3.12 -I .claude/solo-lab/bin/ledger.py next <研究任务 ID>` 看这一步必填什么，"
+                    "序列内的事委托 +0，要别的序列配合就发跨序列的需求包。要填链接的产出有两条路。你自己写的（和研究员谈出来的规格、需求文档这一类）：写在本地，"
+                    "运行 `docs.py attach <任务 ID> <字段> <本地文件> --apply` 自己传到研究任务单下面，登记请求里把字段写成 `<字段>=@<本地文件>`，书记员照文件找到那份文档、填上链接；"
+                    "研究员签字前要看的，把 attach 输出的链接写进决策包。委托下去做的（要查、要跑、要整理的调研文档、实验方案、探索记录这一类）："
+                    "走本序列的一条同序列需求，验收通过以后用承接方那份交付包文档的链接，它在那条需求的“交付包”字段里。产出齐了，给 `%s` 发【%s】请它确认节点，写明各必填字段的值。"
+                    "不进字段、要研究员读或批注的支撑材料（基线文档、白话说明、调研记录这一类），运行 `docs.py page <工作项 ID> <文件> --note '<写了什么>' --apply` "
+                    "挂到它支撑的那份文档下（说明某个字段文档的加 `--field <字段>`），链接写进决策包或简版决策，不整篇抄进去。" % (notice, scribe, reg))
     else:
-        if seq != "quality":
-            lines.append("- 交付包里写明材料来源、每个变体的结果和运行 ID，失败的也列。你自己跑出的分数是开发分，只用来调试，不当结论写。")
         lines.append("- 需要别的序列配合的、要拍板的事，写进交付包，由本序列 +1 去办；等不到交付的，用【%s】先告诉本序列 +1。你不直接找别的序列。" % notice)
-    lines += common_role_lines(spec, seq, rank, name, pol, task, policy)
+    lines += common_role_lines(name, pol, task, policy)
     if rank == LEAD:
-        lines += [
-            "- 研究员会直接点开你的会话交代事情。这时先运行 `python3.12 -I .claude/solo-lab/bin/notify.py focus open --topic '<一句话>'`，用 `notify.py send %s --text '…'` 告诉路由。标记在的时候别的会话的任务只进你的收件箱，研究员看不到这一点：每次回复他，末尾带上 `notify.py focus note` 打印的那一行。做完或研究员说“谈完了”“结束”时运行 `notify.py focus close`。谈定的事写成决策包（渠道：研究员主动发起），照决策包的做法上传、登记，再交路由。没写进台账的决定不算数。" % router,
-            "- 被其他 agent 会话叫醒的轮次，研究员多半不在，不向研究员提问：要研究员拍板的事写决策包，登记后给路由发【%s】；+0 要拍板的事写进交付包。收尾里的提问 hook 会去掉。" % spec.term("msg", "decide"),
-        ]
+        # 1.1.8: notify.py focus open prints how to go on, and the hook repeats it in every turn the flag is on; a turn
+        # another session woke is in CLAUDE.md and in the hook's line for it
+        lines.append("- 研究员会直接点开你的会话交代事情。这时先运行 `python3.12 -I .claude/solo-lab/bin/notify.py focus open --topic '<一句话>'`，用 `notify.py send %s --text '…'` 告诉路由，之后照它的输出和每轮的提示办。"
+                     "谈定的事写成决策包（渠道：研究员主动发起），没写进台账的决定不算数。" % router)
         decide += [
             "- 只要研究员动一下手、没有选项要他挑的事不写决策包，记成研究员待办（`todo.py add`，写清做什么、为什么、做完怎么算数）；做法和建错的工作项怎么终止，见 CLAUDE.md 的“所有会话共同遵守的运行机制”。",
             "- 决策定下以后要研究员亲手做的事（整理数据、挂 API、维护沙箱、开 Docker、调设置这类），写在决策包包头“研究员要做的事”。"
@@ -772,27 +834,27 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
             "研究员定了，书记员确认“决定”，决策到“待执行”，并通知执行方。执行方是研究员的，他做完了，路由请书记员归档，再通知你；"
             "执行方是你的，书记员把决定内容发给你，你照决定执行完，马上请书记员归档，不在待执行里停留。",
             "- 决策登记以后、研究员定之前要改，复制主文档开头到“状态包”之前的部分改成新草稿，“版本”写上一版加 1，自己运行 "
-            "`docs.py revise <决策 ID> <新草稿> --note '<改了什么>' --apply` 原位换掉，不另登记；输出里列出要书记员改的字段（紧急程度、执行方这类）的，照它给书记员发登记请求。修订不推给研究员。决策待定期间，包里“冻结的动作”谁都不做，选项中立的准备照常做。不可逆事项清单（`org/org.md`）里的事，"
+            "`docs.py revise <决策 ID> <新草稿> --note '<改了什么>' --apply` 原位换掉，不另登记；输出里列出要书记员改的字段（紧急程度、执行方这类）的，照它给书记员发登记请求。修订不推给研究员。决策待定期间，包里“冻结的动作”谁都不做，选项中立的准备照常做。不可逆事项清单（`.solo-lab/org/org.md`）里的事，"
             "要等研究员定了、所选选项里列了它才做。hook 不拦这些命令，也不按待定决策冻结，权限照 Claude Code 自己的检查。"
             "上面两条规矩不变，靠你照规则办、每轮的冻结提示和包检查。一件事可逆不可逆，你按判据判断，清单是必须写不可逆的下限。"
-            "可逆的决策登记满到期时长（`org/decisions.md`，默认 24 小时）"
+            "可逆的决策登记满到期时长（`.solo-lab/org/decisions.md`，默认 24 小时）"
             "还没定，书记员按包头的到期默认动作记成决定，执行方照它办；不可逆的、要研究员亲手做事的、定过一次又回滚到待决定的一直等研究员。",
         ]
-        lines += [
-            "- 你有项目级记忆（`.claude/agent-memory/%s/`），开工前读一下。只记跨阶段要沿用的标准和判断；任务的当前状态以台账和状态包为准。" % name,
-        ]
+        lines.append("- 项目级记忆在 `.claude/agent-memory/%s/`，开工前读；只记跨阶段要沿用的标准和判断。" % name)
     else:
-        lines.append("- 研究员也可能直接点开你的会话。照做，开工时用 `notify.py send <委托你的会话名> --text '…'` 告诉它。"
-                     "被其他 agent 会话叫醒的轮次不向研究员提问，要拍板的事写进交付包；收尾里的提问 hook 会去掉。")
-    lines += sequence_lines(seq)
-    text = "\n".join(lines)
-    if delegate or decide:
-        text += "\n\n%s\n\n%s\n\n### %s\n\n%s\n\n### %s\n\n%s" % (
-            pool_state.ON_DEMAND, ON_DEMAND_NOTE, DELEGATE, "\n".join(delegate), DECIDE, "\n".join(decide))
-    return text
+        # a turn another session woke: the hook says it in every such turn, and CLAUDE.md
+        lines.append("- 研究员也可能直接点开你的会话。照做，开工时用 `notify.py send <委托你的会话名> --text '…'` 告诉它。")
+    lines += sequence_lines(spec, seq, rank)
+    sections = [(DELEGATE, delegate), (DECIDE, decide), (CROSS, cross), (STEP, step), (SPLIT, split)]
+    sections += sequence_sections(spec, seq, rank) + [(COMPACT, compact)]
+    return "\n".join(lines) + "\n\n%s\n\n%s" % (pool_state.ON_DEMAND, ON_DEMAND_NOTE) + "".join(
+        "\n\n### %s\n\n%s" % (title, "\n".join(body)) for title, body in sections if body)
 
 
 DELEGATE, DECIDE = "把活交给本序列的 +0", "要研究员定、挑或点头的事"
+CROSS, STEP, SPLIT = "跨序列需求", "推进研究任务的一步", "把封闭子任务派给本序列别的 +0"
+COMPACT = "压缩上下文以后"         # the hook's line after a compaction names it (pool.COMPACTED)
+ADVISOR = "写导师意见对照"         # 运营 +1 alone has it
 ON_DEMAND_NOTE = "这一节不随角色说明注入上下文。要做下面哪件事，先读那一小节，再动手。"
 
 
@@ -804,14 +866,15 @@ def agent_file(spec, seq, rank, task, policy):
     desc = "%s +%d。接手：%s。何时上报：%s。" % (s["cn"], rank, row["given"].replace("<br>", "；"),
                                          row["escalate"].replace("<br>", "；"))
     desc = POOL_DESC + desc
+    # 1.1.8: a +1 names the package for its +0 here; what goes into it is under DELEGATE
+    outputs = row["core_outputs"]
     values = {
         "name": name, "description_json": yaml_str(desc), "tools": ", ".join(tools_for(seq, pol)),
         "model": task["models"].get(name) or task["models"].get("p%d" % rank) or "inherit",
         "memory_line": "memory: project\n" if rank == LEAD else "",
-        "project": task["name"], "seq_cn": s["cn"], "rank": str(rank), "tag": pol["tag"],
-        "seq_intro": s["intro"], "rank_given": row["given"], "rank_outputs": bullets(row["outputs"], "  "),
-        "rank_escalate": row["escalate"], "seq_notes": ("\n" + s["notes"] + "\n") if s["notes"] else "",
-        "general_rank": general_rank_text(spec, rank),
+        "project": task["name"], "seq_cn": s["cn"], "rank": str(rank),
+        "seq_intro": core_intro(s["intro"]), "rank_given": row["given"], "rank_outputs": bullets(outputs, "  "),
+        "rank_escalate": row["escalate"],
         "mechanics": agent_mechanics(spec, seq, rank, name, pol, task, policy),
     }
     return render(scaffold("agents/agent.md.tmpl"), values)
@@ -819,13 +882,14 @@ def agent_file(spec, seq, rank, task, policy):
 
 def core_intro(intro):
     """What a role's text keeps of its sequence's 重心: from the line that names it (……的重心是：) on. Why the
-    sequence exists is in org/org.md; a session does not need it in every turn (1.1.2)."""
+    sequence exists is in .solo-lab/org/org.md; a session does not need it in every turn (1.1.2)."""
     m = re.search(r"^[^\n]*重心是：$", intro, re.M)
-    return intro[m.start():] if m else intro
+    # 1.1.8: in .solo-lab/org/org.md the line follows its background (因此……); in a role's text nothing comes before it
+    return re.sub(r"^因此，?", "", intro[m.start():]) if m else intro
 
 
 POOL_DESC = "不要用 Agent 工具派这个角色，给它的会话发消息。"
-CROSS_RECORD = "packages/drafts/pmo/跨序列协调记录.md"     # the router keeps it; route.py cross names it too
+CROSS_RECORD = ".solo-lab/packages/drafts/pmo/跨序列协调记录.md"     # the router keeps it; route.py cross names it too
 
 
 def entry_values(spec, policy):
@@ -835,23 +899,22 @@ def entry_values(spec, policy):
     pol = policy["agents"]["pmo-p1"]
     router = policy["agents"]["pmo-router"]["fixed_session"]
     me = pol["fixed_session"]
+    tell = spec.to_entry()          # 1.1.8: the router's text and .solo-lab/org/org.md read the same list
     return {
+        "entry_from_router": "路由只给你%s种消息：%s。最后一种它只问你一次：你也判断不了，问研究员。另有一类异常它也告诉你，写明是哪条工作项：%s。除了这些，别的进展不到你这里，要看时自己读状态包。" % (
+            tell["count"], "、".join(tell["messages"] + ["它" + tell["unsure"]]), "，".join(tell["exceptions"])),
         "entry_runs_as": "在会话池里是研究员平时对话的会话",
-        "entry_preface": "先写清工作方式：用中文回答，先给结论；先读再改，做完核对结果；研究员在场就问，不在场就写进决策队列，不猜参数、不编结果。你会运行很久，上下文一定会被压缩，所以不靠对话记状态：每次都从台账、状态包和 `python3.12 -I .claude/solo-lab/bin/pool.py show` 读。",
+        "entry_preface": "用中文回答，先给结论。先读再改，做完核对结果。不猜参数，不编结果。你会运行很久，上下文一定会被压缩，所以不靠对话记状态，每次都从台账、状态包和 `pool.py show` 读。",
         "to_router_head": msg_head(spec, "notice", item=None, sender=me, receiver=router),
         "decide": spec.term("msg", "decide"),
         "entry_queue": "清单长、要附选项和建议时，请路由 `%s` 汇总成表：每件写状态、事项、紧急程度、回复期限、执行方、要研究员亲手做的事、选项、建议，改过版的在事项后面写版本号；已经到期、继续等研究员的排最前，其次是“插队”的。" % router,
         "on_demand": pool_state.ON_DEMAND, "on_demand_note": ON_DEMAND_NOTE,
-        "entry_focus": (
-            "**研究员直接交代。** 当前这一步由谁负责，照上面“研究任务”一段查；两个流程的对照在 `org/phases.md`。\n\n%s\n\n"
-            "这时那个会话会自己运行 `notify.py focus open`，并告诉路由；`pool.py show` 显示它“研究员在用”。"
-            "谈定的事它会写成决策包（渠道：研究员主动发起），自己上传，请书记员登记、确认“决定”，再告诉路由；路由照 R6 通知受影响的会话，改状态包。\n\n**会话池。"
-            "** 研究员说“恢复”时，运行 `pool.py show --recover`，把清单交给路由，由它照清单发消息、让书记员补完写到一半的登记。"
-            "研究员在本会话明确说“补位”或“再开一个 …”时才开会话：路由和书记员由你开，其余序列的会话由那个序列的 +1 开；"
-            "开法照 `pool.py claim` 输出里的开池表，开好马上 `pool.py expect` 预登记。没人要求时不开会话。"
-            "你开的会话每结束一轮，应用会叫醒你一次，这不算交付：没有路由发来的消息，就一句话结束本轮。") % (
-            bullets([spec.render(spec.rules["entry"]["focus_rule"])])),
-        "entry_cross": "跨序列需求不经你：发起方 +1 交路由查重、登记，再直接委托承接方 +1，看进展用 `route.py cross` 和路由的协调记录 `%s`。" % CROSS_RECORD,
+        "entry_focus": "**会话池。** 研究员说“恢复”“补位”“再开一个 …”，或者问起权限提示时，做之前读角色文件的“会话池”一节。",
+        "entry_focus_rule": spec.render(spec.rules["entry"]["focus_rule"]),
+        "entry_pool": ("研究员说“恢复”时，运行 `pool.py show --recover`，把清单交给路由，由它照清单发消息、让书记员补完写到一半的登记。"
+                       "研究员在本会话明确说“补位”或“再开一个 …”时才开会话：路由和书记员由你开，其余序列的会话由那个序列的 +1 开；"
+                       "开法照 `pool.py claim` 输出里的开池表，开好马上 `pool.py expect` 预登记。没人要求时不开会话。"),
+        "entry_cross": "跨序列需求不经你，看进展用 `route.py cross` 和路由的协调记录。",
         "entry_permissions": "**权限提示。** 每个会话的权限提示只出现在它自己的会话里；`pool.py show --watch` 把等研究员批准的会话列在最前。请研究员不要对飞书写操作的提示选“不再询问”。",
         "after_compaction": after_compaction("研究员", entry=True),
     }
@@ -859,7 +922,7 @@ def entry_values(spec, policy):
 
 REGISTER_FORM = """```text
 登记请求
-- 草稿：packages/drafts/<序列>/<文件>.md（请求方已经用 docs.py upload 传好）
+- 草稿：.solo-lab/packages/drafts/<序列>/<文件>.md（请求方已经用 docs.py upload 传好）
 - 动作：新建工作项 / 填交付包字段 / 确认节点 / 回滚节点 / 归档 / 改字段 / 评论
 - 来源工作项：#<ID>
 - 确认节点：#<ID>，由 <提出请求的会话名> 提出，必填项：<字段名>=<值>；链接字段可以写 <字段名>=@<本地文件>（先用 docs.py attach 传好）或 <字段名>=<文档链接>
@@ -881,7 +944,7 @@ def pmo_file(spec, name, task, policy):
     scribe = policy["agents"]["pmo-scribe"]["fixed_session"]
     entry = policy["agents"]["pmo-p1"]["fixed_session"]
     if rank == LEAD:
-        desc = "项目管理 +1（入口）。研究员平时对话的会话：只和研究员对话，把他的话照录交给路由，读状态包、决策队列和台账回答他，把决策和里程碑讲给他。"
+        desc = "项目管理 +1（入口）。研究员平时对话的会话：只和研究员对话，把他的话记下原话、写好转述交给路由，读状态包、决策队列和台账回答他，把决策和里程碑讲给他。"
         common.update({
             "description_json": yaml_str(prefix + desc),
             "seq_intro": core_intro(s["intro"]),
@@ -891,11 +954,13 @@ def pmo_file(spec, name, task, policy):
         return render(scaffold("agents/entry.md.tmpl"), common)
     if name == ROUTER:
         me, notice, reg, receipt = pol["fixed_session"], spec.term("msg", "notice"), spec.term("msg", "register_request"), spec.term("msg", "register_receipt")
-        router_scribe = "**交给书记员。** 要登记、确认、回滚或归档时，给 `%s` 发【%s】，等它回【%s】。格式：\n\n%s" % (scribe, reg, receipt, REGISTER_FORM)
-        router_report = ("**给入口的消息。** 只有四种：里程碑，要研究员定的事（【%s #ID】），要研究员确认的事（一句话加简版决策的链接），你判断不了归属的话。正文长的写进 `packages/drafts/pmo/`，消息里只给路径和三行摘要。"
-                         "你不开会话：书记员和你一样由入口开出，+0 之间不分上下级。" % spec.term("msg", "decide"))
-        router_status = ("**状态包由你维护。** 研究任务主文档末尾的“状态包”记这条任务现在的状态：上游卡在哪条决策、哪些实验条件已经定死、哪些工作暂停了；各会话压缩上下文以后先读它，入口用它回答研究员。"
-                         "工作项状态变化、研究员定下新决策、暂停或恢复某类工作时，你改写它：先 `ledger.py status <研究任务 ID>` 读现在的，把整段（简介、当前状态、近期变化、风险）改好存成 `packages/drafts/pmo/` 下的文件，"
+        # 1.1.8: the router sends one nearly every day and no command output checks the form, so it stays injected
+        router_scribe = "**交给书记员。** 给 `%s` 发【%s】，格式：\n\n%s" % (scribe, reg, REGISTER_FORM)
+        tell = spec.to_entry()      # 1.1.8: one list of what reaches the entry, for the router, org.md and the entry
+        router_report = "**给入口的消息。** 只有%s种：%s。另有一类异常也告诉入口，写明是哪条工作项：%s。别的不给入口发。" % (
+            tell["count"], "，".join(tell["messages"] + ["你" + tell["unsure"]]), "，".join(tell["exceptions"]))
+        router_status = ("**状态包由你维护。** 研究任务主文档末尾的“状态包”记这条任务现在的状态：上游卡在哪条决策、哪些实验条件已经定死、哪些工作暂停了；"
+                         "工作项状态变化、研究员定下新决策、暂停或恢复某类工作时，你改写它：先 `ledger.py status <研究任务 ID>` 读现在的，把整段（简介、当前状态、近期变化、风险）改好存成 `.solo-lab/packages/drafts/pmo/` 下的文件，"
                          "运行 `python3.12 -I .claude/solo-lab/bin/docs.py status-block <研究任务 ID> --file <文件> --apply` 整段替换。")
         # 1.0.12: the router is where a request to another sequence starts, and it keeps the record of what the
         # two +1 then settle between themselves. 1.1.0: the +1 uploads the package itself before it hands it in.
@@ -904,25 +969,28 @@ def pmo_file(spec, name, task, policy):
             "再对照台账查两件事：和进行中的工作有没有重复（`ledger.py query cross`、`ledger.py query open --sequence <承接序列>`）；"
             "有没有碰到所属研究任务签字后冻结的字段，或者待定决策“冻结的动作”（`ledger.py status <研究任务 ID>`、`ledger.py query queue`）。"
             "没有问题：给 `%s` 发【%s】（草稿路径，动作“新建工作项”），拿到【%s #ID】后回给发起方 `%s：已登记，可以委托`，由它直接委托承接方 +1。"
-            "承接方是项目管理 +1 的（比如外联要新的台账查询），登记后由你转给入口，它的答复也经你转回。"
+            "承接方是项目管理 +1 的（比如运营要新的台账查询），登记后由你用【%s #ID】转给入口（发【%s】hook 会提醒），它的答复也经你转回。"
+            "转给它时请它给出需求复述、承接范围、预计交付时间，或者不接的原因；它答复以后你发【%s】（由 `%s` 提出：接单的写确认节点，带这三项；"
+            "不接的写回滚到“提出”和原因），再照书记员输出里印的【%s】原文发给发起方。"
             "有问题：不登记，把是哪一条回给发起方；要研究员定的，请发起方写决策包。你不改写包的内容，不替序列判断做不做，也不委托承接方。\n\n"
             "**协调记录。** 跨序列需求登记以后，两个 +1 直接往来，不经你和入口。书记员在这类工作项上每写一次（接单、交付、验收、回滚、归档），会把【%s】另发一份给你。"
             "收到后跑 `python3.12 -I .claude/solo-lab/bin/route.py cross <工作项 ID>` 看这条需求的往来（日志只记每条消息的首行，内容读首行写的包），"
             "更新 `%s`：每条进行中的跨序列需求一行，写谁在等谁、卡在哪一步、前置条件齐没齐、最近一次往来。"
-            "有下面三种情况，告诉入口，写明是哪条需求、哪一句：往来里出现改范围、改成功标准、改冻结项的内容；两个序列的说法对不上；"
-            "过了截止时间没有动静（期限看 `ledger.py query cross`，`route.py cross` 会标出 48 小时没有往来的）。都没有就一句话结束本轮，不给入口发消息。") % (
+            "有下面几种情况，告诉入口，写明是哪条需求、哪一句：%s（期限看 `ledger.py query cross`，`route.py cross` 会标出 48 小时没有往来的）。"
+            "都没有就一句话结束本轮，不给入口发消息。") % (
             notice, scribe, reg, receipt,
-            msg_head(spec, "notice", item="<工作项 ID>", sender=me, receiver="<发起方 +1 的会话名>"), receipt, CROSS_RECORD)
+            msg_head(spec, "notice", item="<工作项 ID>", sender=me, receiver="<发起方 +1 的会话名>"),
+            notice, spec.term("msg", "assign"),            # the dispatch rules have no 【委托】 from the router to the entry
+            reg, entry, notice,                            # the entry asks the scribe for nothing: 接单 is asked for in its name
+            receipt, CROSS_RECORD, "；".join(tell["cross"]))
         common.update({"description_json": yaml_str(prefix + "项目管理 +0（路由）。消息的枢纽：把研究员的话对着台账分给会话，收各序列的进展、交付和要拍板的事，维护研究任务的状态包和跨序列协调记录，只把里程碑和要研究员定的事交给入口；给跨序列需求查重、安排登记。"),
                        "routing_table": spec.routing_table(), "router_scribe": router_scribe, "router_report": router_report,
                        "router_cross": router_cross, "router_status": router_status, "after_compaction": after_compaction("入口", entry=True),
-                       "notice": notice, "reg": reg, "receipt": receipt, "decide": spec.term("msg", "decide"), "assign": spec.term("msg", "assign"),
-                       "entry": entry, "resume_head": msg_head(spec, "resume", sender=me, receiver="<负责会话的会话名>"),
-                       "to_entry_head": msg_head(spec, "notice", sender=me, receiver=entry),
-                       "decide_head": msg_head(spec, "decide", sender=me, receiver=entry)})
+                       "notice": notice, "reg": reg, "receipt": receipt, "resume": spec.term("msg", "resume"), "scribe": scribe, "on_demand": pool_state.ON_DEMAND, "on_demand_note": ON_DEMAND_NOTE, "decide": spec.term("msg", "decide"), "assign": spec.term("msg", "assign"),
+                       "report": spec.term("msg", "report"), "entry": entry})
         return render(scaffold("agents/router.md.tmpl"), common)
-    intake = "\n\n会话池里各会话直接给你发【%s】。一次处理一条；你在忙时，后来的消息会自动排队。写完给请求方回 `%s：<写了什么>`，下面列出异常。写台账前先不加 `--apply` 预览，确认后再加；脚本自己会加文件锁，同一时间只有一个写入。" % (
-        spec.term("msg", "register_request"), msg_head(spec, "register_receipt", sender=scribe, receiver="<请求方会话名>"))
+    intake = "每条写命令先不加 `--apply` 预览，核对后再加。写完给请求方回 `%s：<写了什么>`，下面列出异常（台账和文档对不上、写入失败、归属不明的信息），不贴整段命令输出。写操作都用 `workitem.py`，不直接拼 meegle 写命令；`docs.py` 你只用来建知识库节点（`ensure-node`）和初始化时传首条研究任务单。" % (
+        msg_head(spec, "register_receipt", sender=scribe, receiver="<请求方会话名>"),)
     common.update({"description_json": yaml_str(prefix + "项目管理 +0（书记员）。走流程的五类工作项只由它写：按登记请求建工作项、写字段和评论、确认和回滚节点、归档；文档由各会话自己上传，书记员不上传、不修订、不删；研究员待办由各会话用 todo.py 写。"),
                    "docs_tree": spec.docs_tree(), "scribe_intake": intake, "after_compaction": after_compaction("路由")})
     return render(scaffold("agents/scribe.md.tmpl"), common)
@@ -930,10 +998,10 @@ def pmo_file(spec, name, task, policy):
 
 def task_summary(task):
     lines = ["- 名称：%s（%s）" % (task["name"], task["description"]),
-             "- 研究问题、目标和判据：研究任务单（飞书项目里“研究任务”工作项的主文档）和 `spec/requirements.md`。",
-             "- 实验规格：`spec/spec.md`，写可改范围、目标指标、实验资源和搜索方法。可写路径：%s，只有工程序列能写。" % (
+             "- 研究问题、目标和判据：研究任务单（飞书项目里“研究任务”工作项的主文档）和 `.solo-lab/spec/requirements.md`。",
+             "- 实验规格：`.solo-lab/spec/spec.md`，写可改范围、目标指标、实验资源和搜索方法。可写路径：%s，只有工程序列能写。" % (
                  code_list(task["editable_paths"])),
-             "- 评测协议：`spec/eval-protocol.md`，写数据、划分、打分和证据标准。只读路径：%s。" % code_list(task["protected_paths"])]
+             "- 评测协议：`.solo-lab/spec/eval-protocol.md`，写数据、划分、打分和证据标准。只读路径：%s。" % code_list(task["protected_paths"])]
     return "\n".join(lines)
 
 
@@ -950,13 +1018,15 @@ def where_text(task, ids):
     w = ids.get("wiki") or {}
     meegle, wiki = space_names(task, ids)
     state = ("- 会话池的认领表和各会话的状态在 `.claude/state/`，由 hook 维护，不要手改；委托、交付和认领的记录在 `.claude/logs/dispatch.jsonl`；"
-             "开池清单在 `.claude/solo-lab/pool-plan.json`；飞书写操作的日志在 `feishu/write-log.jsonl`；收件箱在 `inbox/`。")
+             "开池清单在 `.claude/solo-lab/pool-plan.json`；飞书写操作的日志在 `.solo-lab/feishu/write-log.jsonl`；收件箱在 `.solo-lab/inbox/`。")
     return "\n".join([
-        "- 台账：飞书项目空间「%s」，project_key %s；空间的结构（类型、流程、字段）在 `feishu/space.md`。" % (
+        "- 台账：飞书项目空间「%s」，project_key %s；空间的结构（类型、流程、字段）在 `.solo-lab/feishu/space.md`。" % (
             meegle, "`%s`" % m["project_key"] if m.get("project_key") else "待填（跑 `space.py feishu`）"),
-        "- 任务包：飞书知识库空间「%s」%s；发出前的草稿在 `packages/drafts/<序列>/`。" % (
+        "- 任务包：飞书知识库空间「%s」%s；发出前的草稿在 `.solo-lab/packages/drafts/<序列>/`。" % (
             wiki, "，space_id `%s`" % w["space_id"] if w.get("space_id") else ""),
-        "- 实验规格、评测协议和需求文档在 `spec/`，运行记录在 `runs/`，研究任务的流程（每一步谁负责、必填什么）在 `org/phases.md`。",
+        "- 组织自己的文件都在隐藏目录 `.solo-lab/` 下，路径写全，列目录用 `ls -a`。实验规格、评测协议和需求文档在 `.solo-lab/spec/`，研究任务的流程（每一步谁负责、必填什么）在 `.solo-lab/org/phases.md`。",
+        "- 运行记录在 `runs/`：工程序列可以写整个 `runs/`，算法、质量和基础设施各自只写 `runs/<序列>/`。记录格式由算法 +1 在给工程 +1 的跨序列需求包里定，定了以后写进 `runs/README.md`；"
+        "每次运行靠运行 ID 记录，运行 ID 写进同序列需求工作项的“运行 ID”字段。",
         state,
     ])
 
@@ -967,7 +1037,7 @@ HARD_RULES = ("hook 只拦两类事：会损坏数据的，和研究员多半不
               "在研究员自己的会话里弹窗询问、在别的会话里拒绝：书记员以外的会话写工作项（`workitem.py` 和 `meegle` 的写命令），"
               "任何会话直接敲 `lark-cli` 的文档写命令（写文档只经 `docs.py`，每个认领的会话都能运行，该谁做的由脚本核对），"
               "在共享工作区里切分支、stash、reset 或 pull，释放认领。"
-              "不可逆事项清单（`org/org.md`）里的命令、删改文件的 shell 命令，hook 都不拦，权限照 Claude Code 自己的检查。规矩不变，靠规则、每轮提示和包检查："
+              "不可逆事项清单（`.solo-lab/org/org.md`）里的命令、删改文件的 shell 命令，hook 都不拦，权限照 Claude Code 自己的检查。规矩不变，靠规则、每轮提示和包检查："
               "清单里的事要先有研究员批准的决策，待定决策“冻结的动作”谁都不做，评测协议的只读路径和 `.claude/` 下的文件用 shell 命令也不许改。"
               "池会话被其他 agent 会话叫醒的轮次：拒绝 AskUserQuestion，去掉收尾工具里的提问（ask、actions、blocked），"
               "只有路由把一条插队的决策转告入口的那一轮放行一次。"
@@ -992,7 +1062,7 @@ def shared_mechanics(spec, policy):
         "走流程的五类工作项，它们的字段、节点和评论只由唯一认领的书记员 `%s` 写（`workitem.py`），研究员待办由 `todo.py` 写；"
         "建文档谁都能做，各会话用 `docs.py` 上传和修订，回执记下作者，让它生效由书记员填字段。"
         "派给 +0 的封闭任务（执行关系）不建工作项，按“上级工作项 ID-序号”编号（比如 2101-3），在消息抬头里和工作项 ID 一样用。每一步谁负责、必填什么，以飞书空间为准：`ledger.py next <工作项 ID>` 现读。" % scribe,
-        "入口 `%s` 只和研究员、路由往来：研究员的话由入口照录交给路由 `%s`，路由转给该知道的会话；进展、交付和【%s】发给路由，不发入口。" % (entry, router, spec.term("msg", "decide")),
+        "入口 `%s` 只和研究员、路由往来：研究员的话由入口记下原话、写好转述交给路由 `%s`，路由转给该知道的会话，收到的以原话为准；进展、交付和【%s】发给路由，不发入口。" % (entry, router, spec.term("msg", "decide")),
         "high-risk-write 和带 `--yes` 的飞书命令、在本目录切分支、stash、reset 之类的 git 命令都由研究员执行：把完整命令写给研究员。",
         "知识库、文档和云空间的命令显式带 `--as user`；收发消息和订阅事件带 `--as bot`。",
         HARD_RULES,
@@ -1007,7 +1077,7 @@ def pool_sections(spec, policy):
         "", "## 本目录怎样落实全局约定", "",
         bullets([
             "消息首行的抬头就是自报会话名。",
-            "授权链看登记回执（`packages/sent/<工作项 ID>.json`）和派发图（`org/org.md` 的“派发图”）：对得上就照做；对不上，告诉路由 `%s`。" % router,
+            "授权链看登记回执（`.solo-lab/packages/sent/<工作项 ID>.json`）和派发图（`.solo-lab/org/org.md` 的“派发图”）：对得上就照做；对不上，告诉路由 `%s`。" % router,
             "送达以收方 hook 的记录为准，不回 ACK，也不等 ACK。",
             "本项目的会话池就是研究员认可的派发方式：委托消息发给池里的会话，不改用后台子智能体。",
             "改了共享文件不群发通知，别人看台账里的“负责会话”。",
@@ -1063,17 +1133,17 @@ def claude_md(spec, task, ids, policy=None):
 
 
 def irreversible_md(spec, task=None):
-    """org/org.md's section on irreversible actions: the criteria, the list, the rule that goes with it (no hook
+    """.solo-lab/org/org.md's section on irreversible actions: the criteria, the list, the rule that goes with it (no hook
     checks it), and the paths this project protects."""
     lines = ["## 不可逆事项", "", spec.irreversible_section(), ""]
     if task is not None:
-        lines += ["本项目登记的受保护路径（任务文件 `spec/task.json` 的 protected_paths）：%s。" % code_list(task["protected_paths"]), ""]
+        lines += ["本项目登记的受保护路径（任务文件 `.solo-lab/task.json` 的 protected_paths）：%s。" % code_list(task["protected_paths"]), ""]
     return lines
 
 
 def org_md(spec, seqs, task=None):
     parts = ["# 组织规则", "",
-             "> 由插件 solo-lab 的规则文件（`.claude/solo-lab/orgspec/rules.json`）生成，不要在这里改。组织规则的变更走决策包，研究员签字后改规则文件，再重跑初始化。研究员的补充决定在 `org/decisions.md`。", "",
+             "> 由插件 solo-lab 的规则文件（`.claude/solo-lab/orgspec/rules.json`）生成，不要在这里改。组织规则的变更走决策包，研究员签字后改规则文件，再重跑初始化。研究员的补充决定在 `.solo-lab/org/decisions.md`。", "",
              "## 职级", "", spec.rank_table(), ""]
     for head, body in spec.general_rules():
         parts += ["**%s**%s" % (head, body), ""]
@@ -1092,7 +1162,7 @@ def org_md(spec, seqs, task=None):
               "## 入口和路由", "", spec.routing_table(), "", "### 派发图", "", spec.dispatch_table(), "",
               "## 研究任务怎么推进", "", spec.task_rules(), "",
               "## 台账：飞书项目", "", spec.work_items_table(), "", "### 流程和字段", "", spec.rules["feishu"]["structure_note"], "",
-              "这个项目的空间结构在 `feishu/space.md`，研究任务两个流程的对照在 `org/phases.md`。", "",
+              "这个项目的空间结构在 `.solo-lab/feishu/space.md`，研究任务两个流程的对照在 `.solo-lab/org/phases.md`。", "",
               "## 任务包文档：飞书文档", "", spec.docs_tree(), ""]
     return "\n".join(parts)
 
@@ -1266,7 +1336,8 @@ def pool_plan(spec, task, policy, seqs, ids=None):
     plan["total"] = sum(1 for _ in plan_entries(plan))
     if plan["total"] > cfg["max_sessions"]:
         raise SetupError("开池要开 %d 个会话，超过任务文件的 pool.max_sessions=%d：调小 pool.p0，把不急的序列写进 pool.later，"
-                         "或调大 max_sessions" % (plan["total"], cfg["max_sessions"]))
+                         "或调大 max_sessions。改的是传给 --task 的那份；没写 --task 的，把 .solo-lab/task.json 复制到项目目录以外改好，"
+                         "运行 init --task <改好的文件> --apply" % (plan["total"], cfg["max_sessions"]))
     return plan
 
 
@@ -1289,7 +1360,7 @@ def first_task_sheet(task):
 
 def registered_tasks(target):
     """Receipts of registered research-task sheets: [(receipt, path of the draft)]."""
-    sent = os.path.join(target, "packages", "sent")
+    sent = os.path.join(target, project_paths.HOME, "packages", "sent")
     out = []
     for name in sorted(os.listdir(sent)) if os.path.isdir(sent) else []:
         rec = load_json_file(os.path.join(sent, name)) if name.endswith(".json") and not name.startswith("reply-") else None
@@ -1301,7 +1372,7 @@ def registered_tasks(target):
 
 
 def phases_md(spec, snap=None, binding=None):
-    """org/phases.md: the flows of the main-line type as the space has them. Before the space
+    """.solo-lab/org/phases.md: the flows of the main-line type as the space has them. Before the space
     is bound there is nothing to show; `space.py feishu --apply` writes it again from the snapshot."""
     main = (((binding or {}).get("types") or {}).get(orgspec.Contract(spec).main_line()) or {}).get("type_key")
     flows = space.flows_md(snap, types=[main]) if snap and main else ""
@@ -1310,7 +1381,7 @@ def phases_md(spec, snap=None, binding=None):
         "rules": spec.task_rules()})
 
 
-# What each section of spec/spec.md and spec/eval-protocol.md asks for, until the interview fills it in.
+# What each section of .solo-lab/spec/spec.md and .solo-lab/spec/eval-protocol.md asks for, until the interview fills it in.
 SECTION_HINTS = {
     "scope_seed": "<能改哪些模块、配置、超参或提示词；即使在可写路径里也不能碰的文件；一个候选是什么，比如一个 git 快照；从哪个版本起步，它的分数是多少；能用哪些依赖和外部服务>",
     "metric_seed": "<指标名称和方向，在哪个划分上算；多个种子怎么合成一个分数；提高多少才算数，用什么检验或置信区间判断；哪些护栏指标不能变差；优化时看哪个分数，最终报告用哪个>",
@@ -1331,10 +1402,10 @@ def spec_files(spec, task, seqs):
               "spec_drafting": "由%s +1 访谈研究员后起草" % spec.term("seq", "alg") if "alg" in seqs
                                else "这个项目没有启用算法序列，由研究员本人写",
               "eval_drafting": "由%s +1 访谈研究员后起草" % spec.term("seq", "quality"), **SECTION_HINTS}
-    return {"spec/spec.md": render(scaffold("spec/spec.md.tmpl"), common),
-            "spec/requirements.md": render(scaffold("spec/requirements.md.tmpl"), common),
-            "spec/eval-protocol.md": render(scaffold("spec/eval-protocol.md.tmpl"), common),
-            "spec/task.json": dump_json(task)}
+    return {".solo-lab/spec/spec.md": render(scaffold("spec/spec.md.tmpl"), common),
+            ".solo-lab/spec/requirements.md": render(scaffold("spec/requirements.md.tmpl"), common),
+            ".solo-lab/spec/eval-protocol.md": render(scaffold("spec/eval-protocol.md.tmpl"), common),
+            ".solo-lab/task.json": dump_json(task)}
 
 
 # Headings only the templates before the rename used; such a document is still the old draft.
@@ -1347,7 +1418,7 @@ def deviations_text(spec):
     return bullets(items) if items else "- 无"
 
 
-# org/decisions.md is the researcher's file, except the section under this heading: the plugin writes it
+# .solo-lab/org/decisions.md is the researcher's file, except the section under this heading: the plugin writes it
 # from rules.json plugin_decisions and init keeps it current.
 PLUGIN_SECTION = "## 插件定下的几处安排"
 # SHA-256 of that section as each version of the plugin wrote it, white space collapsed (squeeze). A
@@ -1355,9 +1426,8 @@ PLUGIN_SECTION = "## 插件定下的几处安排"
 # plugin_decisions change, add the new hash here (a test says which) so the next version can do the same.
 # Only the versions projects still run are kept: no backward compatibility (the researcher, 2026-11-23).
 PLUGIN_SECTIONS = {
-    "ca19a785bde1d22d7fc124d57fd27747f7e7b01c43f7befc76fe4a34c0bff946": "1.1.4 至 1.1.5",
-    "9ddf6aa5010f94163e0b46fe01e2230fb44fabaecfe9259fab574673e1985cef": "1.1.6",
     "b7f3b14c1ec8727cc8e9fed3649da3c27b7aa65732c3aa730246676ce909b8ba": "1.1.7",
+    "638b49ce0cda8554f86f2c29c765902888af0cc5e8a6c50e625f201a2f646bb9": "1.1.8",
 }
 
 
@@ -1376,13 +1446,13 @@ def section_span(text, heading):
 
 
 def decisions_file(target, fresh):
-    """(content, kind) for org/decisions.md; fresh is the file a new project gets. In a file that
+    """(content, kind) for .solo-lab/org/decisions.md; fresh is the file a new project gets. In a file that
     exists only the plugin's section can change: a section that reads like the current rules is left
     alone; one an earlier version wrote and nobody edited (PLUGIN_SECTIONS) is replaced in place,
     every other byte kept (kind update); one the researcher edited stays, and the file with the
     section replaced goes to .new (kind new). A file without the section, or not in UTF-8, is the
     researcher's alone (kind None: kept)."""
-    path = os.path.join(target, "org", "decisions.md")
+    path = os.path.join(target, project_paths.HOME, "org", "decisions.md")
     try:
         current = read_text(path) if os.path.isfile(path) else None
     except (UnicodeDecodeError, OSError):
@@ -1416,7 +1486,8 @@ class Plan:
         self.manifest = {}
 
 
-def build_plan(target, task_path, seq_arg):
+def build_plan(target, task_path, seq_arg, own=False):
+    """own: the task file is the one in effect (no --task), see settle_later."""
     spec = orgspec.OrgSpec()
     problems = spec.validate()
     if problems:
@@ -1430,13 +1501,18 @@ def build_plan(target, task_path, seq_arg):
     plan.notes.append(note)
     if not (ids.get("meegle") or {}).get("project_key"):
         plan.notes.append("提醒：项目还没绑定飞书空间。初始化以后跑 `space.py feishu --target <项目目录> --live`，看任务文件里那个空间的匹配结果，核对后加 --apply；绑定以前台账脚本不能用。")
+    # 1.1.8: before the policy takes the pool settings in. .solo-lab/task.json is written with pool.later settled, and an
+    # init that reads it back (setup.py init without --task) has to come to the policy the first one wrote
+    went = settle_later(spec, task, seqs, own)
+    if went:
+        plan.notes.append("会话池：pool.later 里的 %s 这次没有启用，从名单里去掉了。以后再启用的，开池时连 +0 一起开；要只开 +1，"
+                          "把 %s/task.json 复制到项目目录以外、写回 pool.later，用 --task 传给 init。" % ("、".join(went), project_paths.HOME))
     policy = build_policy(spec, task, seqs)
     f = plan.files
 
     def put(rel, content, executable=False, keep=False):
         f[rel] = (content, executable, keep)
 
-    settle_later(task, seqs)
     put("CLAUDE.md", claude_md(spec, task, ids, policy))
     put(".claude/settings.json", dump_json(build_settings(task, risk, policy)))
     put(".claude/hooks/policy.json", dump_json(policy))
@@ -1459,20 +1535,20 @@ def build_plan(target, task_path, seq_arg):
     put(".claude/solo-lab/pool-plan.json", dump_json(pool_plan(spec, task, policy, seqs, ids)))
     plan.notes.append("init 和绑定都做完以后开池：`pool.py open --target <项目目录>` 打印开池清单。")
     put(FIRST_TASK, first_task_sheet(task), keep=True)
-    put("org/org.md", org_md(spec, seqs, task))
-    put("org/grants.md", grants_md(spec, task, policy))
+    put(".solo-lab/org/org.md", org_md(spec, seqs, task))
+    put(".solo-lab/org/grants.md", grants_md(spec, task, policy))
     decisions, kind = decisions_file(target, render(scaffold("org/decisions.md.tmpl"), {"deviations": deviations_text(spec)}))
-    put("org/decisions.md", decisions, keep=True)
+    put(".solo-lab/org/decisions.md", decisions, keep=True)
     if kind:
-        plan.decided["org/decisions.md"] = kind
-    snap, bound = load_json_file(os.path.join(target, "feishu", "space.json")), space.binding_of(ids)
+        plan.decided[".solo-lab/org/decisions.md"] = kind
+    snap, bound = load_json_file(os.path.join(target, project_paths.HOME, "feishu", "space.json")), space.binding_of(ids)
     if snap and bound["types"]:                    # a bound project: the flows as its snapshot has them, the rules as
-        put("org/phases.md", phases_md(spec, snap, bound), keep=True)     # they read now, so a reworded rule does not stay
-        plan.decided["org/phases.md"] = "regen"
+        put(".solo-lab/org/phases.md", phases_md(spec, snap, bound), keep=True)     # they read now, so a reworded rule does not stay
+        plan.decided[".solo-lab/org/phases.md"] = "regen"
     else:
-        put("org/phases.md", phases_md(spec), keep=True)
+        put(".solo-lab/org/phases.md", phases_md(spec), keep=True)
     for rel, content in spec_files(spec, task, seqs).items():
-        put(rel, content, keep=rel != "spec/task.json")
+        put(rel, content, keep=rel != ".solo-lab/task.json")
     if not task["editable_paths"]:
         plan.notes.append("提醒：任务文件没有写 editable_paths，工程序列改不了任何代码。")
     if not task["protected_paths"]:
@@ -1481,14 +1557,13 @@ def build_plan(target, task_path, seq_arg):
         for p in task[key]:
             if not re.search(r"[*?\[]", p) and os.path.isdir(os.path.join(target, p)):
                 plan.notes.append("提醒：%s 里的 %s 是目录，写成 %s/** 才能管到里面的文件。" % (key, p, p))
-    put("feishu/README.md", feishu_readme(task, ids))
-    put("packages/README.md", scaffold("packages/README.md.tmpl"))
+    put(".solo-lab/feishu/README.md", feishu_readme(task, ids))
+    put(".solo-lab/packages/README.md", scaffold("packages/README.md.tmpl"))
     for seq in seqs:
-        put("packages/drafts/%s/.gitkeep" % seq, "")
-    put("packages/sent/.gitkeep", "")
-    put("inbox/README.md", scaffold("inbox/README.md.tmpl"))
-    # runs/README.md asks for the record format to be written into it: seeded once, the project's own from then on
-    put("runs/README.md", scaffold("runs/README.md.tmpl"), keep=True)
+        put(".solo-lab/packages/drafts/%s/.gitkeep" % seq, "")
+    put(".solo-lab/packages/sent/.gitkeep", "")
+    put(".solo-lab/inbox/README.md", scaffold("inbox/README.md.tmpl"))
+    # 1.1.8: init makes no runs/. It is the sessions' workspace, and what its README said is in CLAUDE.md
     plan.manifest = {
         "plugin": "solo-lab", "plugin_version": plugin_version(), "plugin_scripts": plugin_scripts(),
         "sequences": seqs, "entry_role": policy["entry_role"],
@@ -1524,7 +1599,7 @@ def actions_for(target, plan):
         if current == content:
             ok = not executable or os.access(path, os.X_OK)
             acts.append(("same" if ok else "chmod", rel, None))
-        elif rel in plan.decided:                      # org/decisions.md: its plugin section decides; org/phases.md: regen
+        elif rel in plan.decided:                      # .solo-lab/org/decisions.md: its plugin section decides; .solo-lab/org/phases.md: regen
             kind = plan.decided[rel]
             if kind == "new" and os.path.isfile(path + ".new") and read_text(path + ".new") == content:
                 kind = "pending"
@@ -1572,7 +1647,7 @@ def pair_problem(target):
             "在 Claude 以外的终端里合并 .claude/hooks/policy.json.new，再重跑 init" % (gv, pv))
 
 
-POLICY_VERSION = 13
+POLICY_VERSION = 14
 
 
 def disk_policy_version(target):
@@ -1602,9 +1677,9 @@ def need_python(version=None):
 
 
 def feishu_gaps(target, seqs):
-    """What the project still lacks on the Feishu side, read from feishu/ids.json: the project
+    """What the project still lacks on the Feishu side, read from .solo-lab/feishu/ids.json: the project
     space binding, then the knowledge space, then the node skeleton."""
-    ids = load_json_file(os.path.join(target, "feishu", "ids.json")) or {}
+    ids = load_json_file(os.path.join(target, project_paths.HOME, "feishu", "ids.json")) or {}
     meegle, wiki = ids.get("meegle") or {}, ids.get("wiki") or {}
     if not (meegle.get("bound_at") and meegle.get("types")):
         return ["飞书项目空间还没绑定：运行 space.py feishu --target <项目目录> --live，核对后加 --apply"]
@@ -1660,8 +1735,8 @@ def lark_missing_scopes(user):
 
 
 def env_values(target):
-    """({FEISHU_PROJECT_URL, FEISHU_WIKI_URL} as far as feishu/ids.json has them, what is missing)."""
-    ids = load_json_file(os.path.join(target, "feishu", "ids.json")) or {}
+    """({FEISHU_PROJECT_URL, FEISHU_WIKI_URL} as far as .solo-lab/feishu/ids.json has them, what is missing)."""
+    ids = load_json_file(os.path.join(target, project_paths.HOME, "feishu", "ids.json")) or {}
     m, w = ids.get("meegle") or {}, ids.get("wiki") or {}
     out, missing = {}, []
     if m.get("simple_name") or m.get("project_key"):
@@ -1671,7 +1746,7 @@ def env_values(target):
     if w.get("space_id") and w.get("tenant_domain"):
         out["FEISHU_WIKI_URL"] = "https://%s/wiki/space/%s" % (w["tenant_domain"], w["space_id"])
     else:
-        missing.append("知识空间的链接还拼不出来：租户域名在书记员登记第一份文档以后才记进 feishu/ids.json")
+        missing.append("知识空间的链接还拼不出来：租户域名在书记员登记第一份文档以后才记进 .solo-lab/feishu/ids.json")
     return out, missing
 
 

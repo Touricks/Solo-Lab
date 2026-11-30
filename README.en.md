@@ -57,14 +57,14 @@ An overview of how Claude Desktop, Feishu Project and Feishu Wiki interact
 
 ![Session roles](docs/diagrams/architecture.en.svg)
 
-The user talks only to the entry. The entry transcribes the user's words and hands them to the router. The router checks the task ledger to work out which piece of work the words belong to and who should get them, and passes them on unchanged. Progress from the sequences goes back to the router first, and the router hands the entry only the matters the user has to decide and the milestones.
+The user talks only to the entry. The entry writes the user's words down and hands them to the router: the words as they were said, then its own reading of them. The router checks the task ledger to work out which piece of work the words belong to and who should get them, and passes them on unchanged. Progress from the sequences goes back to the router first, and the router hands the entry only the matters the user has to decide and the milestones.
 
 Key terms
 
 | Term | Meaning |
 | --- | --- |
 | Sequence | The seven lines the work is divided into. What each one covers is in the table below |
-| Level | Every sequence has one +1 that leads: it sets goals and acceptance criteria, confirms plans and accepts the work. Three sequences, engineering, infrastructure and quality, also have +0 sessions that do the work, because their work involves hands-on development. The work of product, algorithm and liaison is one continuous line of thought, so by default they have only a +1. The user plays +2 |
+| Level | Every sequence has one +1 that leads: it sets goals and acceptance criteria, confirms plans and accepts the work. Three sequences, engineering, infrastructure and quality, also have +0 sessions that do the work, because their work involves hands-on development. The work of product, algorithm and comms is one continuous line of thought, so by default they have only a +1. The user plays +2 |
 | Task package | A file that sessions use to hand work over. There are three kinds: request packages, delivery packages and decision packages |
 | Plan | What a +0 hands to its +1 for confirmation before it starts work that needs judgement on the way: a description of how it will do the work |
 | Closed task | Work whose method can be stated in advance and that needs no new judgement halfway. The +1 writes the method into the request and assigns it to a +0 directly, with no plan required |
@@ -80,7 +80,7 @@ Responsibilities of the seven sequences
 | Infrastructure | Maintains the experiment platform and monitors the available resources | +1 and one +0 |
 | Quality | Designs the evaluation protocol, maintains the eval set and carries out the evaluation | +1 and one +0 |
 | PMO | Covers three duties: entry point for user interaction, task routing and task scribe.<br>These are, in turn: talking to the user and maintaining the user's decision queue (the entry, +1); deciding which work item a task belongs to and passing messages between the sequences (the router, +0); maintaining the task ledger (the scribe, +0) | Entry, router, scribe |
-| Liaison | Maintains the written material for the advisor or collaborators | +1 |
+| Comms | Maintains the written material for the advisor or collaborators, and writes a cross-reference for each piece of the advisor's feedback | +1 |
 
 ## Installation
 
@@ -176,7 +176,7 @@ Take step 7, the engineering sequence running the offline evaluation:
 4. The official score has to come from the quality sequence. The engineering +1 sends the quality +1 a cross-sequence request package, and the quality sequence completes and delivers it in the same way.
 5. Once the evaluation has run and the run ID is filled in, the engineering +1 asks the scribe to confirm step 7, and the research task moves to step 8.
 
-A request that a +1 delegates to a +0 session of the same sequence and a cross-sequence request are each one work item in Feishu Project; a closed task has no work item. Every package is one document in Feishu Wiki. Product, algorithm and liaison have only a +1 by default, and in these three sequences the +1 does the work itself.
+A request that a +1 delegates to a +0 session of the same sequence and a cross-sequence request are each one work item in Feishu Project; a closed task has no work item. Every package is one document in Feishu Wiki. Product, algorithm and comms have only a +1 by default, and in these three sequences the +1 does the work itself.
 
 ### A few tips
 
@@ -200,7 +200,7 @@ The full guide is [docs/使用说明.md](docs/使用说明.md), in Chinese.
 **A +1 that leads and +0 sessions that do the work: work that needs judgement starts with a plan**
 
 - Problem: if the +1 fixes the method before handing work to a +0, the +0 can only stop and ask when it meets something unexpected. If the +0 sets the method itself, the +1 learns only at delivery whether the work was done right.
-- Our approach: for work that needs judgement on the way, the +1 fixes only the goal, the acceptance criteria and the scope of authority. The +0 hands in a plan first and starts only after the +1 confirms it, and adjustments within the plan are the +0's to make. For a closed task whose method can be stated, the +1 writes the method down and assigns it directly, with no plan and no work item in Feishu Project. When it is unclear whether a task is closed: if the method cannot be written down concretely and still leaves choices open, the work is handled as a request that starts with a plan; and if a closed task is asked to change course a second time halfway, the +0 stops and reports to the session that assigned it, which turns it into a request that starts with a plan or takes the work back. By default only engineering, infrastructure and quality have +0 sessions; in product, algorithm and liaison the +1 does the work itself.
+- Our approach: for work that needs judgement on the way, the +1 fixes only the goal, the acceptance criteria and the scope of authority. The +0 hands in a plan first and starts only after the +1 confirms it, and adjustments within the plan are the +0's to make. For a closed task whose method can be stated, the +1 writes the method down and assigns it directly, with no plan and no work item in Feishu Project. When it is unclear whether a task is closed: if the method cannot be written down concretely and still leaves choices open, the work is handled as a request that starts with a plan; and if a closed task is asked to change course a second time halfway, the +0 stops and reports to the session that assigned it, which turns it into a request that starts with a plan or takes the work back. By default only engineering, infrastructure and quality have +0 sessions; in product, algorithm and comms the +1 does the work itself.
 
 **Only the scribe writes work items**
 
@@ -226,7 +226,7 @@ The full guide is [docs/使用说明.md](docs/使用说明.md), in Chinese.
 
 After the plugin is updated, ask the initialisation session to run `init --apply` again, then quit and reopen Claude Desktop. Some versions also need changes to the task file or the Feishu space. What each version needs is in the “升级和检查” section of [docs/使用说明.md](docs/使用说明.md); what each version changed is in [CHANGELOG.md](CHANGELOG.md). Both are in Chinese.
 
-Going from 1.0.x to 1.1.0 touches the task file, the Feishu space and the sessions, six steps in all. Do not let the sessions go on working until the steps are done.
+Going to 1.1.8 runs in a different order: this version changes the layout of the project directory, so stop the session pool first, then update the plugin, and do not reopen the app right after the update. There are nine steps in all. Do not let the sessions go on working until the steps are done.
 
 ## More documents
 
@@ -245,4 +245,4 @@ The documents below are in Chinese.
 
 ## Version
 
-v1.1.7
+v1.1.8

@@ -4,7 +4,7 @@
     notify.py send <role or session name> --text T [--work-item ID]
     notify.py focus open [<role or session>] --topic T | focus close [<role or session>] | focus list
     notify.py focus note                      the line a session the researcher is using ends its replies to him with
-    notify.py listen                          Feishu DM listener: appends to inbox/feishu.jsonl
+    notify.py listen                          Feishu DM listener: appends to .solo-lab/inbox/feishu.jsonl
 
 Standard library only.
 """
@@ -20,12 +20,13 @@ sys.path.insert(0, HERE)
 import orgspec  # noqa: E402
 import ledger_core  # noqa: E402
 import pool  # noqa: E402
+import project_paths  # noqa: E402
 
 def notify_target(spec, root, policy, role):
     """The inbox a notify goes to: a session's; a role's only when the role can have one session or
     has exactly one claim; a +0 work name goes to the claim that owns the work item."""
     if role == "feishu":
-        raise SystemExit("inbox/feishu.jsonl 只由飞书私聊监听（notify.py listen）写，notify 不写它")
+        raise SystemExit(".solo-lab/inbox/feishu.jsonl 只由飞书私聊监听（notify.py listen）写，notify 不写它")
     roles = agent_roles(spec)
     pl, ok = pool.load(root)
     if role in roles:
@@ -71,6 +72,19 @@ def focus(spec, root, action, role=None, topic=None, offline=False):
     return pool_focus(spec, root, pool.load_policy(root) or {}, action, role, topic)
 
 
+def settled_hint(spec, policy, me, name):
+    """Where what the researcher settled in a session goes, said when that session closes its own flag (1.1.8).
+    The +1 of a sequence writes a decision package and has it registered; a +0 writes it into its delivery, and
+    its +1 takes it from there. Nothing for a session that closes another one's flag, nor for the entry, the
+    router and the scribe: what the researcher says to them goes the way their role texts say."""
+    if not me or me.get("name") != name or me.get("role") in (policy.get(k) for k in ("entry_role", "router_role", "scribe_role")):
+        return ""
+    if (policy["agents"].get(me.get("role")) or {}).get("rank") == 1:
+        return ("谈定的事写成决策包（渠道：%s），自己上传，请书记员登记、确认“决定”，再告诉路由；没写进台账的不算数。"
+                % spec.term("channel", "researcher"))
+    return "谈定的事写进交付包，由本序列 +1 去办；没写进台账的不算数。"
+
+
 def pool_focus(spec, root, policy, action, target, topic):
     """Mark a session as the researcher's for now; pool.py show will not suggest it."""
     if action == "list":
@@ -112,7 +126,7 @@ def pool_focus(spec, root, policy, action, target, topic):
         pool.update_session(root, sid, lambda st: st.pop("focus_lapsed", None))
     pool.log_event(root, {"event": "focus_" + action, "name": name, "topic": topic})
     if action == "close":
-        print("已收尾：%s。谈定的事要写成决策包交给入口登记，没写进台账的不算数。" % name)
+        print("已收尾：%s。%s" % (name, settled_hint(spec, policy, me, name)))
         if me and me.get("name") == name:               # its own flag: the researcher hears that it is off, and what waited is done now
             waiting = [(p, pool.inbox_unread(p)) for p in pool.inboxes(root, policy, me)]
             count = sum(len(msgs) for _, msgs in waiting)
@@ -132,19 +146,19 @@ def pool_focus(spec, root, policy, action, target, topic):
 
 # --------------------------------------------------------------- listen
 def listen(root, max_events=None):
-    """Append the researcher's Feishu DMs to inbox/feishu.jsonl. Run by the researcher.
+    """Append the researcher's Feishu DMs to .solo-lab/inbox/feishu.jsonl. Run by the researcher.
 
     `event consume im.message.receive_v1` prints one flat JSON object per message:
     type, sender_id (open_id), sender_type, chat_type, content (already readable
     text) and message_id, which is the key to deduplicate on.
     """
-    ids = pool.load_json(os.path.join(root, "feishu", "ids.json"), {})
+    ids = pool.load_json(os.path.join(root, project_paths.HOME, "feishu", "ids.json"), {})
     researcher = (ids.get("lark") or {}).get("researcher_open_id")
     if not researcher:
-        print("feishu/ids.json 里没有研究员的 open_id（lark.researcher_open_id），不启动监听：否则谁私聊机器人都会进入口。"
+        print(".solo-lab/feishu/ids.json 里没有研究员的 open_id（lark.researcher_open_id），不启动监听：否则谁私聊机器人都会进入口。"
               "先跑 space.py feishu --live --apply 读回。")
         return 2
-    path = os.path.join(root, "inbox", "feishu.jsonl")
+    path = os.path.join(root, project_paths.HOME, "inbox", "feishu.jsonl")
     seen = set()
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as f:

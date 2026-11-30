@@ -55,7 +55,7 @@ description: 在 Claude 桌面端把一个项目目录初始化成智能体组�
 | 飞书项目空间（`feishu.meegle_space`） | 用户指定了已有的空间（名字、simple_name 或 project_key）就照写；没指定等于项目名。按名字精确查找：没有就用模板创建，有一个就沿用，两个以上停下列出 |
 | 知识空间（`feishu.wiki_space`） | 等于项目名。翻完全部分页再判断：没有就新建，有一个就沿用，两个以上停下列出。要用的知识空间和别的同名、或者要换到一个同名的新空间时，在任务文件里加 `feishu.wiki_space_id`，写它的 space_id：写了就按它绑定，不按名字查 |
 | 模板（`feishu.template_url`） | 不写，用约定文件 `orgspec/contract.json` 里的参考模板链接 |
-| 会话池 | 12 个会话：七个序列各一个 +1，路由和书记员，工程、基础设施、质量各一个 +0。产品、算法、外联开池只开 +1（`pool.later` 默认是 `["liaison", "product", "alg"]`），有活时由它们的 +1 提补位 |
+| 会话池 | 12 个会话：七个序列各一个 +1，路由和书记员，工程、基础设施、质量各一个 +0。产品、算法、运营开池只开 +1（`pool.later` 默认是 `["comms", "product", "alg"]`），有活时由它们的 +1 提补位 |
 | 模型（`models`） | 入口（项目管理 +1）用 fable，其余会话都用 opus。会话的模型不能高于开它的会话：+1 高于本会话、+0 高于它的 +1 时，高出的不生效，沿用开它的会话的模型，开会话的工具也不报错。所以本会话选 fable，入口才能用 fable；本会话是 opus 时入口也是 opus，第 8 步的回读会把它报成模型不符，记进交接 |
 | 上下文窗口 | 插件不设，跟账号和模型的默认值（现在是 100 万）。个别项目要设上限，由研究员在终端里往项目的 `.claude/settings.local.json` 写 `autoCompactWindow`：检查不把它报成漂移，重跑 `init --apply` 也不覆盖；这项设置只在会话进程启动时读，写完要退出并重开桌面应用 |
 | 权限模式 | 全池和本会话一致：开会话时不填权限模式。本会话是 auto 模式时开池不用研究员点；是 bypass 模式时，应用每开一个会话都要研究员点一次，见第 6 步 |
@@ -136,7 +136,7 @@ python3.12 -I "$PLUGIN/scripts/setup.py" announce --target <项目目录> --name
 **运行完先发一条消息，内容就是这份清单，一个字不改。研究员看到的第一条消息应该是它。** 发完不等回复，接着运行下面的命令。
 
 - 照“默认值”定不出项目名的（用户没说项目名，也没说空间的名字）：先不运行这条命令，问研究员一句“这个项目叫什么名字？它也会用作飞书项目空间、知识空间的名字和会话标题的前缀。”，结束本轮。研究员回话以后从这里接着做，这时清单仍是他看到的第一份清单。不写 `--name`、也不写 `--task` 时，脚本报“出错：还没有项目名…”，不会用目录名。
-- 用户那句话里还说了别的设置（空间名、会话池的大小、标题前缀、模型）：先照第 3 步把任务文件写好，把 `--name <项目名>` 换成 `--task <项目目录>/solo-lab.task.json`。只启用部分序列的，再加 `--sequences`，和第 3 步的 `init` 写的一样。
+- 用户那句话里还说了别的设置（空间名、会话池的大小、标题前缀、模型）：先照第 3 步把任务文件写好，把 `--name <项目名>` 换成 `--task <任务文件>`。只启用部分序列的，再加 `--sequences`，和第 3 步的 `init` 写的一样。
 - 目录已经初始化过的：脚本照它原来的任务文件算，最后多打印一行“这个目录已经初始化过：…”。
 - 报“出错：不在家目录或根目录里初始化…”或“出错：目标目录已有另一运行平台的组织…”：照“项目目录”一节处理，不往下做。
 - 报“出错：会话标题的前缀取自飞书项目空间的名字…”：名字超过 40 个字，或者带方括号。照第 3 步把任务文件写好，在 `pool.label` 里写一个不带方括号的短前缀，改用 `--task`。
@@ -187,7 +187,7 @@ python3.12 -I "$PLUGIN/scripts/setup.py" login --wait
 
 ## 第 3 步：写任务文件，生成项目文件
 
-任务文件只放脚本和 hook 要用的几项，不写研究内容。照“默认值”写成 `<项目目录>/solo-lab.task.json`：
+任务文件只放脚本和 hook 要用的几项，不写研究内容。照“默认值”写在本会话的临时目录里（比如 `$TMPDIR/solo-lab-task-<项目名>.json`），不写进项目目录：项目里只留 `init` 生成的那一份 `.solo-lab/task.json`。下面把这份文件的路径写作 `<任务文件>`：
 
 ```json
 {
@@ -201,14 +201,22 @@ python3.12 -I "$PLUGIN/scripts/setup.py" login --wait
 ```
 
 - 必填的只有 `name`、`description` 和 `feishu.meegle_space`。
-- `name` 照“默认值”定，用户只给了空间名的就是空间名。`feishu.meegle_space` 写用户指定空间时用的原话，可以是名字、simple_name 或 project_key；`CLAUDE.md` 和 `feishu/README.md` 在绑定以后显示空间在飞书里的名字。
+- `name` 照“默认值”定，用户只给了空间名的就是空间名。`feishu.meegle_space` 写用户指定空间时用的原话，可以是名字、simple_name 或 project_key；`CLAUDE.md` 和 `.solo-lab/feishu/README.md` 在绑定以后显示空间在飞书里的名字。
 - `feishu.wiki_space` 不写就用项目名。
-- 用户说了别的设置才加别的项：`editable_paths`、`protected_paths`、`models`、`pool`（`p1`、`p0`、`later`、`max_sessions`、`label`）、`feishu.template_url`。格式见 `$PLUGIN/scaffold/task.example.json`。
-- 目录已经初始化过的（有 `spec/task.json`）：不重写任务文件，`--task` 指原来的任务文件；找不到原文件就指 `spec/task.json`。
+- 用户说了别的设置才加别的项：`editable_paths`、`protected_paths`、`models`、`pool`（`p0`、`later`、`max_sessions`、`label`）、`feishu.template_url`。格式见 `$PLUGIN/scaffold/task.example.json`。
+- 目录已经初始化过的（有 `.solo-lab/task.json`，升级和重跑都算）：没有要改的设置时不重写任务文件，运行下面第二条命令，不带 `--task`。有要改的，把 `.solo-lab/task.json` 复制到项目目录以外改好，运行第一条命令，`--task` 写改好的文件。
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --task <项目目录>/solo-lab.task.json --apply
+python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --task <任务文件> --apply
 ```
+
+目录已经初始化过的：
+
+```bash
+python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --apply
+```
+
+不带 `--task` 时脚本读 `.solo-lab/task.json`，也就是上次 `init` 写进项目、现在生效的那一份，启用的序列也照上次的；输出开头有一行“任务文件：没写 --task，…”。要改设置的，把 `.solo-lab/task.json` 复制到项目目录以外改好，再用 `--task` 传进去。1.1.7 及以前的项目，根目录里还有一份初始化时写的 `solo-lab.task.json`，不拿它重跑：它没跟着后来的设置改，照它生成会把后加的可写路径和只读路径去掉。
 
 打点：`init`。看两处：
 
@@ -231,7 +239,7 @@ python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --task <�
 
 停在这一步而不是第 6 步，是因为第 4、5 步要在飞书里新建空间：应用这一侧不通的话，什么都还没建。
 
-`init` 还生成一份最小研究任务单草稿 `packages/drafts/pmo/研究任务单-首条.md`，第 6 步由书记员登记；已经有这份草稿就不动它。只启用部分序列用 `--sequences`，项目管理和质量必须启用。生成了哪些文件、各自管什么，见 `references/mechanisms.md`。
+`init` 还生成一份最小研究任务单草稿 `.solo-lab/packages/drafts/pmo/研究任务单-首条.md`，第 6 步由书记员登记；已经有这份草稿就不动它。只启用部分序列用 `--sequences`，项目管理和质量必须启用。已经初始化过的目录要加序列或减序列，重跑 `init` 时在 `--sequences` 里把要启用的全部写上，不写就照上次的；减掉的序列留下的两份角色文件，`check` 会点名，由研究员删。生成了哪些文件、各自管什么，见 `references/mechanisms.md`。
 
 | 报错 | 怎么办 |
 | --- | --- |
@@ -242,7 +250,7 @@ python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --task <�
 
 ## 第 4 步：找项目空间，没有就用模板创建
 
-先预览。它读 `spec/task.json` 里写的空间，只读飞书，不写文件：
+先预览。它读 `.solo-lab/task.json` 里写的空间，只读飞书，不写文件：
 
 ```bash
 python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live
@@ -253,12 +261,12 @@ python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live
 | 输出 | 意思 | 怎么办 |
 | --- | --- | --- |
 | “出错：没有叫“<空间名>”的飞书项目空间，什么都没写。用模板建一个：…” | 空间不存在 | 照 `references/create-space.md` 用模板创建，建好重跑这条命令 |
-| “出错：按“<空间名>”找到 N 个飞书项目空间，要正好一个。候选：…” | 同名空间不止一个 | 停下，把候选列给用户。他选定后把 simple_name 或 project_key 写进任务文件，重跑第 3 步 |
+| “出错：按“<空间名>”找到 N 个飞书项目空间，要正好一个。候选：…” | 同名空间不止一个 | 停下，把候选列给用户。他选定后，把 `.solo-lab/task.json` 复制到项目目录以外，`feishu.meegle_space` 改成选定的 simple_name 或 project_key，运行 `init --task <改好的文件> --apply`，再重跑这条命令 |
 | “约定核对（contract_version 3）：通过” | 空间符合约定 | 做第 5 步 |
-| “约定核对（…）：N 个问题，见 feishu/binding.md 的“要处理的问题””，后面还有一句“空间“<空间名>”里没有一种类型对得上插件的约定。…” | 这个名字的空间不是用模板建的 | 停下问用户：换一个空间名，还是这个空间里的类型只是名字不同 |
+| “约定核对（…）：N 个问题，见 .solo-lab/feishu/binding.md 的“要处理的问题””，后面还有一句“空间“<空间名>”里没有一种类型对得上插件的约定。…” | 这个名字的空间不是用模板建的 | 停下问用户：换一个空间名，还是这个空间里的类型只是名字不同 |
 | 只有“约定核对（…）：N 个问题…”，没有后面那一句 | 空间认出来了，个别槽位对不上 | 停下。名字不同的用技能 `solo-lab:space-bind` 提出对应方案；空间里确实没有的，把问题表交给用户转给模板维护者 |
 
-预览末尾打印 `feishu/binding.md` 的全文。新空间里没有工作项，“提醒”一节会有几条“…还没有工作项，流程图读不到；登记第一条以后重读”，这是正常的，第 8 步补读。
+预览末尾打印 `.solo-lab/feishu/binding.md` 的全文。新空间里没有工作项，“提醒”一节会有几条“…还没有工作项，流程图读不到；登记第一条以后重读”，这是正常的，第 8 步补读。
 
 预览也查知识空间。打印“提醒：有 N 个知识空间叫“<名字>”…”的，停下把这些 space_id 列给用户。
 
@@ -268,20 +276,20 @@ python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live
 python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live --apply
 ```
 
-打点：`binding`。它读空间结构，把约定里的槽位绑到这个空间，写入 `feishu/ids.json`（绑定）、`feishu/space.json` 和 `feishu/space.md`（空间结构）、`feishu/binding.md`、`org/phases.md`。知识空间找不到同名的，这一次新建，打印“知识空间：没有叫“<名字>”的，已新建。”。它还按“<空间名> 研究员待办”找项目的飞书任务清单，没有就新建，把清单的标识记进 `feishu/ids.json`，打印“飞书任务清单：没有叫“<名字>”的，已新建。…”：研究员待办会建成这个清单里的飞书任务，负责人是研究员。
+打点：`binding`。它读空间结构，把约定里的槽位绑到这个空间，写入 `.solo-lab/feishu/ids.json`（绑定）、`.solo-lab/feishu/space.json` 和 `.solo-lab/feishu/space.md`（空间结构）、`.solo-lab/feishu/binding.md`、`.solo-lab/org/phases.md`。知识空间找不到同名的，这一次新建，打印“知识空间：没有叫“<名字>”的，已新建。”。它还按“<空间名> 研究员待办”找项目的飞书任务清单，没有就新建，把清单的标识记进 `.solo-lab/feishu/ids.json`，打印“飞书任务清单：没有叫“<名字>”的，已新建。…”：研究员待办会建成这个清单里的飞书任务，负责人是研究员。
 
-- 最后一行是“已写入 feishu/ids.json、…。”，上面有“约定核对（contract_version 3）：通过”，才算绑上。
+- 最后一行是“已写入 .solo-lab/feishu/ids.json、…。”，上面有“约定核对（contract_version 3）：通过”，才算绑上。
 - “提醒：新建知识空间没有拿到 space_id。…”：先在网页上看它建出来没有，再重跑这条命令，已经建出来的会被找到并沿用。
 - “提醒：没能读回知识空间：…”：多半是 lark-cli 的登录失效，做第 2 步后重跑。
 - “提醒：lark-cli whoami 里没有用户身份的 open_id；飞书私聊监听不会启动”：不影响初始化，记进交接。没有 open_id，研究员待办也建不了飞书任务。
 - “提醒：没能读回飞书任务清单：…”或“提醒：没能读回新建飞书任务清单：…”：多半是登录没带飞书任务的读写权限。看第 1 步预检的“飞书任务权限”一行；缺的话请研究员本人在终端里运行 `lark-cli auth login --domain task`，补上以后重跑这条命令。任务清单没建成不影响后面的步骤：研究员待办先留在本地，记进交接。
 - “提醒：新建飞书任务清单没有拿到 guid。…”：先在飞书任务里看这个清单建出来没有，再重跑这条命令，已经建出来的会被找到并沿用。
-- “提醒：有 N 个飞书任务清单叫“<名字>”，没有自动选…”：停下把这几个列给研究员，他选定以后把那个清单的 guid 写进 `feishu/ids.json` 的 `lark.todo_tasklist.guid`，再重跑。
+- “提醒：有 N 个飞书任务清单叫“<名字>”，没有自动选…”：停下把这几个列给研究员，他选定以后把那个清单的 guid 写进 `.solo-lab/feishu/ids.json` 的 `lark.todo_tasklist.guid`，再重跑。
 
-绑定写入以后重跑一次 `init --apply`，让 `CLAUDE.md` 和开池清单带上空间的标识和名字（打点：`init`）：
+绑定写入以后重跑一次 `init --apply`，让 `CLAUDE.md` 和开池清单带上空间的标识和名字（打点：`init`）。这时目录已经初始化过，不带 `--task`：
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --task <项目目录>/solo-lab.task.json --apply
+python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --apply
 ```
 
 然后核对一次：
@@ -432,7 +440,7 @@ python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录> --writes
 它打印书记员的会话名、桌面会话 ID 和要发的一段话。用会话管理工具 `send_message` 把这段话原样发给书记员，它接着做两件事：
 
 1. `docs.py ensure-node all --apply`：在知识空间里建 23 个节点。已经有同名节点的直接用，不再建。
-2. `ledger.py query tasks`：空间里已经有研究任务就跳过；没有就登记首条研究任务，三条命令依次跑：`docs.py upload packages/drafts/pmo/研究任务单-首条.md --apply` 传文档，`workitem.py register packages/drafts/pmo/研究任务单-首条.md --apply` 建工作项，`docs.py relink <工作项 ID> --apply` 把工作项 ID 写回文档。别的包是作者上传、书记员登记；这一份是初始化生成的，没有作者，三步都由书记员做。
+2. `ledger.py query tasks`：空间里已经有研究任务就跳过；没有就登记首条研究任务，三条命令依次跑：`docs.py upload .solo-lab/packages/drafts/pmo/研究任务单-首条.md --apply` 传文档，`workitem.py register .solo-lab/packages/drafts/pmo/研究任务单-首条.md --apply` 建工作项，`docs.py relink <工作项 ID> --apply` 把工作项 ID 写回文档。别的包是作者上传、书记员登记；这一份是初始化生成的，没有作者，三步都由书记员做。
 
 两件各用 `nodes`、`first_task` 打点。发完等它做完（打点：`claims`），Bash 的超时给 300000 毫秒：
 
@@ -456,9 +464,9 @@ python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录> --writes --
 | 书记员回话里的情况 | 怎么办 |
 | --- | --- |
 | “这个项目还没绑定飞书空间”或“ids.json 里没有知识空间 space_id” | 回第 5 步，做完再把那段话发给它 |
-| “上次已经建了工作项 #…，但没做完（停在：…）” | 让它运行 `workitem.py register packages/drafts/pmo/研究任务单-首条.md --resume --apply`，不重新登记 |
-| “建文档没有拿到确定的结果…”或“上次建文档没有拿到确定的结果…” | 照报错到网页上核对文档建出来没有，再让它重跑 `docs.py upload packages/drafts/pmo/研究任务单-首条.md --doc <文档链接> --apply`，确认没建成的写 `--doc new`；传好以后接着 `register` 和 `relink` |
-| “这份草稿的文档还没上传…”或“草稿在上传以后改过…” | 让它先跑 `docs.py upload packages/drafts/pmo/研究任务单-首条.md --apply`，再登记 |
+| “上次已经建了工作项 #…，但没做完（停在：…）” | 让它运行 `workitem.py register .solo-lab/packages/drafts/pmo/研究任务单-首条.md --resume --apply`，不重新登记 |
+| “建文档没有拿到确定的结果…”或“上次建文档没有拿到确定的结果…” | 照报错到网页上核对文档建出来没有，再让它重跑 `docs.py upload .solo-lab/packages/drafts/pmo/研究任务单-首条.md --doc <文档链接> --apply`，确认没建成的写 `--doc new`；传好以后接着 `register` 和 `relink` |
+| “这份草稿的文档还没上传…”或“草稿在上传以后改过…” | 让它先跑 `docs.py upload .solo-lab/packages/drafts/pmo/研究任务单-首条.md --apply`，再登记 |
 | 登录过期、没有权限 | 做第 2 步，再让它接着做 |
 | 收到那段话以后没做 | 再发一次；要发的话在 `pool.py open --writes` 的输出里，也在 `.claude/solo-lab/pool-plan.json` 的 `scribe_writes` |
 
@@ -475,30 +483,30 @@ python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录> --writes --
 2. 请研究员照它做：在桌面应用里新建 7 个会话，目录选本项目，不开 worktree，模型照括号里的选，每个粘贴清单里的一句。hook 按这句话认领 +1；它在首轮里照认领输出开出本序列的 +0，开出来的是和默认档同一棵树。
 3. 路由和书记员由入口开出，开局只认领。会话池开齐以后做“书记员的两件初始化写入”；本会话发不了消息，就请研究员点开书记员的会话，把 `pool.py open --writes` 打印的那段话粘贴进去。
 4. 每个 +1 认领以后照认领输出把自己的标题改成 `[<分区名>] <会话名>`，归入分区，下面的会话跟着走。第 8 步带 `--sessions` 的检查会列出没改、没归的，请研究员在那个会话里交代一句。
-5. 想先少开一些：改任务文件，把暂时用不到的序列写进 `pool.later`，重跑第 3 步的 `init --apply`。这些序列开池时只有 +1，第一次有活时研究员在它的 +1 会话里说一句“补位”。
+5. 想先少开一些：把 `.solo-lab/task.json` 复制到项目目录以外，把暂时用不到的序列写进 `pool.later`，运行 `init --task <改好的文件> --apply`。这些序列开池时只有 +1，第一次有活时研究员在它的 +1 会话里说一句“补位”。
 6. 某一级首轮没把下一级开出来的：请研究员点开那个会话，说一句“照认领输出开出下一级”。
 
 核对还是用 `pool.py open`，认领数等于清单的会话数就开齐了。
 
 ## 第 7 步：写 .env
 
-等书记员的两件写入都做完再写。知识空间的链接要用租户域名，它在首条研究任务登记完、第一篇文档建出来以后才记进 `feishu/ids.json`。
+等书记员的两件写入都做完再写。知识空间的链接要用租户域名，它在首条研究任务登记完、第一篇文档建出来以后才记进 `.solo-lab/feishu/ids.json`。
 
 ```bash
 python3.12 -I "$PLUGIN/scripts/setup.py" env --target <项目目录> --apply
 ```
 
-打点：`env`。它往项目目录的 `.env` 写两行，`FEISHU_PROJECT_URL` 和 `FEISHU_WIKI_URL`，都从 `feishu/ids.json` 生成。`.env` 里的其他行不动，也不显示；只写链接，不写令牌和密码。
+打点：`env`。它往项目目录的 `.env` 写两行，`FEISHU_PROJECT_URL` 和 `FEISHU_WIKI_URL`，都从 `.solo-lab/feishu/ids.json` 生成。`.env` 里的其他行不动，也不显示；只写链接，不写令牌和密码。
 
 - 成功是“已写入 .env。”；已经是这两行就打印“.env 已经是这样，没有改。”。
-- “出错：…知识空间的链接还拼不出来：…”：租户域名还没记下，它在书记员登记第一份文档以后才记进 `feishu/ids.json`。等首条研究任务登记完再运行。
+- “出错：…知识空间的链接还拼不出来：…”：租户域名还没记下，它在书记员登记第一份文档以后才记进 `.solo-lab/feishu/ids.json`。等首条研究任务登记完再运行。
 - 知识空间链接的格式没有实测。交接时请研究员点一下，打不开就记下来报给插件维护者。
 
 ## 第 8 步：补读流程，四层检查
 
 打点：`readback`，包住本步的两条命令。
 
-流程图只能从一条工作项读出来。首条研究任务登记以后重读一次，正式实验流程的节点、负责角色和必填项才进 `feishu/space.md` 和 `org/phases.md`：
+流程图只能从一条工作项读出来。首条研究任务登记以后重读一次，正式实验流程的节点、负责角色和必填项才进 `.solo-lab/feishu/space.md` 和 `.solo-lab/org/phases.md`：
 
 ```bash
 python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live --apply
@@ -521,8 +529,8 @@ python3.12 -I "$PLUGIN/scripts/check.py" check --target <项目目录> --live --
 
 | 层 | 核对什么 | 常见的问题和办法 |
 | --- | --- | --- |
-| 本地配置 | 项目文件和现在的插件、规则、绑定对得上 | “现在的插件、规则或 feishu/ids.json 生成的内容和初始化时不同…”：重跑第 3 步的 `init --apply`。“待合并：….new”：请用户合并 |
-| 飞书 | 绑定、知识空间、23 个节点、`.env` 的两行、研究员待办的飞书任务清单；`--live` 再回读空间结构和每个节点 | “知识库节点还缺…”：让书记员运行 `docs.py ensure-node all --apply`。“项目目录的 .env 还没有…”：做第 7 步。“还没有研究员待办的飞书任务清单…”：重跑第 5 步的绑定命令；建不出来的看预检的“飞书任务权限”一行，缺权限时请研究员本人在终端里运行 `lark-cli auth login --domain task`。“空间结构：…”：空间配置改过，用技能 `solo-lab:space-bind` 处理。“知识库节点读不到，或者不在这个知识空间里…”：知识空间被删了。这一版不支持恢复：停下告诉研究员，不要自己清 `feishu/ids.json`，也不要重建；要继续做，换一个新目录重新初始化 |
+| 本地配置 | 项目文件和现在的插件、规则、绑定对得上 | “现在的插件、规则或 .solo-lab/feishu/ids.json 生成的内容和初始化时不同…”：重跑第 3 步的 `init --apply`。“待合并：….new”：请用户合并 |
+| 飞书 | 绑定、知识空间、23 个节点、`.env` 的两行、研究员待办的飞书任务清单；`--live` 再回读空间结构和每个节点 | “知识库节点还缺…”：让书记员运行 `docs.py ensure-node all --apply`。“项目目录的 .env 还没有…”：做第 7 步。“还没有研究员待办的飞书任务清单…”：重跑第 5 步的绑定命令；建不出来的看预检的“飞书任务权限”一行，缺权限时请研究员本人在终端里运行 `lark-cli auth login --domain task`。“空间结构：…”：空间配置改过，用技能 `solo-lab:space-bind` 处理。“知识库节点读不到，或者不在这个知识空间里…”：知识空间被删了。这一版不支持恢复：停下告诉研究员，不要自己清 `.solo-lab/feishu/ids.json`，也不要重建；要继续做，换一个新目录重新初始化 |
 | 会话 | 清单里的会话都已认领，入口和书记员各一条，没有剩下的预登记，权限模式同一类，工作目录是项目目录；带 `--sessions` 再核对会话还在、没归档、都在分区里；带 `--readback` 再核对模型和清单在同一档、窗口不小于本会话 | “会话池还没开齐：…”：回第 6 步补开。“有 N 条预登记还没转正：…”：给那个会话发消息让它重新认领。“客户端的会话列表里没有这些认领的会话…”：先把 `limit` 写大重取一次列表。“不在侧栏分区…”：重做归入分区。“模型和开池清单不在一档的会话…”：请研究员照回读表在应用里切换那几个会话的模型；入口要用 fable 而本会话不是 fable 的，写进交接。“窗口小于本会话…”：查用户设置、项目设置、项目本地设置里的 `autoCompactWindow` 和环境变量 `CLAUDE_CODE_AUTO_COMPACT_WINDOW`，设置由研究员改，改完他退出并重开桌面应用，再回读一次 |
 | 首条研究任务 | 有登记回执、回执里有主文档地址、草稿的“关联工作项”是真实 ID；`--live` 再回读工作项、主文档和它的上一级节点 | “还没有登记过研究任务…”：让书记员做第 6 步的第二件写入 |
 
@@ -553,8 +561,8 @@ python3.12 -I .claude/solo-lab/bin/onboarding.py finish
 - **新建和沿用了什么。** 项目空间、知识空间、节点数、飞书任务清单、研究任务的工作项 ID 和主文档链接、会话数、分区名、`.env`。
 - **耗时。** `finish` 的输出原样给出，再加上研究员扫了几次码、点了几次确认框。
 - **和默认不一样的地方。** 被降档的模型，没开出来的会话，走了回退档，会话没移到顶层。
-- **还空着的。** 描述是“待立项访谈补充”；`editable_paths`、`protected_paths` 没写，工程序列改不了代码，评测文件没有只读保护；外联的 +0 没开，第一次要出材料时在外联 +1 的会话里说一句“补位”。
-- **请研究员做的。** 打开 `org/decisions.md`，开头列着插件定下的几处安排，逐条确认或推翻；点一下 `.env` 里的两条链接。
+- **还空着的。** 描述是“待立项访谈补充”；`editable_paths`、`protected_paths` 没写，工程序列改不了代码，评测文件没有只读保护；运营的 +0 没开：周报、月报和导师意见对照由运营 +1 自己写，要写论文的章节、阶段报告这类长材料时，在运营 +1 的会话里说一句“补位”。
+- **请研究员做的。** 打开 `.solo-lab/org/decisions.md`，开头列着插件定下的几处安排，逐条确认或推翻；点一下 `.env` 里的两条链接。
 - **怎么开始。** 在侧栏分区里找 `[<分区名>] PMO-p1` 说话，想直接找某个序列就点开它的会话。本会话留着，不要归档。
 
 ## 初始化之后
@@ -568,7 +576,7 @@ python3.12 -I .claude/solo-lab/bin/onboarding.py finish
   ```
 
   工作项和文档链接都不变。入口把主文档的飞书链接给研究员，他在文档上批注。
-- 可写路径、只读路径在设计阶段由算法 +1、质量 +1 用 `solo-lab:spec` 定下。研究员同意后，在本会话里改任务文件，重跑第 3 步的 `init --apply`。
+- 可写路径、只读路径在设计阶段由算法 +1、质量 +1 用 `solo-lab:spec` 定下。研究员同意后，在本会话里把 `.solo-lab/task.json` 复制到项目目录以外改好，运行 `init --task <改好的文件> --apply`。
 
 ## 只做其中一段
 
@@ -582,7 +590,7 @@ python3.12 -I .claude/solo-lab/bin/onboarding.py finish
 | 只开会话池，不建飞书空间（试开池、排查开池的问题） | 第 1 步的前置检查，第 3 步（连同请研究员信任目录），第 6 步做到“全部开完以后”为止。不做第 2、4、5、7 步，不做书记员的两件初始化写入；第 8 步只看本地和会话两层。想省额度，任务文件的 `models` 都写最便宜的模型，`init` 加 `--sequences pmo,quality` 只开 5 个会话 |
 | 研究员说“继续开池” | 第 6 步的下一轮。不记得开到哪了，先运行 `pool.py open --target <项目目录>`，从第一个还有“未认领”的批接着开 |
 | 补位，某个会话丢了，升级插件 | `references/mechanisms.md` 的“会话池” |
-| 改模型、路径这类设置 | 改任务文件，重跑第 3 步的 `init --apply` |
+| 改模型、路径这类设置 | 把 `.solo-lab/task.json` 复制到项目目录以外改好，运行 `init --task <改好的文件> --apply`，也就是第 3 步的第一条命令 |
 
 补做的这一次也计时：从第 1 步的 `begin` 开始，到第 9 步的 `finish` 结束，记成“补齐”。
 

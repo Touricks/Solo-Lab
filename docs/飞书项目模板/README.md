@@ -4,9 +4,9 @@ Solo-Lab 插件把飞书项目空间当任务台账用。空间里有哪些工�
 
 | 项 | 现状 |
 | --- | --- |
-| 模板版本 | 1.1.7 |
+| 模板版本 | 1.1.8 |
 | 符合的约定 | `contract_version` 3，见 `plugins/solo-lab/orgspec/contract.json` |
-| 模板中心链接 | <https://project.feishu.cn/templates/detail/7f6a4158ee6b42078080ec1d72606d91>，模板名“Solo-Lab Template v4”；同一个链接记在约定文件的 `template.url`。 |
+| 模板中心链接 | <https://project.feishu.cn/templates/detail/36c482f6e7c643709df95471e8dc0a71>，模板名“Solo-Lab Template v5”；同一个链接记在约定文件的 `template.url`。 |
 | 结构 | [结构.md](结构.md) |
 | 自己搭 | [搭建手册.md](搭建手册.md) |
 | 更新记录 | [更新记录.md](更新记录.md) |
@@ -39,7 +39,7 @@ Solo-Lab 插件把飞书项目空间当任务台账用。空间里有哪些工�
 | 层 | 内容 | 在哪里 |
 | --- | --- | --- |
 | 约定 | 脚本按含义处理的槽位：6 个类型，20 个字段，9 个角色，各类型要有的状态，以及签字关、方案关和归档节点的规则 | 插件的 `orgspec/contract.json` |
-| 绑定 | 每个槽位对应这个空间里的哪个类型、字段、角色和状态 | 项目的 `feishu/ids.json`，初始化时生成 |
+| 绑定 | 每个槽位对应这个空间里的哪个类型、字段、角色和状态 | 项目的 `.solo-lab/feishu/ids.json`，初始化时生成 |
 | 流程和表单 | 有哪些流程、节点怎么排、谁负责、必填什么 | 只在飞书空间里，插件运行时读 |
 
 槽位以外的字段，插件按名字读写。模板加字段、改流程、改必填项而槽位都在时，插件不用改。

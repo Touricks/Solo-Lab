@@ -5,7 +5,7 @@ description: 把插件的约定绑定到飞书项目空间时，处理对不上�
 
 # 绑定空间
 
-脚本按含义处理的类型、字段、角色和状态叫槽位，列在约定文件 `orgspec/contract.json` 里。绑定就是给每个槽位指定这个空间里的一个对象，结果记在项目的 `feishu/ids.json`。照参考模板建出来的空间，槽位都对得上，绑定不用人管。本技能处理剩下的情况：有槽位没绑上，或者空间里的名字和约定不同。
+脚本按含义处理的类型、字段、角色和状态叫槽位，列在约定文件 `orgspec/contract.json` 里。绑定就是给每个槽位指定这个空间里的一个对象，结果记在项目的 `.solo-lab/feishu/ids.json`。照参考模板建出来的空间，槽位都对得上，绑定不用人管。本技能处理剩下的情况：有槽位没绑上，或者空间里的名字和约定不同。
 
 做法是先看清哪些槽位没绑上。名字不同的，提出对应方案请研究员确认；空间里确实没有的，写成缺项清单交给模板维护者。
 
@@ -46,8 +46,8 @@ python3.12 -I <插件目录>/scripts/space.py feishu --target <项目目录> --l
 
 **找候选。** 候选从快照里找：
 
-- 类型：`feishu/space.json` 末尾的 `other_types` 列着没读全的类型，有名字、系统标识和 type_key；`disabled_types` 是停用的类型。
-- 字段：`feishu/space.md` 里这个类型一节的字段表，有字段名、field_key、类型和选项。只有自定义字段能指认。
+- 类型：`.solo-lab/feishu/space.json` 末尾的 `other_types` 列着没读全的类型，有名字、系统标识和 type_key；`disabled_types` 是停用的类型。
+- 字段：`.solo-lab/feishu/space.md` 里这个类型一节的字段表，有字段名、field_key、类型和选项。只有自定义字段能指认。
 
 本地还没有这个空间的快照时，先请研究员看预览，同意后加 `--apply` 把现状写入。这一步只写项目里的文件，不改飞书；绑上的槽位能用，没绑上的槽位，用到它的台账命令会停下报错。
 
@@ -75,7 +75,7 @@ python3.12 -I <插件目录>/scripts/space.py feishu --target <项目目录> --l
 python3.12 -I <插件目录>/scripts/space.py feishu --target <项目目录> --live --map research_task=研究课题 --map decision.sign_result=批不批 --apply
 ```
 
-写入的是 `feishu/ids.json`（绑定）、`feishu/space.json` 和 `feishu/space.md`（快照）、`feishu/binding.md`（绑定结果和还缺什么）、`org/phases.md`（研究任务的流程对照）。写入后在项目目录里核对一遍，最后一行以“通过”结尾，或者剩下的问题都已经进了缺项清单：
+写入的是 `.solo-lab/feishu/ids.json`（绑定）、`.solo-lab/feishu/space.json` 和 `.solo-lab/feishu/space.md`（快照）、`.solo-lab/feishu/binding.md`（绑定结果和还缺什么）、`.solo-lab/org/phases.md`（研究任务的流程对照）。写入后在项目目录里核对一遍，最后一行以“通过”结尾，或者剩下的问题都已经进了缺项清单：
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/space.py check --target .
@@ -90,7 +90,7 @@ python3.12 -I .claude/solo-lab/bin/space.py check --target .
 
 - 可以写多个。名字里有空格的，整个参数加引号。
 - 指认写入一次就够：绑定记的是 type_key 和 field_key，以后重读不带 `--map` 也沿用，类型和字段在空间里改名也不会断。
-- 哪些类型是指认过的，看 `feishu/ids.json` 的 `meegle.types`：某个槽位记下的 `api_name` 和槽位标识不同，`name` 也和约定里的名字不同，它就是指认过的。
+- 哪些类型是指认过的，看 `.solo-lab/feishu/ids.json` 的 `meegle.types`：某个槽位记下的 `api_name` 和槽位标识不同，`name` 也和约定里的名字不同，它就是指认过的。
 - 只指认字段时不用读飞书。在项目目录里跑 `python3.12 -I .claude/solo-lab/bin/space.py bind --target . --map <类型槽位>.<字段槽位>=<字段名>`，它照本地的快照算一遍，只打印绑定结果和问题，不写文件。
 - 角色、状态、系统字段和流程指认不了，只能改空间。
 
@@ -105,13 +105,13 @@ python3.12 -I .claude/solo-lab/bin/space.py check --target .
 3. 另列一段“已经指认、不用改空间的”，写上用过的 `--map` 参数。
 4. 提醒模板维护者：类型的系统标识、角色 id 照槽位标识填，名字照约定里的名字写。绑定先认标识，再认名字，照这样建，下次绑定不用指认。
 
-清单不写进 `feishu/binding.md`，它每次绑定都会重新生成。
+清单不写进 `.solo-lab/feishu/binding.md`，它每次绑定都会重新生成。
 
 ## 换模板或模板大改之后
 
 - 模板改了流程、表单、字段或选项，槽位都还在：不用重新指认。重跑 `space.py feishu --live`，指认过类型的带上原来的 `--map`。预览里的“变化：”各行就是结构上的改动，核对通过后加 `--apply`。
 - `space.py check` 报“绑定按约定第 … 版做的，插件现在是第 … 版”：插件升级后约定的槽位增减过，从“先看核对结果”重新走一遍。
-- 项目换到另一个空间：预览会打印“换空间”，`feishu/binding.md` 多出“换空间”一节。旧空间的工作项搬不过来，研究员确认它们留在旧空间以后，才加 `--leave-old-items` 写入。步骤照技能 `solo-lab:setup`。
+- 项目换到另一个空间：预览会打印“换空间”，`.solo-lab/feishu/binding.md` 多出“换空间”一节。旧空间的工作项搬不过来，研究员确认它们留在旧空间以后，才加 `--leave-old-items` 写入。步骤照技能 `solo-lab:setup`。
 
 ## 不做的事
 

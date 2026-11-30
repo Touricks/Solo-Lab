@@ -2,8 +2,8 @@
 """UserPromptSubmit hook: tell a pool session who started its turn, and show it the
 messages waiting in its inbox.
 
-Messages live in inbox/<role>.jsonl, one JSON object per line, written with
-`notify.py send`. The entry session also sees inbox/feishu.jsonl, where the
+Messages live in .solo-lab/inbox/<role>.jsonl, one JSON object per line, written with
+`notify.py send`. The entry session also sees .solo-lab/inbox/feishu.jsonl, where the
 Feishu DM listener appends the researcher's messages. Each message is shown once
 and marked read only after the text is built; what does not fit in the context
 budget stays unread for the next prompt.
@@ -22,7 +22,7 @@ The hook also:
   the session waits on the researcher. The entry writes one line of status at
   most; when the turn is the first 【需拍板】 addressed to it for a decision that
   went into the decision queue (1.1.0: the router carries it on once the scribe
-  has registered it; its receipt in packages/sent/ says type decision and queue
+  has registered it; its receipt in .solo-lab/packages/sent/ says type decision and queue
   true), it mentions that decision this once, and may ask about it in the wrap-up
   when it jumps the queue (urgent: ask_ok is set to its ID). The mention is
   logged as decision_announced in .claude/logs/dispatch.jsonl, so a later message
@@ -43,14 +43,14 @@ The hook also:
   until then the entry) gets, in every turn, a line for each waiting decision that
   takes its default, and the entry one for each that keeps waiting, once past its
   expiry time, which is its
-  registration plus the expiry time in org/decisions.md, worked out here as ledger.py
+  registration plus the expiry time in .solo-lab/org/decisions.md, worked out here as ledger.py
   works it out (pool.expiry_hours, pool.expires_at): a reversible one that may take
   its default (pool.takes_default) is to be confirmed by the scribe with `workitem.py
   confirm <ID> --by 到期默认`, who then tells the decision's 执行方 to act on the
   default; any other one, also one that was decided once and rolled back to 待决定,
   keeps waiting, comes first when the researcher next talks, and is not pushed to
   the researcher. At most MAX_DUE such lines a turn; in the turn that opens a
-  session they count against the role text's budget;
+  session the role text takes what they leave;
 - turns the researcher's opening line in a new top-level session
   ("认领 <+1 角色>（会话名 …）", also after <system-reminder> blocks) into a claim
   and injects the role text;
@@ -62,7 +62,11 @@ The hook also:
   work item's owner on 【委托】 addressed to it, and adds reminders where the
   message breaks the dispatch norms; a +0 work name (Alg-p0-2101) stands for the
   claim that owns that work item;
-- reads inbox/<session name>.jsonl (and inbox/<role>.jsonl for one-session roles)
+- tells a +1 that is handed a 跨序列需求 (【委托】 for a work item whose receipt
+  in .solo-lab/packages/sent/ says type cross_request) to take it on before it works on
+  it: the three items the scribe's confirmation needs, whom to tell once the
+  receipt is back, how to send it back, and the section of its role file (1.1.8);
+- reads .solo-lab/inbox/<session name>.jsonl (and .solo-lab/inbox/<role>.jsonl for one-session roles)
   and adds one line saying who this session is;
 - in a turn the researcher started in a session that carries the 研究员在用 flag,
   tells it to end its reply with the line `notify.py focus note` prints (1.1.6);
@@ -71,7 +75,11 @@ The hook also:
   and has those with messages unread woken: the router is told to, the entry and a
   +1 are told to ask the router (1.1.6).
 What a turn adds comes before the inbox and counts against the same context
-budget. The researcher's own session reads no inbox. This hook never blocks:
+budget, pool.CONTEXT_LIMIT: all the hook injects in a turn, the blank lines
+between its paragraphs included, counted as Claude Code counts it (pool.units;
+1.1.8). In the turn that opens a session the role text is left pool.ROLE_FLOOR
+of it at least and the other paragraphs make way from the end (pool.fit_parts).
+The researcher's own session reads no inbox. This hook never blocks:
 problems go to stderr and the prompt goes through.
 Python 3.9 standard library only.
 """
@@ -83,6 +91,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pool  # noqa: E402
+import project_paths  # noqa: E402
 
 MAX_SHOWN = 20
 
@@ -100,35 +109,51 @@ def take_unread(path):
 describe = pool.inbox_line
 
 
+UNSEEN = "%s还有 %d 条消息没看，下一轮对话时显示。"
+SHOWN = "%s有 %d 条消息，%s："
+MORE = "\n（另有 %d 条，下一轮显示）"
+CUT = "……（全文在 .solo-lab/inbox/%s，id %s）"
+CUT_ROOM = 400                        # a message is not cut to less than this: it waits for the next turn
+
+
 def inbox_text(sources, used, budget=pool.CONTEXT_LIMIT, counts_only=False):
     """(text parts, {path: keys to mark read}) for the inboxes in sources [(path, title, action)],
-    fitting what is left of the budget; with counts_only, just say how many wait and leave them unread."""
+    fitting what is left of the budget; with counts_only, just say how many wait and leave them unread.
+    used is the length of what the turn injects besides, its blank lines included (pool.units of the whole);
+    each part made here costs its own length and the blank line before it, and an inbox leaves room for the
+    line that says how many wait in each of the inboxes after it. A message too long for the room that is left
+    is cut when it is the first of its inbox, and the cut says where the whole of it is."""
+    unread = [(path, title, action, peek_unread(path)) for path, title, action in sources]
+    unread = [row for row in unread if row[3]]
+    cost = lambda text: pool.units(text) + pool.units(pool.JOIN)
     parts, marks = [], {}
-    for path, title, action in sources:
-        msgs = peek_unread(path)
-        if not msgs:
-            continue
+    for n, (path, title, action, msgs) in enumerate(unread):
         if counts_only:
-            parts.append("%s还有 %d 条消息没看，下一轮对话时显示。" % (title, len(msgs)))
+            parts.append(UNSEEN % (title, len(msgs)))
             continue
+        later = sum(cost(UNSEEN % (t, len(m))) for _, t, _, m in unread[n + 1:])
+        # the heading and the last line at their longest
+        room = budget - used - later - cost(SHOWN % (title, min(len(msgs), MAX_SHOWN), action)) - pool.units(MORE % len(msgs))
         lines, keys = [], set()
         for m in msgs[:MAX_SHOWN]:
             line = describe(m)
-            room = budget - used - 160
-            if len(line) > room:
-                if lines or room < 400:
+            left = room - 1                          # the line break before it
+            if pool.units(line) > left:
+                if lines or left < CUT_ROOM:
                     break
-                line = line[:room - 60] + "……（全文在 inbox/%s，id %s）" % (os.path.basename(path), m.get("id", "?"))
+                cut = CUT % (os.path.basename(path), m.get("id", "?"))
+                line = pool.clip(line, left - pool.units(cut)) + cut
             lines.append(line)
             keys.add(key_of(m))
-            used += len(line) + 1
+            room -= pool.units(line) + 1
         if lines:
             more = len(msgs) - len(lines)
-            parts.append("%s有 %d 条消息，%s：\n%s%s" % (
-                title, len(lines), action, "\n".join(lines), "\n（另有 %d 条，下一轮显示）" % more if more else ""))
+            text = SHOWN % (title, len(lines), action) + "\n" + "\n".join(lines) + (MORE % more if more else "")
             marks[path] = keys
         else:
-            parts.append("%s还有 %d 条消息没看，下一轮对话时显示。" % (title, len(msgs)))
+            text = UNSEEN % (title, len(msgs))
+        parts.append(text)
+        used += cost(text)
     return parts, marks
 
 
@@ -160,6 +185,14 @@ FOCUS_NOTE = ("本会话带着“研究员在用”的标记，研究员看不�
 WAKE = "%s 的“研究员在用”已解除（%s），它的收件箱里有 %d 条没读，没人叫起它就一直压着：现在给它发一条【通知】，请它处理收件箱里的留言。"
 WAKE_VIA = "%s 的“研究员在用”已解除（%s），它的收件箱里有 %d 条没读，没人叫起它就一直压着：这一轮给路由 %s 发一条【通知】，请它叫起 %s。"
 SOURCE_SHOWN = 80                     # characters of the sender's title shown
+# 1.1.8: a +1 takes a 跨序列需求 on before it works on it. Its role text says so in one line and keeps the steps
+# under a heading that is not injected; the hook says them in the turn such a request is handed to it.
+CROSS_TYPE = "cross_request"          # the contract's type, as a registration receipt names it
+CROSS_SECTION = "跨序列需求"            # the heading in a +1's role file (setup_core.CROSS)
+CROSS_ASSIGNED = ("#%(id)s 是跨序列需求，先接单再做：给%(scribe)s发【%(request)s】，写“确认节点：#%(id)s，由 %(me)s 提出”"
+                  "和三项必填（需求复述、承接范围、预计交付时间）；拿到【%(receipt)s】后用【%(notice)s #%(id)s】把这三项告诉发来的会话%(sender)s。"
+                  "不接：请书记员“回滚节点：#%(id)s 退回到 提出”并写原因，再告诉发来的会话。已经接过单的不用再接。"
+                  "做之前读 .claude/agents/%(role)s.md 的“%(section)s”一节。")
 # The local decision state ledger.py keeps (1.0.4): the decisions still waiting, with what each of them freezes.
 GATES_FILE = "gates.json"
 FROZEN = "待定决策冻结的动作，决策定下以前谁都不做（hook 不拦，要自己守住），选项中立的准备照常做：%s。"
@@ -175,11 +208,11 @@ WAITING_FIRST = "已经到期、继续等研究员的决策（%s）排在清单�
 
 def queued_decision(root, item_id):
     """The receipt of work item item_id when it is a decision that went into the decision queue:
-    workitem.py register writes type, queue and urgent into packages/sent/<ID>.json (or
+    workitem.py register writes type, queue and urgent into .solo-lab/packages/sent/<ID>.json (or
     <ID>-<draft file>.json) from 1.0.3 on. None for anything else, an older receipt included."""
     if not item_id:
         return None
-    sent, key = os.path.join(root, "packages", "sent"), glob.escape(str(item_id))
+    sent, key = os.path.join(root, project_paths.HOME, "packages", "sent"), glob.escape(str(item_id))
     for path in pool.files_in(sent, key + ".json") + pool.files_in(sent, key + "-*.json"):
         try:
             with open(path, encoding="utf-8") as f:
@@ -195,6 +228,24 @@ def announced(root, item_id):
     """Was the entry told about this queued decision already? Only the first 【需拍板 #ID】 the router
     carries to it counts: a later one about the same decision (a reminder, a re-send) is nothing new."""
     return any(r.get("event") == "decision_announced" and str(r.get("id")) == str(item_id) for r in pool.read_events(root))
+
+
+def cross_assigned(root, policy, msg, me):
+    """What a +1 of a sequence is told when a 跨序列需求 is handed to it: msg is a 【委托 #ID】 addressed to me, and
+    the item's registration receipt says it is one. None for any other item (a 反馈 handed to 运营 +1 for its
+    导师意见对照 is none) and any other session: the entry's role file has no such section."""
+    mine = policy["agents"].get(me["role"]) or {}
+    if mine.get("rank") != 1 or me["role"] == policy.get("entry_role"):
+        return None
+    if pool.registration_receipt(root, msg["id"]).get("type") != CROSS_TYPE:
+        return None
+    names, scribe = policy.get("msg") or {}, pool.fixed_name(policy, policy.get("scribe_role"))
+    return CROSS_ASSIGNED % {
+        "id": msg["id"], "me": me["name"], "role": me["role"], "section": CROSS_SECTION,
+        "scribe": "书记员 %s " % scribe if scribe else "书记员",
+        "sender": " %s" % msg["from"] if msg.get("from") else "",
+        "request": names.get("register_request", "register_request"),
+        "receipt": names.get("register_receipt", "register_receipt"), "notice": names.get("notice", "notice")}
 
 
 def woken_text(source, entry, fresh=()):
@@ -271,7 +322,7 @@ def frozen_text(pending, returned=None):
 
 def expired(pending, at, hours):
     """The decisions still waiting whose expiry time has come: their registration plus hours, the expiry
-    time org/decisions.md states now (pool.expiry_hours). ledger.py works it out the same way, so what the
+    time .solo-lab/org/decisions.md states now (pool.expiry_hours). ledger.py works it out the same way, so what the
     entry is told and what `confirm --by 到期默认` accepts agree, also right after the researcher changed
     the time."""
     out = []
@@ -322,13 +373,13 @@ def pool_prompt(data, policy, root):
             parts.append("认领：" + note)
 
     def finish(out):
-        """The parts with the role text of a session this turn opened, cut to what the other parts leave of
-        pool.INJECT_LIMIT (they are joined with blank lines)."""
+        """What the hook injects this turn, fitted into the limit (pool.fit_parts; main joins the parts with blank
+        lines). In the turn that opens a session the role text takes what the other parts leave of
+        pool.INJECT_LIMIT, pool.ROLE_FLOOR at least: they make way for it from the end."""
         if not opening:
-            return out
-        others = [x for x in out if x is not None]
-        room = pool.INJECT_LIMIT - sum(len(x) + 2 for x in others)
-        text = pool.injection(root, policy, opening[0], "已按开局句认领。", limit=max(room, 2000), owners=opening[1])
+            return pool.fit_parts(out)[0]
+        out, room = pool.fit_parts(out, pool.INJECT_LIMIT, pool.ROLE_FLOOR)
+        text = pool.injection(root, policy, opening[0], "已按开局句认领。", limit=room, owners=opening[1])
         return [text if x is None else x for x in out]
     who = pool.identify(data, policy, root)
     msg = pool.parse_message(policy, body) if who.origin == "claim" else None
@@ -424,11 +475,15 @@ def pool_prompt(data, policy, root):
                               "line": msg["line"], "wrapped": wrapper is not None, "soft_hits": hits,
                               # does the dispatch graph let the sender send this to me (pool.all_open_items)
                               "in_graph": bool(sender) and pool.kind_allowed(policy, msg["kind"], sender["role"], me["role"])})
-        if msg["kind"] == "assign" and msg.get("id") and mine:
+        taken = msg["kind"] == "assign" and msg.get("id") and mine
+        if taken:
             with pool.locked(root) as locked_pool:
                 locked_pool["owners"][msg["id"]] = me["name"]
         if hits:
             parts.append("这条消息有几处和规范对不上（只提醒，不拦）：\n" + "\n".join("- " + h for h in hits))
+        first = cross_assigned(root, policy, msg, me) if taken else None
+        if first:                                   # 1.1.8: a request from another sequence is taken on first
+            parts.append(first)
     if due:                                         # the router and the entry, every turn: decisions past their expiry time
         parts.append(due_lines(due))
     frozen = frozen_text(pending, load_pending(root, "returned", "returned_at"))
@@ -436,11 +491,14 @@ def pool_prompt(data, policy, root):
         parts.append(frozen)
     sources = list(zip(pool.inboxes(root, policy, me), ("收件箱里", "按角色的收件箱里"), (INBOX, INBOX)))
     if me["role"] == policy.get("entry_role"):
-        sources.append((os.path.join(root, "inbox", "feishu.jsonl"), "研究员的飞书私聊里", FEISHU))
+        sources.append((os.path.join(root, project_paths.HOME, "inbox", "feishu.jsonl"), "研究员的飞书私聊里", FEISHU))
     reminder = pool.reminder_line(policy, me)
-    used = sum(len(p) for p in parts if p) + len(reminder)
+    used = pool.units(pool.JOIN.join([p for p in parts if p] + [reminder]))
     more, marks = inbox_text(sources, used, counts_only=opened)
-    return finish(parts + more + [reminder]), marks
+    out = finish(parts + more + [reminder])
+    if any(m not in out for m in more):             # an inbox made way for what came before it: nothing of it was shown
+        marks = {}
+    return out, marks
 
 
 def main():
@@ -454,7 +512,7 @@ def main():
         parts, marks = pool_prompt(data, policy, root)
         if parts:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                                                     "additionalContext": "\n\n".join(parts)}}, ensure_ascii=False))
+                                                     "additionalContext": pool.JOIN.join(parts)}}, ensure_ascii=False))
             sys.stdout.flush()
         for path, keys in marks.items():          # only what was shown is marked read
             mark_read(path, keys)

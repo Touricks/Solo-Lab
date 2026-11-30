@@ -30,6 +30,8 @@ import ledger  # noqa: E402
 import ledger_core  # noqa: E402
 import space  # noqa: E402
 import setup_core  # noqa: E402
+import project_paths  # noqa: E402
+import migrate  # noqa: E402
 
 MIN_VERSIONS = {"lark-cli": "1.0.96", "meegle": "1.0.23", "claude": "2.1.219"}
 
@@ -148,14 +150,14 @@ def local_layer(target, m):
     if m.get("plugin_scripts") != setup_core.plugin_scripts():
         problems.append("插件脚本的位置或内容和初始化时不同，hook 不再放行研究员会话里的 setup.py；重跑 init --apply"
                         "（hook 拦下时，请研究员在自己的终端里运行这一次）")
-    task_path = os.path.join(target, "spec", "task.json")
+    task_path = os.path.join(target, project_paths.HOME, "task.json")
     fresh = None
-    if os.path.isfile(task_path) and m.get("files", {}).get("spec/task.json") not in (None, setup_core.sha256(setup_core.read_text(task_path))):
-        problems.append("改过：spec/task.json（和 init 用的任务文件不同）。它跟着 init --task 的任务文件走：要改设置，改任务文件再重跑 init --apply；"
-                        "有 spec/task.json.new 的，对照合并。改回来之前，先不比对插件更新")
+    if os.path.isfile(task_path) and m.get("files", {}).get(".solo-lab/task.json") not in (None, setup_core.sha256(setup_core.read_text(task_path))):
+        problems.append("改过：.solo-lab/task.json（和上次 init 生成的不同）。它由 init 生成，不手改：要改设置，把它复制到项目目录以外改好，再运行 init --task <改好的文件> --apply；"
+                        "有 .solo-lab/task.json.new 的，对照合并。改回来之前，先不比对插件更新")
     else:
         try:      # regenerate from the project's own task and sequences: catches script, template and ID changes
-            fresh = setup_core.build_plan(target, task_path, ",".join(m.get("sequences") or []) or None)
+            fresh = setup_core.build_plan(target, task_path, ",".join(m.get("sequences") or []) or None, own=True)
         except setup_core.SetupError as e:
             problems.append("没法按现在的插件重新生成来比对：%s" % e)
     if fresh:
@@ -172,19 +174,25 @@ def local_layer(target, m):
         if table and installed and installed != table and not risk_reported:
             notes.append("本机 lark-cli 是 %s，项目的风险表按 %s 生成（插件自带的表）；新命令的风险等级可能缺失，未知的写命令一律按写处理" % (installed, table))
         if stale:
-            problems.append("现在的插件、规则或 feishu/ids.json 生成的内容和初始化时不同（%d 个文件：%s）；重跑 init 预览差异" % (
+            problems.append("现在的插件、规则或 .solo-lab/feishu/ids.json 生成的内容和初始化时不同（%d 个文件：%s）；重跑 init 预览差异" % (
                 len(stale), "、".join(stale[:12]) + ("等" if len(stale) > 12 else "")))
         # init writes files and takes none away: a role an earlier version had leaves its definition behind
         roles_dir = os.path.join(target, ".claude", "agents")
         gone = sorted(".claude/agents/" + n for n in (os.listdir(roles_dir) if os.path.isdir(roles_dir) else [])
                       if n.endswith(".md") and ".claude/agents/" + n not in fresh.files)
-        if gone:
-            problems.append("这些角色定义是旧版留下的，现在的规则里没有这些角色（1.1.0 起各序列只有 +1 和 +0 两级，带队的角色叫 <序列>-p1）：%s；请研究员删掉这些文件" % "、".join(gone))
+        # ...and so does a sequence that --sequences took away: its roles are in the rules, and not in this project
+        rules = orgspec.OrgSpec()
+        known = {".claude/agents/%s.md" % name for seq, _, _ in rules.sequences() for name, _ in rules.roles_of(seq)}
+        off, old = [g for g in gone if g in known], [g for g in gone if g not in known]
+        if off:
+            problems.append("这些角色所在的序列这个项目现在没有启用（--sequences 里去掉了）：%s；请研究员删掉这些文件" % "、".join(off))
+        if old:
+            problems.append("这些角色定义是旧版留下的，现在的规则里没有这些角色（1.1.0 起各序列只有 +1 和 +0 两级，带队的角色叫 <序列>-p1）：%s；请研究员删掉这些文件" % "、".join(old))
     for rel, digest in sorted(m.get("files", {}).items()):
         path = os.path.join(target, rel)
         if not os.path.isfile(path):
             problems.append("缺文件：%s" % rel)
-        elif rel in ("org/decisions.md", "org/phases.md", "runs/README.md") or rel.startswith(("spec/", "packages/drafts/")):
+        elif rel in (".solo-lab/org/decisions.md", ".solo-lab/org/phases.md") or rel.startswith((".solo-lab/spec/", ".solo-lab/packages/drafts/")):
             continue            # the researcher's and the project's documents; a draft gets its work item written in
         else:
             try:
@@ -197,6 +205,14 @@ def local_layer(target, m):
     for rel in m.get("pending_new", []):
         if os.path.isfile(os.path.join(target, rel + ".new")):
             problems.append("待合并：%s.new" % rel)
+    # 1.1.8: a project that was migrated, and the plugin's files are at its root again. The guard refuses a session
+    # that writes them there with an editing tool; a shell command it does not see. Goes with init --migrate.
+    back = migrate.residue(target)
+    if back:
+        problems.append("项目根目录的旧位置又出现了插件的文件（%d 个）：%s。这个项目迁移过，它们现在的位置是前面加上 %s/："
+                        "多半是哪个会话还照旧路径用 shell 写，或者迁移以前启动的进程（比如终端里的 notify.py listen）还在跑。"
+                        "核对内容，并进 %s/ 里对应的文件，再删掉旧位置的。" % (
+                            len(back), "、".join(back[:12]) + ("等" if len(back) > 12 else ""), project_paths.HOME, project_paths.HOME))
     problem = setup_core.pair_problem(target)
     if problem:
         problems.append(problem)
@@ -208,7 +224,7 @@ def live_feishu(target, seqs):
     every node is in the knowledge space. Reads only."""
     spec = orgspec.OrgSpec()
     contract = orgspec.Contract(spec)
-    ids = setup_core.load_json_file(os.path.join(target, "feishu", "ids.json")) or {}
+    ids = setup_core.load_json_file(os.path.join(target, project_paths.HOME, "feishu", "ids.json")) or {}
     m, wiki = ids.get("meegle") or {}, ids.get("wiki") or {}
     problems, notes = [], []
     try:
@@ -243,7 +259,7 @@ def feishu_layer(target, m, live):
     if problems:
         return problems, []
     problems = env_gaps(target)
-    lark = (setup_core.load_json_file(os.path.join(target, "feishu", "ids.json")) or {}).get("lark") or {}
+    lark = (setup_core.load_json_file(os.path.join(target, project_paths.HOME, "feishu", "ids.json")) or {}).get("lark") or {}
     if not (lark.get("todo_tasklist") or {}).get("guid"):      # 1.1.6: without it a 研究员待办 stays a line in pool.json
         problems.append("还没有研究员待办的飞书任务清单：运行 space.py feishu --target <项目目录> --live --apply，按“<空间名> 研究员待办”找，没有就新建；"
                         "建不出来多半是登录没带飞书任务的读写权限，看 check.py precheck 的“飞书任务权限”一行")
@@ -395,7 +411,8 @@ def session_readback(target, path):
     problems, notes = [], []
     if models:
         problems.append("模型和开池清单不在一档的会话：%s。会话的模型不能高于开它的会话，入口要用 fable，做初始化的会话本身就得是 fable；"
-                        "照回读表在应用里切换模型，要换默认就改任务文件的 models 重跑 init --apply" % some(models))
+                        "照回读表在应用里切换模型；要换默认，把 .solo-lab/task.json 复制到项目目录以外改 models，"
+                        "运行 init --task <改好的文件> --apply" % some(models))
     if narrow:
         problems.append("窗口小于本会话（%d）的会话：%s。查用户设置、项目设置、项目本地设置里的 autoCompactWindow 和环境变量 "
                         "CLAUDE_CODE_AUTO_COMPACT_WINDOW；设置只在会话进程启动时读，改完请研究员退出并重开桌面应用" % (window(own), some(narrow)))
@@ -432,6 +449,12 @@ def check(target, live=False, sessions=None, readback=None):
         print("没有 %s：这个目录还没初始化。" % mpath)
         return 2
     m = json.loads(setup_core.read_text(mpath))
+    stale = setup_core.old_layout_keys(target)
+    if stale:                                          # 1.1.8: every layer would read an empty .solo-lab/ and say so
+        print("本地配置：1 个问题")
+        print("  问题：" + setup_core.not_migrated(stale))
+        print("检查：还有 1 个问题（本地配置 1）。项目没迁移，飞书、会话、首条研究任务三层没有查：迁移以后再跑。")
+        return 1
     layers = [("本地配置",) + local_layer(target, m), ("飞书",) + feishu_layer(target, m, live),
               ("会话",) + session_layer(target, m, sessions), ("首条研究任务",) + first_task_layer(target, live)]
     more, extra, rows = session_readback(target, readback) if readback else ([], [], [])
@@ -473,7 +496,8 @@ def pool_health(target, manifest):
         held.setdefault(c["role"], []).append(c["name"])
     retired = sorted(n for role, names in held.items() if role not in policy["agents"] for n in names)
     if retired:
-        problems.append("认领表里有现在的规则没有的角色：%s。先让它们把手上的活交给本序列 +1，"
+        # 1.1.8: whom the work goes to is not said: the session of a retired role may be its sequence's +1 itself
+        problems.append("认领表里有现在的规则没有的角色：%s。先让它们把手上的活交接出去，"
                         "再请研究员归档这些会话，逐个运行 pool.py release <会话名>" % "、".join(retired))
     for role in (policy["entry_role"], policy["scribe_role"]):
         if len(held.get(role, [])) > 1:
@@ -508,7 +532,7 @@ def pool_health(target, manifest):
 
 
 def env_gaps(target):
-    """Problems of the project's .env against feishu/ids.json; other lines are not looked at."""
+    """Problems of the project's .env against .solo-lab/feishu/ids.json; other lines are not looked at."""
     values, missing = setup_core.env_values(target)
     if missing:
         return ["还写不了 .env：%s" % "；".join(missing)]
@@ -516,7 +540,7 @@ def env_gaps(target):
     have = dict(line.strip().split("=", 1) for line in (current or "").split("\n")
                 if line.strip().startswith(tuple(values)) and "=" in line)
     if have != values:
-        return ["项目目录的 .env 还没有飞书项目和知识空间的链接，或者和 feishu/ids.json 对不上：运行 setup.py env --target <项目目录> --apply"]
+        return ["项目目录的 .env 还没有飞书项目和知识空间的链接，或者和 .solo-lab/feishu/ids.json 对不上：运行 setup.py env --target <项目目录> --apply"]
     return []
 
 

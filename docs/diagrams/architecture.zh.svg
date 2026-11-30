@@ -10,7 +10,7 @@
   <polyline points="760,152 760,248" fill="none" stroke="#9AA0AB" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-grey)"/>
   <text x="772.0" y="204.5" font-size="13" fill="#646A73">说话、签字</text>
   <polyline points="570,286 190,286 190,456" fill="none" stroke="#5B8DEF" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
-  <text x="381.0" y="277" font-size="13" fill="#3F74E0">转录用户的话</text>
+  <text x="368.0" y="277" font-size="13" fill="#3F74E0">用户的原话和转述</text>
   <polyline points="270,456 270,322 570,322" fill="none" stroke="#5B8DEF" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
   <text x="277.0" y="341" font-size="13" fill="#3F74E0">汇报需要用户决定的事、任务进展中的里程碑事件</text>
   <polyline points="420,494 570,494" fill="none" stroke="#5B8DEF" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
@@ -59,7 +59,7 @@
   <circle cx="614" cy="512" r="22" fill="#E4DAFF"/>
   <g transform="translate(614,512)"><circle cx="-7.5" cy="-4.5" r="2.5" fill="#6F4BD8"/><circle cx="0" cy="-4.5" r="2.5" fill="#6F4BD8"/><circle cx="7.5" cy="-4.5" r="2.5" fill="#6F4BD8"/><circle cx="-7.5" cy="4.5" r="2.5" fill="#6F4BD8"/><circle cx="0" cy="4.5" r="2.5" fill="#6F4BD8"/><circle cx="7.5" cy="4.5" r="2.5" fill="#6F4BD8"/></g>
   <text x="652" y="496" font-size="17" font-weight="700" fill="#45279C">六个序列的 +1</text>
-  <text x="652" y="520" font-size="13" fill="#646A73">产品 · 算法 · 工程 · 基础设施 · 质量 · 外联</text>
+  <text x="652" y="520" font-size="13" fill="#646A73">产品 · 算法 · 工程 · 基础设施 · 质量 · 运营</text>
   <text x="652" y="541" font-size="13" fill="#646A73">定目标和验收标准 · 确认方案 · 验收</text>
   </g>
 <g id="card-ledger">

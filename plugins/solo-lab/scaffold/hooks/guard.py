@@ -16,6 +16,9 @@ policy.json and lark-risk.json in this directory. Two kinds of checks:
   and, from 1.0.6, in the researcher's own. The other hard rules ask in the researcher's
   own session. Where a rule asks, it denies under bypassPermissions or dontAsk, where no
   prompt can appear.
+  While projects are being migrated (1.1.8): an edit tool that writes one of the plugin's own
+  files where it sat until 1.1.7, at the project's root (project_paths.old_places), is denied
+  with the file's path under .solo-lab/, and asks in the researcher's own session.
   What else a shell command does is not this hook's business (1.0.6): deleting, moving
   or overwriting files, sudo, ssh, git push and the like get no answer here and go
   through Claude Code's own permission checks; the irreversible list and the pending
@@ -53,9 +56,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import feishu_cmd as fc  # noqa: E402
 import pool  # noqa: E402
+import project_paths  # noqa: E402
 
 TMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
-POLICY_VERSION = 13
+POLICY_VERSION = 14
 
 
 def glob_regex(pattern):
@@ -200,7 +204,17 @@ def check_lark(inv, c, who, policy, data, soft, rewritable):
     return refuse(who, data, "（%s）不能执行写命令 %s：这个角色没有这条飞书写命令。" % (name, key)), new_args
 
 
-def check_meegle(inv, c, who, data, soft, rewritable):
+def to_the_scribe(who, policy, ask):
+    """How a session gets a work item written, the last words of a refusal: `ask`, which sends it to the scribe.
+    The entry talks to the researcher and the router alone, and what it wrote itself is registered through the
+    router: until 1.1.8 the refusal sent the entry to the scribe as it does every other session."""
+    if who.role != policy.get("entry_role"):
+        return ask
+    router = policy.get("router_role", "pmo-router")
+    return "把草稿路径或要办的事交给路由 %s，由它请书记员办，你不直接找书记员。" % ((policy["agents"].get(router) or {}).get("fixed_session") or router)
+
+
+def check_meegle(inv, c, who, policy, data, soft, rewritable):
     key, pol, name = c["key"], who.pol, who.label
     if c["help"]:
         return Verdict("allow", "查看帮助"), None
@@ -226,7 +240,8 @@ def check_meegle(inv, c, who, data, soft, rewritable):
         return Verdict("allow", "%s 在 %s 的写入白名单里" % (key, name)), updated
     if not c["pos"]:
         return refuse(who, data, NO_SUBCOMMAND % "meegle"), None
-    return refuse(who, data, "（%s）不能执行写命令 %s。工作项、字段、节点和评论只由书记员写：给书记员发【登记请求】，写上要它运行的 workitem.py 命令。" % (name, key)), None
+    return refuse(who, data, "（%s）不能执行写命令 %s。工作项、字段、节点和评论只由书记员写：%s" % (
+        name, key, to_the_scribe(who, policy, "给书记员发【登记请求】，写上要它运行的 workitem.py 命令。"))), None
 
 
 # settled reads the space; its --into writes the section of a draft of the session that runs it, a local file
@@ -1267,8 +1282,9 @@ def check_ledger(data, who, policy, root, sub, scribes=None):
                                  "别的写法（脚本的副本、import、让别的程序代跑）hook 认不出是项目自己的文档脚本；"
                                  "照原样写还被拒绝，是项目里的 docs.py 被改过，请研究员重跑 init --apply。" % (who.label, word, word))
     script = "workitem.py " if word in LEDGER_WRITE_WORDS else "台账脚本"
-    return refuse(who, data, "（%s）不能运行 %s%s：工作项、字段和状态只由书记员 %s 写，给它发【%s】，写上这条命令。"
-                             "文档归你自己写：上传用 docs.py upload，修订用 docs.py revise。" % (who.label, script, word, fixed, request))
+    return refuse(who, data, "（%s）不能运行 %s%s：工作项、字段和状态只由书记员 %s 写，%s"
+                             "文档归你自己写：上传用 docs.py upload，修订用 docs.py revise。" % (
+                                 who.label, script, word, fixed, to_the_scribe(who, policy, "给它发【%s】，写上这条命令。" % request)))
 
 
 NOT_WHOLE = "命令里除了飞书和台账调用还有别的，hook 不替整条命令答允许，权限照 Claude Code 自己的检查（其中的飞书或台账调用：%s）"
@@ -1316,7 +1332,7 @@ def check_bash(data, who, policy, risk, soft, command=None):
         if inv.cli == "lark":
             v, new_args = check_lark(inv, c, who, policy, data, soft, rewritable)
         else:
-            v, new_args = check_meegle(inv, c, who, data, soft, rewritable)
+            v, new_args = check_meegle(inv, c, who, policy, data, soft, rewritable)
         verdict.merge(v)
         if new_args is not None and v.decision in ("allow", "ask"):
             updated = dict(tool_input)
@@ -1386,6 +1402,27 @@ def relative(full, root):
     return full[len(root) + 1:].replace(os.sep, "/") if len(full) > len(root) else ""
 
 
+def old_place(rels, who, data, policy):
+    """The answer to an edit of one of the plugin's own files where it sat until 1.1.7, at the project's root: 1.1.8
+    keeps it at the same path under project_paths.HOME, and a session's history and the project's memory still name
+    the old one, where no script looks any more. Denied with the new path; the researcher's own session is asked,
+    since the file may be one of his own. None for any other path, a file of the user's own in a directory of the
+    same name among them: those go by the rules as they were. The names are project_paths.old_places; this check
+    goes when they go, together with init --migrate, once every project in use has been migrated."""
+    if not project_paths.migrated(project_root(data)):     # a project first set up in 1.1.8: a file of that name is the user's
+        return None
+    patterns = project_paths.old_places(policy.get("sequences") or [])
+    old = next((r for r in rels if path_matches(r, patterns)), None)
+    if old is None:
+        return None
+    reason = "%s 是旧路径：组织自己的文件已经搬进 %s/，写在旧路径脚本找不到。改写到 %s/%s。" % (old, project_paths.HOME, project_paths.HOME, old)
+    if not who.researcher:
+        return Verdict("deny", reason)
+    if data.get("permission_mode") in pool.BYPASS_MODES:
+        return Verdict("deny", "%s当前是 %s 模式，确认框弹不出来：确实要写在旧路径的，请研究员自己改。" % (reason, data["permission_mode"]))
+    return Verdict("ask", reason + "确实要写在旧路径的，要研究员确认。")
+
+
 def check_path(data, who, policy, soft):
     """Rules hold for the path as written and for where it leads after symlinks: a protected path
     that is a symlink stays protected, and a link into a protected path is protected too."""
@@ -1414,8 +1451,10 @@ def check_path(data, who, policy, soft):
                 return Verdict("deny", "评测协议用到的文件改动要研究员确认；当前是 %s 模式，确认框弹不出来，请研究员自己改。" % data["permission_mode"])
             return Verdict("ask", "评测协议用到的文件（评测脚本、评测集和接口），改动要研究员确认。")
         return Verdict("deny", "评测协议用到的文件（评测脚本、评测集和接口）在优化过程中保持不变；只有质量序列能提出修改，并且要研究员签字。")
+    moved = old_place(rels, who, data, policy)      # answered below, once the owned paths have had their say
     try:
-        note_edit(project_root(data), rel, who, data, soft)
+        if moved is None:                       # an edit that is turned back is not one to remember
+            note_edit(project_root(data), rel, who, data, soft)
     except Exception:                          # a soft check never blocks
         pass
     soft_owned = policy.get("soft_owned") or {}
@@ -1426,10 +1465,16 @@ def check_path(data, who, policy, soft):
         for pattern, owners in policy["owned_paths"].items():
             if path_matches(r, [pattern]):
                 if who.role not in owners:
-                    owner = "、".join(owners) if owners else "研究员本人（改插件或任务文件后重跑 init）"
+                    owner = "、".join(owners) if owners else ("研究员本人（改插件后重跑 init；改设置的，把 .solo-lab/task.json 复制到项目目录以外改好，"
+                                                              "运行 init --task <改好的文件> --apply）")
                     return Verdict("deny", "%s 只能由 %s 修改。" % (pattern, owner))
                 owned = True
                 break
+    # After the two rules above, which guard data: this one never turns a denial of theirs into a prompt. Before all
+    # that follows, which answers allow or nothing by the session's role and the task's paths: in a repository of
+    # the user's own the editable paths may cover the old place, and the file is turned back all the same.
+    if moved is not None:
+        return moved
     for pattern, owners in soft_owned.items():
         if any(path_matches(r, [pattern]) for r in rels):
             if who.role not in owners and not who.researcher:
@@ -1456,7 +1501,7 @@ def check_agent(data, who, policy, soft):
     target = tool_input.get("subagent_type") or "general-purpose"
     if target == policy.get("scribe_role"):
         fixed = (policy["agents"].get(target) or {}).get("fixed_session") or target
-        return Verdict("deny", "不用 Agent 工具派书记员：登记请求发消息给 %s。" % fixed)
+        return Verdict("deny", "不用 Agent 工具派书记员：%s" % to_the_scribe(who, policy, "登记请求发消息给 %s。" % fixed))
     if target in policy["agents"]:
         soft.append("要委托 %s，就给它的会话发消息（先跑 pool.py show --role %s），不要用 Agent 工具另派一个池外的实例。" % (target, target))
     return Verdict()

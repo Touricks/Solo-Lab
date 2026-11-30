@@ -10,7 +10,7 @@
   <polyline points="760,152 760,248" fill="none" stroke="#9AA0AB" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-grey)"/>
   <text x="772.0" y="204.5" font-size="13" fill="#646A73">talks, signs off</text>
   <polyline points="570,286 190,286 190,456" fill="none" stroke="#5B8DEF" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
-  <text x="320.5" y="277" font-size="13" fill="#3F74E0">the user's words, transcribed</text>
+  <text x="313.6" y="277" font-size="13" fill="#3F74E0">the user's words and its reading</text>
   <polyline points="270,456 270,322 570,322" fill="none" stroke="#5B8DEF" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
   <text x="286.1" y="341" font-size="13" fill="#3F74E0">reports decisions needed and milestones</text>
   <polyline points="420,494 570,494" fill="none" stroke="#5B8DEF" stroke-width="2" stroke-linejoin="round" marker-end="url(#arrow-blue)"/>
@@ -60,7 +60,7 @@
   <g transform="translate(614,512)"><circle cx="-7.5" cy="-4.5" r="2.5" fill="#6F4BD8"/><circle cx="0" cy="-4.5" r="2.5" fill="#6F4BD8"/><circle cx="7.5" cy="-4.5" r="2.5" fill="#6F4BD8"/><circle cx="-7.5" cy="4.5" r="2.5" fill="#6F4BD8"/><circle cx="0" cy="4.5" r="2.5" fill="#6F4BD8"/><circle cx="7.5" cy="4.5" r="2.5" fill="#6F4BD8"/></g>
   <text x="652" y="496" font-size="17" font-weight="700" fill="#45279C">+1 leads of six sequences</text>
   <text x="652" y="520" font-size="13" fill="#646A73">Product · Algorithm · Engineering</text>
-  <text x="652" y="541" font-size="13" fill="#646A73">Infrastructure · Quality · Liaison</text>
+  <text x="652" y="541" font-size="13" fill="#646A73">Infrastructure · Quality · Comms</text>
   </g>
 <g id="card-ledger">
   <rect x="1100" y="456" width="380" height="112" rx="14" ry="14" fill="#EEF3FF" stroke="#5B8DEF" stroke-width="2"/>

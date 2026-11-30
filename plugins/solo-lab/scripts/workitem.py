@@ -17,7 +17,7 @@ print what they would do first; nothing is written without --apply.
     workitem.py comment <ID> --text T
 
 `confirm` asks the space what the current node still lacks, writes the --set values, confirms the
-node and reads it back. A link field may be given a local file, --set 规格=@spec/spec.md: confirm and
+node and reads it back. A link field may be given a local file, --set 规格=@.solo-lab/spec/spec.md: confirm and
 update upload it as a document under the work item's main document and write its link.
 Three checks are the scripts' own. A step whose form requires a signature field takes a
 decision that is decided, approved and made for this task. Before the step that requires
@@ -278,7 +278,7 @@ def flow_entry(lg, wid, name=None):
             return {"field_key": "template", "field_value": "<流程 ID>"}
         flows = "、".join(f.get("name") or "" for f in (lg.space_type(wid).get("flows") or {}).values())
         if not flows:
-            raise core.LedgerError("feishu/space.json 里没有%s的流程；先跑 space.py feishu --live --apply" % lg.spec.term("wi", wid))
+            raise core.LedgerError(".solo-lab/feishu/space.json 里没有%s的流程；先跑 space.py feishu --live --apply" % lg.spec.term("wi", wid))
         raise core.LedgerError("%s有这些流程：%s；%s" % (lg.spec.term("wi", wid), flows,
                                                "没有“%s”" % name if name else "要写明走哪一个"))
     return {"field_key": "template", "field_value": str(tid)}
@@ -334,7 +334,7 @@ def register(lg, path, source=None, pairs=None, resume=False, doc=None, task=Non
 
     需求包 → 同序列需求 or 跨序列需求; 决策包 → 决策; 研究任务单 → 研究任务; 反馈 → 反馈.
     From 1.1.0 the scribe creates no document: the author runs `docs.py upload` first, and the link is read
-    from the upload receipt (packages/sent/upload-<draft file>.json), or given with --doc. A draft that was
+    from the upload receipt (.solo-lab/packages/sent/upload-<draft file>.json), or given with --doc. A draft that was
     not uploaded, or that changed after it was, stops here with the command its author runs. Everything that
     can fail is checked before the work item exists: the header, the fields the new-item page requires, the
     document. The item is created with the link in its 主文档 field; the author's `docs.py relink` writes the
@@ -476,7 +476,7 @@ def uploaded_document(lg, path, d, kind, rec, doc):
         return "<主文档链接>"
     _, up = core.upload_receipt(lg, path)
     if not up.get("doc"):
-        raise core.LedgerError("这份草稿的文档还没上传：书记员不传文档，请 %s 先运行 python3.12 -I .claude/solo-lab/bin/docs.py upload %s --apply，再发登记请求" % (author, rel))
+        raise core.LedgerError("这份草稿的文档还没上传：书记员不传文档，请 %s 先运行 python3.12 -I .claude/solo-lab/bin/docs.py upload %s --apply，再发登记请求；请求方手里已经有文档链接的，登记时加 --doc <文档链接>" % (author, rel))
     if up.get("sha256") and up["sha256"] != core.text_digest(*core.new_document(lg.spec, d, kind)):
         raise core.LedgerError("草稿在上传以后改过，文档里还是上传时的内容：请 %s 重新运行 python3.12 -I .claude/solo-lab/bin/docs.py upload %s --apply（文档链接不变），再登记" % (author, rel))
     return up["doc"]
@@ -507,6 +507,14 @@ def after_register(lg, wid, d, item_id):
     elif wid == "same_seq":
         print("接着由发出方委托承接的 +0：它先交方案（docs.py attach %s 方案 <方案文件>），发出方确认以后再请你确认第一步；"
               "在那之前这条需求留在“%s”。这一步必填什么：ledger.py next %s" % (item_id, spec.term("state", "queued"), item_id))
+        if lg.mode == "apply":
+            # 1.1.8: the message that hands a 下发 request to a +0, as it is to be written. A +0 goes by a work name
+            # after the item, which the inbox hook reads from a line of its own; nothing said so where the item
+            # gets its ID, and the line was left out every time (a closed task's upload has said it since 1.1.0).
+            slot = d.receiver if d.receiver and not core.P0_WORK_NAME.match(d.receiver.lower()) else "<+0 的池位名>"
+            print("回执里告诉发出方 %s，委托承接的 +0 时消息照下面这样写，“会话名”单独一行：\n%s：%s %s\n会话名：%s-p0-%s" % (
+                d.author, core.message_head(lg, "assign", item_id, d.author, slot),
+                spec.pkg(d.pid), os.path.relpath(d.path, lg.root), spec.term("abbrev", d.sender_seq), item_id))
     elif wid in (lg.contract.main_line(), "feedback"):
         print("接着看这一步要什么：ledger.py next %s" % item_id)
 
@@ -516,7 +524,7 @@ def reply(lg, path, doc=None):
 
     From 1.1.0 the scribe creates no document: the session that delivers runs `docs.py upload` on the draft,
     which hangs the document under the request's main document and keeps the link in the receipt
-    packages/sent/reply-<ID>-<file>.json (the version, and the earlier versions of a delivery handed in again).
+    .solo-lab/packages/sent/reply-<ID>-<file>.json (the version, and the earlier versions of a delivery handed in again).
     This command reads that receipt, or takes the link from --doc, writes the field and a comment, and marks
     the receipt registered. A draft that was not uploaded stops here with the command its author runs; one
     that is registered already is not written twice.
@@ -614,7 +622,7 @@ def parse_sets(lg, wid, pairs):
                 continue
             out.append((ref, lg.entry(wid, ref, set_value(lg, raw))))
         except (orgspec.OrgSpecError, KeyError) as e:
-            raise core.LedgerError("--set %s：%s（%s有哪些字段见 feishu/space.md）" % (ref, e, lg.spec.term("wi", wid)))
+            raise core.LedgerError("--set %s：%s（%s有哪些字段见 .solo-lab/feishu/space.md）" % (ref, e, lg.spec.term("wi", wid)))
     return out
 
 
@@ -623,7 +631,7 @@ def attached(lg, item_id, it, wid, key, path):
 
     From 1.1.0 the scribe uploads nothing: the session that answers for the step uploads the file, and the
     scribe's --set <字段>=@<文件> finds that document by the file and its content (the receipt
-    packages/sent/attach-<ID>-<field>-<file>-<hash>.json). A file that was not uploaded, or that changed after it
+    .solo-lab/packages/sent/attach-<ID>-<field>-<file>-<hash>.json). A file that was not uploaded, or that changed after it
     was, stops here with the command to run: a field frozen by a signature cannot change unnoticed."""
     text = core.read_text_file(lg, path)
     rel, label = os.path.relpath(path, lg.root), lg.label(wid, key)
@@ -747,7 +755,12 @@ def check_by(lg, wid, it, node, by, what):
     if not by:
         raise core.LedgerError("“%s”这一步的负责方是%s：加 --by <提出请求的会话名>；研究员交代的写 --by 研究员" % (node["name"], label))
     if not allowed(by):
-        raise core.LedgerError("“%s”这一步的负责方是%s，%s 不能请书记员%s；退回请求方，让负责的会话来提" % (node["name"], label, by, what))
+        # 1.1.8: a step of the entry's is asked for by the router in its place (the entry asks the scribe for nothing),
+        # under the entry's name. Named as its own, the router was sent to "the session the step belongs to".
+        entry, router = core.fixed_session(lg, "pmo-p1"), core.fixed_session(lg, "pmo-router")
+        how = ("由路由替入口提，登记请求写“由 %s 提出”" % entry if by.lower() == router.lower() and allowed(entry)
+               else "让负责的会话来提")
+        raise core.LedgerError("“%s”这一步的负责方是%s，%s 不能请书记员%s；退回请求方，%s" % (node["name"], label, by, what, how))
     return label
 
 
@@ -906,7 +919,7 @@ def confirm_by_default(lg, item_id, node=None):
         waited = (core.now_at() - due).total_seconds() / 3600 + hours
         raise core.LedgerError("#%s 登记了 %s，还没满到期时长 %s（%s）：%s 以后才能按到期默认确认" % (
             item_id, hours_text(waited), hours_text(hours),
-            "org/decisions.md" if source != "默认" else "默认值", due.strftime("%Y-%m-%d %H:%M")))
+            ".solo-lab/org/decisions.md" if source != "默认" else "默认值", due.strftime("%Y-%m-%d %H:%M")))
     option = entry.get("default_option")
     picked = next((o for o in entry.get("options") or [] if o.get("name") == option), None)
     if not picked:
@@ -934,6 +947,106 @@ def decided_note(choice, executor=None, packaged=None):
     return "；".join(parts)
 
 
+# 1.1.8: what a session is to do next is said where it does it. The role text injected into a context is short
+# now, and a step that only the role text named was the one a session left out: it did the step when the output
+# of the command it had just run named it. So a confirmation prints the message that follows from it, as it is to
+# be sent, for the scribe to send or to put into the 【登记回执】; the receipt is how anything the scribe is told
+# reaches the session that asked.
+def step_notice(lg, wid, it, item_id, node, by):
+    """Lines for the scribe once a research task has come to a step: the 【通知】 for the +1 the step belongs to,
+    which names the section of its role file that says how a step is carried. That +1 asked for this
+    confirmation itself (by) when the step before was its own too: then the sentence goes into the receipt.
+    Nothing for a step of the scribe or the researcher, and nothing on other work items. The entry's role file
+    has no such section, so its notice names none."""
+    lead = core.lead_session(lg, wid, it, node) if wid == lg.contract.main_line() else None
+    if not lead:
+        return []
+    said = "%s：研究任务走到“%s”，这一步由你们序列负责。先运行 %sledger.py next %s 看必填什么" % (
+        core.message_head(lg, "notice", item_id, core.fixed_session(lg, "pmo-scribe"), lead), node["name"], core.RUN, item_id)
+    if lead.lower() != core.fixed_session(lg, "pmo-p1").lower():
+        said += "；填字段、挂支撑材料、请书记员确认节点之前，读角色文件的“%s”一节" % core.STEP_SECTION
+    how = ("%s 就是请求方：下面这句写进回执，不另发。" % lead if core.same_session(by, lead) else
+           "给 %s 发下面这条【%s】：" % (lead, lg.spec.term("msg", "notice")))
+    return [how, said + "。"]
+
+
+CROSS_TAKEN = ("需求复述", "承接范围", "预计交付时间")       # what taking a 跨序列需求 on fills in, by the fields' names
+
+
+def cross_answer(lg, item_id, it, by, reason=None):
+    """Lines for the scribe once the receiving +1 has answered a 跨序列需求: taken on (reason None), with the three
+    things it filled in, or handed back, with why. They are the 【通知】 that +1 sends to the +1 the request came
+    from, for the receipt. A request the entry sent is answered to the router: the entry talks to the researcher
+    and the router only, and the inbox hook says so of a message that goes past the router. For the same reason
+    the answer to a request the entry is to take on is the router's to pass on: the router asked for the step in
+    the entry's place and has the receipt, so the 【通知】 is the one it sends to the +1 the request came from."""
+    wid, notice = "cross_request", lg.spec.term("msg", "notice")
+    taker = (orgspec.executor_of(lg.spec, by) or by) if core.SESSION_NAME.match(by or "") else (       # alg-p1 as Alg-p1
+        core.lead_named(lg, lg.text_of(it, "to_sequence")) or "<承接方 +1 的会话名>")
+    sender = (lg.text_of(it, "sender") or "").strip()
+    if not core.SESSION_NAME.match(sender):
+        sender = core.lead_named(lg, lg.text_of(it, "from_sequence")) or "<发起方 +1 的会话名>"
+    entry, router = core.fixed_session(lg, "pmo-p1"), core.fixed_session(lg, "pmo-router")
+    entrys = sender.lower() == entry.lower()
+    taken_by_entry = taker.lower() == entry.lower()
+    to = router if entrys else sender
+    whom = "路由 %s" % to if entrys else "发起方 %s" % to
+    via = "；这条需求是入口发起的，回话交给路由，不直接发给入口" if entrys else ""
+    told, tell, taken, back = taker, "告诉", "接单了", "这条需求不接"
+    if taken_by_entry:                                    # the router passes the entry's answer on
+        told, tell, taken, back = router, "转给", "入口 %s 接单了" % entry, "入口 %s 不接这条需求" % entry
+        via = "；这条需求的承接方是入口，它的答复交给路由转给发起方，入口不直接发"
+    head = core.message_head(lg, "notice", item_id, told, to)
+    if reason is not None:
+        return ["回执里告诉 %s：退回以后把这条需求不接和原因%s%s，发下面这条【%s】%s。" % (told, tell, whom, notice, via),
+                "%s：%s，已退回。原因：%s" % (head, back, core.one_line(reason))]
+    facts = []
+    for name in CROSS_TAKEN:
+        value = core.one_line(lg.text_of(it, name))
+        if value:
+            facts.append("%s：%s" % (name, value[:10] if lg.field(wid, name).get("field_type") == "date" else value))
+    return ["回执里告诉 %s：接单以后把%s%s%s，发下面这条【%s】%s。" % (told, "、".join(CROSS_TAKEN), tell, whom, notice, via),
+            "%s：%s。%s" % (head, taken, "；".join(facts) or "%s见工作项" % "、".join(CROSS_TAKEN))]
+
+
+def decided_lines(lg, item_id, rec):
+    """Lines for the scribe once 决定 is confirmed, from what the registration receipt keeps of the package: the
+    work items it names as affected, whose sessions the router tells; and, for a decision that signs, that the
+    fields its 待签版本 names are written by the scribe when asked. Both go into the receipt. Nothing for a
+    decision registered elsewhere, or one whose package names neither."""
+    lines, notice = [], lg.spec.term("msg", "notice")
+    affected = rec.get("affected") or []
+    if affected:
+        lines.append("受影响的工作项：%s。这一行写进回执：路由 %s 用【%s #%s】告诉负责这些工作项的会话；请求方不是路由的，由它用【%s #%s】转告路由。" % (
+            "、".join("#%s" % i for i in affected), core.fixed_session(lg, "pmo-router"), notice, item_id, notice, item_id))
+    if rec.get("signing"):
+        lines.append("这条决策用来签字。这一行写进回执：决策包“%s”写了签字后要更新的字段的，请求方发【%s】请书记员用 workitem.py update 写进去；"
+                     "正式实验流程第 4 步签字以后冻结的字段不这样改。" % (orgspec.SIGNED, lg.spec.term("msg", "register_request")))
+    return lines
+
+
+def carried_by_entry(lg, executor):
+    """Is the session that carries a decision out the entry? Every session has the scribe archive the decision once
+    it has carried it out, but the entry: it asks the scribe for nothing, and the router has it archived, as the
+    entry's role file says of a decision it carries out itself."""
+    return (executor or "").lower() == core.fixed_session(lg, "pmo-p1").lower()
+
+
+def executor_notice(lg, item_id, executor, it):
+    """Lines for the scribe once a decision a session carries out is decided: the 【通知】 that tells that session
+    what was decided. Who asked for the confirmation is known to the scribe alone (--by says 研究员): when the
+    executor asked, the sentence goes into the receipt. The entry has the router archive the decision, any other
+    session the scribe (carried_by_entry)."""
+    notice = lg.spec.term("msg", "notice")
+    text = core.one_line(lg.text_of(it, core.DECIDED_TEXT)).rstrip("。")
+    then = ("照决定办完，请路由 %s 安排归档，不直接找书记员。" % core.fixed_session(lg, "pmo-router")
+            if carried_by_entry(lg, executor) else "照决定执行完，马上请书记员归档。")
+    return ["给执行方 %s 发下面这条【%s】；它就是请求方的，这句写进回执，不另发。" % (executor, notice),
+            "%s：决策 #%s 定了，你是执行方。%s。%s" % (
+                core.message_head(lg, "notice", item_id, core.fixed_session(lg, "pmo-scribe"), executor), item_id,
+                "决定内容：%s" % text if text else "决定内容见工作项（ledger.py get %s）" % item_id, then)]
+
+
 def confirm_step(lg, item_id, by=None, pairs=None, node=None, decision=None, wid_hint=None, option=None, by_default=None,
                  executor=None):
     it, wid = core.typed_item(lg, item_id, wid_hint)
@@ -949,9 +1062,15 @@ def confirm_step(lg, item_id, by=None, pairs=None, node=None, decision=None, wid
                 raise core.LedgerError("%s 只用在确认决策的“决定”这一步：#%s 是%s，现在是“%s”%s" % (
                     flag, item_id, spec.term("wi", wid), it["state"],
                     "；这一步已经确认过（比如研究员在网页上定的），" + how if wid == "decision" else ""))
-    choice = chosen_option(decision_options(lg, item_id), option, item_id) if deciding and not by_default else None
+    options = decision_options(lg, item_id) if deciding else None
+    choice = chosen_option(options, option, item_id) if deciding and not by_default else None
     if by_default:
         choice = by_default[1]
+    # 1.1.8: the decision has an options table and nothing says which option was picked. A preview lists the table,
+    # so that the scribe adds --option before it applies; applied without it, the output says how to add the record.
+    unpicked = "、".join(o.get("name") or "" for o in options or []) if deciding and choice is None else ""
+    waiting = ((lg.states.get("cross_request") or {}).get("waiting") or {}).get("name")
+    taking = wid == "cross_request" and it is not None and bool(waiting) and it.get("state") == waiting
     who = changed_executor(lg, executor, item_id)
     rec = core.receipt_of(lg, item_id) if deciding else {}
     packaged = core.carried_out_by(rec, lg.text_of(it, "sender")) if deciding else None
@@ -1016,13 +1135,20 @@ def confirm_step(lg, item_id, by=None, pairs=None, node=None, decision=None, wid
         doing = [n for n in after if n["status"] == "doing"]
         print("确认：#%s “%s”完成，现在到“%s”，状态“%s”。" % (
             item_id, cur["name"], "、".join(n["name"] for n in doing) or "流程末尾", state))
-        for n in doing:                                    # the scribe tells whoever the next step belongs to
-            print("“%s”这一步的负责方：%s。" % (n["name"], core.responsible(lg, wid, it, n)[0]))
+        for n in doing:                                    # the scribe tells whoever the next step belongs to;
+            # read off the item as it is now: the session a field names may have been written with this step
+            print("“%s”这一步的负责方：%s。" % (n["name"], core.responsible(lg, wid, it_after, n)[0]))
+            for line in step_notice(lg, wid, it_after, item_id, n, by):
+                print(line)
+        if taking:                                         # a 跨序列需求 taken on: its sender hears what was taken
+            for line in cross_answer(lg, item_id, it_after, by):
+                print(line)
         if deciding:
             settle(lg, item_id, choice, by_default and by_default[0], who, it_after)
             mark_superseded(lg, item_id)
-            if by_default:
-                print("到期默认：照选项“%s”办，执行完请书记员归档。" % choice["name"])
+            if by_default:                                 # the line the scribe reads: who archives it follows the executor
+                print("到期默认：照选项“%s”办，执行完请%s归档。" % (
+                    choice["name"], "路由安排" if carried_by_entry(lg, packaged) else "书记员"))
             if note:                                       # the record of the choice: the receipt has it, a comment says it
                 kept = "回执" if rec else ""                 # registered elsewhere: no receipt here
                 try:
@@ -1031,16 +1157,27 @@ def confirm_step(lg, item_id, by=None, pairs=None, node=None, decision=None, wid
                 except core.LedgerError as e:
                     print("%s。%s评论没写上（%s），用 workitem.py comment %s --text '%s' 补。" % (
                         note, "已记进%s；" % kept if kept else "", str(e)[:160], item_id, note))
+            if unpicked:
+                print("提醒：这条决策有选项表（%s），这次没带 --option，没记下选的是哪个。请求里写了的，补一条评论："
+                      "%sworkitem.py comment %s --text '研究员选的选项：<选项>' --apply。" % (unpicked, core.RUN, item_id))
+            for line in decided_lines(lg, item_id, rec):   # whom the router tells, and what a signature leaves to write
+                print(line)
         if core.sign_slots(lg, wid, cur):              # the step is signed: holds of its returned signing decisions end
             core.release_returned(lg, item_id)
         if wid == "decision" and state == lg.state(wid, "decided"):   # and the decision's 执行方 what was decided
             carried = who or core.carried_out_by(core.receipt_of(lg, item_id), lg.text_of(it, "sender"))
+            if carried and carried != core.RESEARCHER:     # a session: the message that tells it, then who it is
+                for line in executor_notice(lg, item_id, carried, it_after):
+                    print(line)
             if carried:
                 print("执行方：%s。" % carried)
     else:
         print("预览：会确认 #%s 的“%s”（%s）。" % (item_id, cur["name"], cur["key"]))
         if note:
             lg.meegle("comment", "add", "--work-item-id", str(item_id), "--content", "%s %s" % (lg.tag, note), write=True)
+        if unpicked:
+            print("这条决策有选项表：%s。请求里写了研究员选的选项的，照它加 --option '<选项>' 再执行；写的是“%s”的加 --option %s。" % (
+                unpicked, orgspec.NOTHING, orgspec.NOTHING))
     tidy_fields(lg, item_id, it, wid, sets)                # 1.1.6: a link field's versions, each where the new value puts it
 
 
@@ -1106,6 +1243,10 @@ def rollback(lg, item_id, to, reason, by=None, decision=None, wid_hint=None):
         print("现在状态“%s”。被退回的各步重做后再确认。" % state)
         if wid == "decision" and state == ((lg.states.get("decision") or {}).get("pending") or {}).get("name"):
             reopen(lg, item_id)
+        waiting = ((lg.states.get("cross_request") or {}).get("waiting") or {}).get("name")
+        if wid == "cross_request" and it and waiting and it.get("state") == waiting:   # not taken on: its sender hears why
+            for line in cross_answer(lg, item_id, it, by, reason):
+                print(line)
 
 
 def reopen(lg, item_id):
