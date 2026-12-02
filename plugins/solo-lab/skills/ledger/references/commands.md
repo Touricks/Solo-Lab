@@ -333,6 +333,7 @@ python3.12 -I .claude/solo-lab/bin/docs.py append <工作项 ID> --file <交接�
 python3.12 -I .claude/solo-lab/bin/docs.py lesson new [--seq <序列>]
 python3.12 -I .claude/solo-lab/bin/docs.py lesson propose <草稿>
 python3.12 -I .claude/solo-lab/bin/docs.py lesson revise <编号> <草稿>
+python3.12 -I .claude/solo-lab/bin/docs.py lesson source <编号> --text '<出处>' [--from <原来写在哪一栏>]
 python3.12 -I .claude/solo-lab/bin/docs.py lesson decide <编号> --pass --words '<研究员的原话>'
 python3.12 -I .claude/solo-lab/bin/docs.py lesson decide <编号> --reject 信息量不够|事实不对 --words '<研究员的原话>'
 python3.12 -I .claude/solo-lab/bin/docs.py lesson withdraw <编号> --words '<研究员的原话>' | --evidence <链接或路径>
@@ -345,8 +346,9 @@ python3.12 -I .claude/solo-lab/bin/docs.py lesson refresh
 - 经验库放在知识库顶层的“经验库”节点下：待审、否决各一份，各序列研究员审过的各一份“<序列名>经验库”，都是第一次用到时建，回执是 `.solo-lab/packages/sent/lesson-<名字>.json`；节点自己的文档是索引，每次整篇重写。写动作都要 `--apply`，在台账的写入锁里排队。
 - 条目是一个二级标题“<编号> <标题>”加一张两列表，一个字段一行。编号按序列分，`<序列简写>-E<两位序号>`（比如 `Alg-E01`），提的时候编好，挪到哪里都不变。
 - `new`：各序列的 +1 和入口，在自己的草稿目录照模板（`.claude/solo-lab/templates/lesson.md`）生成一份候选草稿，不写飞书；入口要写 `--seq`。
-- `propose`：该序列的 +1，或者入口（草稿里“序列”一行写明）。照模板检查，编号以后追加进待审。+1 提的缺“原来的预期”“推翻它的事实”（带证据链接、文件路径或工作项 ID）“下次该问”任何一样就拒绝；入口提的照样进待审，状态“待补证据”，给那个序列 +1 的收件箱留言请它补齐。证据齐的给入口的收件箱留言：提研究员一次。
+- `propose`：该序列的 +1，或者入口（草稿里“序列”一行写明）。照模板检查，编号以后追加进待审。+1 提的缺“原来的预期”“推翻它的事实”（带证据链接、文件路径或工作项 ID）“下次该问”“出处”任何一样就拒绝；入口提的照样进待审，状态“待补证据”，给那个序列 +1 的收件箱留言请它补齐。证据齐的给入口的收件箱留言：提研究员一次。
 - `revise`：提的会话或该序列的 +1，改待审里的这一条；“待补证据”补齐以后变“待审”，再提醒入口。
+- `source`：提的会话或该序列的 +1，给一条写“出处”（这条经验从哪来），不管它在待审、经验库还是否决里，不用研究员的原话，审查记录写“补出处”。1.1.10 以前提的条目没有这一栏；出处原来写在别的栏目里的，`--from` 写那一栏，同一段文字从那里挪出来。
 - `decide`：该序列的 +1，或者研究员自己的会话，照研究员的原话记。`--pass` 的原话里要有“通过”两个字，挪进“<序列名>经验库”并刷新索引；`--reject` 挪进否决。“待补证据”的不能记。
 - `withdraw`：研究员自己的会话；该序列的 +1 带他的原话；写这条的会话带新证据。从否决挪回待审，研究员再说一次“通过”才进经验库。
 - `overturn`：该序列的 +1，带证据和研究员确认的原话，把一条经验挪进否决，理由“后来被推翻”，刷新索引。

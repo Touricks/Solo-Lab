@@ -281,6 +281,7 @@ def locked(root):
             data, ok = load(root)
             if not ok:
                 raise PoolError("读不出 .claude/state/pool.json；请研究员先看这个文件，不要让会话去改它")
+            data["permits"] = [p for p in data.get("permits", []) if not card_expired(p)]   # 1.1.10: they wait for nobody
             yield data
             save_json(pool_path(root), data)
         finally:
@@ -638,16 +639,24 @@ def permit_for(pool, sid, desk):
 CARD_DAYS = 7                         # a start card nobody clicked is gone from the app after a week
 
 
+def card_expired(p, at=None):
+    """A permit a start card was to bind that nobody clicked for CARD_DAYS: the card is gone from the app, and
+    the permit waits for nobody."""
+    if p.get("via") != "card" or p.get("session_id") or p.get("desk"):
+        return False
+    made = parse_time(p.get("at") or "")
+    return made is not None and ((at or now()) - made).days >= CARD_DAYS
+
+
 def card_permit(pool, name, role, at=None):
     """The permit that waits under a session name for whichever session a start card opens: `pool.py expect
     --card` writes it without a session, since a card has none until the researcher clicks it, and the
-    session's own `pool.py claim --as <name>` binds it. One older than CARD_DAYS waits for nobody."""
+    session's own `pool.py claim --as <name>` binds it. An expired one (card_expired) waits for nobody."""
     if not name:
         return None
     for p in pool["permits"]:
         if p.get("via") == "card" and p.get("name") == name and p.get("role") == role and not (p.get("session_id") or p.get("desk")):
-            made = parse_time(p.get("at") or "")
-            if made is None or ((at or now()) - made).days < CARD_DAYS:
+            if not card_expired(p, at):
                 return p
     return None
 

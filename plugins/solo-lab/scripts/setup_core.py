@@ -1025,6 +1025,9 @@ def where_text(task, ids):
             meegle, "`%s`" % m["project_key"] if m.get("project_key") else "待填（跑 `space.py feishu`）"),
         "- 任务包：飞书知识库空间「%s」%s；发出前的草稿在 `.solo-lab/packages/drafts/<序列>/`。" % (
             wiki, "，space_id `%s`" % w["space_id"] if w.get("space_id") else ""),
+        "- 和工作项无关的资料（讲解、整理之类）：用户要放到飞书、又没说放哪的，建议放在他的个人文档库，他同意了再存"
+        "（`lark-cli docs +create --title <标题> --content @<文件> --doc-format markdown --parent-position my_library --as user`），"
+        "存完把链接给他；和在途任务有关的，照旧用 `docs.py page` 挂到任务下。",
         "- 组织自己的文件都在隐藏目录 `.solo-lab/` 下，路径写全，列目录用 `ls -a`。实验规格、评测协议和需求文档在 `.solo-lab/spec/`，研究任务的流程（每一步谁负责、必填什么）在 `.solo-lab/org/phases.md`。",
         "- 运行记录在 `runs/`：工程序列可以写整个 `runs/`，算法、质量和基础设施各自只写 `runs/<序列>/`。记录格式由算法 +1 在给工程 +1 的跨序列需求包里定，定了以后写进 `runs/README.md`；"
         "每次运行靠运行 ID 记录，运行 ID 写进同序列需求工作项的“运行 ID”字段。",
@@ -1067,6 +1070,7 @@ def shared_mechanics(spec, policy):
         "入口 `%s` 只和研究员、路由往来：研究员的话由入口记下原话、写好转述交给路由 `%s`，路由转给该知道的会话，收到的以原话为准；进展、交付和【%s】发给路由，不发入口。" % (entry, router, spec.term("msg", "decide")),
         "high-risk-write 和带 `--yes` 的飞书命令、在本目录切分支、stash、reset 之类的 git 命令都由研究员执行：把完整命令写给研究员。",
         "知识库、文档和云空间的命令显式带 `--as user`；收发消息和订阅事件带 `--as bot`。",
+        "写日期一律用本机日期，和脚本写的日期一致，不写 UTC 日期。",
         HARD_RULES,
     ])
 

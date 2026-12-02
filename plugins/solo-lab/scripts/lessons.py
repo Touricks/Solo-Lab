@@ -13,6 +13,7 @@ Feishu cannot be read the local copy is shown, read only.
     lesson new [--seq S]                       a candidate draft from the template, in the caller's draft directory
     lesson propose <draft>                     the candidate appended to 待审 with its number
     lesson revise <ID> <draft>                 the candidate in 待审 replaced
+    lesson source <ID> --text T [--from F]     an entry's 出处 written where it is (1.1.10), taken out of field F
     lesson decide <ID> --pass|--reject R --words W   the researcher's decision written down, the entry moved
     lesson withdraw <ID> --words W|--evidence E      a rejected one back to 待审
     lesson overturn <ID> --evidence E --words W      a lesson moved to 否决, 后来被推翻
@@ -43,8 +44,12 @@ NODE = "lessons"
 PENDING, REJECTED = "待审", "否决"
 TEMPLATE = ".claude/solo-lab/templates/lesson.md"
 TITLE_MARK = "经验候选："
-FIELDS = ("适用场景", "触发词", "原来的预期", "推翻它的事实", "下次该问", "检查指南", "默认期望", "有效期")
+SOURCE = "出处"
+# 1.1.10 (problem 50, the researcher's ruling of 2026-12-01): where a lesson came from is a field of its own, written
+# when it is proposed; the 审查记录 stays the script's. An entry written before has no 出处 row and is read as before.
+FIELDS = ("适用场景", "触发词", "原来的预期", "推翻它的事实", "下次该问", "检查指南", "默认期望", "有效期", SOURCE)
 EVIDENCE = ("原来的预期", "推翻它的事实", "下次该问")
+REQUIRED = EVIDENCE + (SOURCE,)
 SEQ, STATE, REASON, RECORD = "序列", "状态", "否决理由", "审查记录"
 WAITING, NEEDS_EVIDENCE = "待审", "待补证据"
 REASONS = ("信息量不够", "事实不对")
@@ -251,12 +256,16 @@ def read_draft(lg, path):
     fields, missing = {}, []
     for name in FIELDS:
         sec = orgspec.section_of(text, name)
+        if sec is None and name == SOURCE:            # a draft from the 1.1.9 template: 出处 still to be written
+            missing.append(name)
+            fields[name] = ""
+            continue
         if sec is None:
             problems.append("缺栏目“%s”" % name)
             continue
         value = " ".join(sec.split())
         if orgspec.empty_text(value):
-            if name in EVIDENCE:
+            if name in REQUIRED:
                 missing.append(name)
                 value = ""
             else:
@@ -353,7 +362,8 @@ def propose(lg, path):
     core.must_be(lg, "提这条经验候选", roles=(lg.spec.rules["entry"]["role"],), seq=seq,
                  why="归%s的候选由%s +1 提；入口提的写明序列" % (lg.spec.term("seq", seq), lg.spec.term("seq", seq)))
     if missing and not entry:
-        raise core.LedgerError("这条候选缺：%s。原来的预期写明出处，推翻它的事实附证据链接、文件路径或工作项 ID，下次该问写成一句问题；补齐了再提。" % "、".join(missing))
+        raise core.LedgerError("这条候选缺：%s。原来的预期写明谁在哪份文档里怎么以为的，推翻它的事实附证据链接、文件路径或工作项 ID，下次该问写成一句问题，"
+                               "“出处”写这条经验从哪来（哪条任务、哪次对话；从别处迁来的写原编号和来历）；补齐了再提。" % "、".join(missing))
     st = load_state(lg)
     if rel in st["drafts"]:
         raise core.LedgerError("草稿 %s 已经提过，是 %s：要改它，运行 %sdocs.py lesson revise %s %s --apply" % (rel, st["drafts"][rel], RUN, st["drafts"][rel], rel))
@@ -376,14 +386,15 @@ def propose(lg, path):
         print("已提经验候选 %s“%s”，在待审里：%s" % (ident, title, pending_url))
     else:
         print("预览：会把经验候选 %s“%s”（%s）追加进待审：%s" % (ident, title, status, pending_url))
+    done = lg.mode == "apply"                         # 1.1.10 (problem 51): a preview says what it would do
     if missing:
         inbox(lg, lead_role(lg, seq), "经验候选 %s“%s”缺证据：%s。请补齐，再运行 docs.py lesson revise %s <草稿> --apply；补齐以前不交研究员审。" % (
             ident, title, "、".join(missing), ident))
-        print("缺证据，状态是“%s”：已请%s +1 补齐，补齐以前不交研究员审。" % (NEEDS_EVIDENCE, lg.spec.term("seq", seq)))
+        print("缺证据，状态是“%s”：%s%s +1 补齐，补齐以前不交研究员审。" % (NEEDS_EVIDENCE, "已请" if done else "会请", lg.spec.term("seq", seq)))
     else:
         tell_entry(lg, ident, title, seq, pending_url)
-        print("已告诉入口：它提研究员一次。研究员说了“%s”或否决，%s +1 运行 %sdocs.py lesson decide %s --pass|--reject <理由> --words '<原话>' --apply" % (
-            PASSED, lg.spec.term("seq", seq), RUN, ident))
+        print("%s入口：它提研究员一次。研究员说了“%s”或否决，%s +1 运行 %sdocs.py lesson decide %s --pass|--reject <理由> --words '<原话>' --apply" % (
+            "已告诉" if done else "会告诉", PASSED, lg.spec.term("seq", seq), RUN, ident))
     refresh_local(lg, [PENDING])
     return ident
 
@@ -416,8 +427,58 @@ def revise(lg, ident, path):
     print(("已改 %s，状态“%s”：%s" if lg.mode == "apply" else "预览：会把待审里的 %s 换成草稿这一版，状态“%s”：%s") % (ident, status, url))
     if was == NEEDS_EVIDENCE and status == WAITING:
         tell_entry(lg, ident, title, seq, url)
-        print("证据补齐了：已告诉入口，它提研究员一次。")
+        print("证据补齐了：%s入口，它提研究员一次。" % ("已告诉" if lg.mode == "apply" else "会告诉"))
     refresh_local(lg, [PENDING])
+    return ident
+
+
+def where_is(lg, ident, seq):
+    """(document name, its link, the entry) for an entry wherever it is: 待审, the sequence's 经验库 or 否决."""
+    for name in (PENDING, library(lg, seq), REJECTED):
+        url = doc_url(lg, name)
+        hit = find(read(lg, url), ident)
+        if hit:
+            return name, url, whole(hit, name)
+    raise core.LedgerError("待审、%s和否决里都没有 %s：先用 %sdocs.py lesson show --pending、--rejected 或 --seq <序列> 看看" % (
+        library(lg, seq), ident, RUN))
+
+
+def write_source(lg, ident, text, take_from=None):
+    """Write an entry's 出处 where it is. An entry proposed before 1.1.10 had no such field, and its source was written
+    into another one: --from names that field, and the same text is taken out of it. Where a lesson came from is
+    no judgment of the researcher's, so his words are not asked for; the 审查记录 says 补出处."""
+    seq = seq_of_id(lg, ident)
+    st = load_state(lg)
+    by = (st["entries"].get(ident) or {}).get("by")
+    core.must_be(lg, "补 %s 的出处" % ident, names=[by] if by and by != core.RESEARCHER else [], seq=seq,
+                 why="由提它的会话或%s +1 来补" % lg.spec.term("seq", seq))
+    text = " ".join((text or "").split())
+    if orgspec.empty_text(text):
+        raise core.LedgerError("--text 写这条经验从哪来：哪条任务、哪次对话；从别处迁来的写原编号和来历")
+    if take_from and take_from not in FIELDS or take_from == SOURCE:
+        raise core.LedgerError("--from 写出处原来写在哪个字段：%s" % "、".join(f for f in FIELDS if f != SOURCE))
+    name, url, hit = where_is(lg, ident, seq)
+    fields = dict(hit["fields"])
+    if take_from:
+        old = fields.get(take_from) or ""
+        if text not in old:
+            raise core.LedgerError("%s 的“%s”里没有这段文字：--text 照它原样写（多出来的空白不算），或者不写 --from" % (ident, take_from))
+        fields[take_from] = re.sub(r"^[\s；;。，,]+|[\s；;，,]+$", "", old.replace(text, "", 1)) or orgspec.NOTHING
+    fields[SOURCE] = text
+    fields[RECORD] = with_record(fields, record_line(lg, "补出处"))
+    ready = name == PENDING and fields.get(STATE) == NEEDS_EVIDENCE and not [
+        f for f in REQUIRED if orgspec.empty_text(fields.get(f) or "")] and EVIDENCE_MARK.search(fields.get("推翻它的事实") or "")
+    if ready:
+        fields[STATE] = WAITING                       # the source was all it lacked
+    h_id, t_id = hit["blocks"]
+    lg.lark("docs", "+update", "--doc", url, "--command", "block_replace", "--start-block-id", h_id, "--end-block-id", t_id,
+            "--doc-format", "markdown", "--content", "-", write=True, stdin=entry_markdown(ident, hit["title"], fields, order_of(name)))
+    print(("已补 %s 的出处（在“%s”里）%s：%s" if lg.mode == "apply" else "预览：会补 %s 的出处（在“%s”里）%s：%s") % (
+        ident, name, "，从“%s”里挪出来" % take_from if take_from else "", url))
+    if ready:
+        tell_entry(lg, ident, hit["title"], seq, url)
+        print("证据齐了，状态改成“%s”：%s入口，它提研究员一次。" % (WAITING, "已告诉" if lg.mode == "apply" else "会告诉"))
+    refresh_local(lg, [name])
     return ident
 
 
@@ -438,7 +499,7 @@ def move(lg, ident, source, target, change, line):
     if there:
         whole(there, target)
     dst_url = ensure_doc(lg, target, INTRO.get(target, LIBRARY_INTRO))
-    missing = [k for k in FIELDS if k not in hit["fields"]]
+    missing = [k for k in FIELDS if k not in hit["fields"] and k != SOURCE]
     if missing:
         raise core.LedgerError("“%s”里 %s 的表格认不出字段（缺%s）：多半是在网页上改过表格。照模板把它的表格改回一个字段一行，再重跑；脚本不猜" % (
             source, ident, "、".join(missing)))
@@ -697,12 +758,12 @@ def list_pending(lg):
     return lines
 
 
-ACTIONS = ("new", "propose", "revise", "decide", "withdraw", "overturn", "show", "list", "refresh")
+ACTIONS = ("new", "propose", "revise", "source", "decide", "withdraw", "overturn", "show", "list", "refresh")
 
 
 def run(lg, args):
     words = list(args.target or [])
-    need = {"propose": 1, "revise": 2, "decide": 1, "withdraw": 1, "overturn": 1}.get(args.action, 0)
+    need = {"propose": 1, "revise": 2, "source": 1, "decide": 1, "withdraw": 1, "overturn": 1}.get(args.action, 0)
     if len(words) != need:
         raise core.LedgerError("lesson %s 后面写%s" % (args.action, {0: "参数，不写位置参数", 1: "一个（编号或草稿）", 2: "编号和草稿"}[need]))
     if args.action == "new":
@@ -711,6 +772,8 @@ def run(lg, args):
         return propose(lg, words[0])
     if args.action == "revise":
         return revise(lg, words[0], words[1])
+    if args.action == "source":
+        return write_source(lg, words[0], args.text, args.take_from)
     if args.action == "decide":
         return decide(lg, words[0], args.passed, args.reject, args.words)
     if args.action == "withdraw":
@@ -735,6 +798,8 @@ def add_parser(sub):
     p.add_argument("--reject", help="否决的理由：%s" % "、".join(REASONS))
     p.add_argument("--words", help="研究员的原话")
     p.add_argument("--evidence", help="证据的链接、文件路径或工作项 ID")
+    p.add_argument("--text", help="出处：这条经验从哪来")
+    p.add_argument("--from", dest="take_from", help="出处原来写在哪个字段")
     p.add_argument("--pending", action="store_true", help="待审的候选")
     p.add_argument("--rejected", action="store_true", help="否决的条目")
     p.add_argument("--index", action="store_true", help="索引")

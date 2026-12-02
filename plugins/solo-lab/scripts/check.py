@@ -496,8 +496,14 @@ def pool_health(target, manifest):
     if missing:
         problems.append("会话池还没开齐：%s 没人认领（共 %d/%d 条认领）；清单见 pool.py open" % (
             "、".join(missing[:8]) + ("等" if len(missing) > 8 else ""), len(set(planned) & set(pl["claims"])), len(planned)))
-    if pl["permits"]:
-        problems.append("有 %d 条预登记还没转正：%s" % (len(pl["permits"]), "、".join(p["name"] for p in pl["permits"])))
+    stale = [p["name"] for p in pl["permits"] if pool.card_expired(p, pool.now())]       # 1.1.10: these wait for nobody
+    waiting = [p["name"] for p in pl["permits"] if not pool.card_expired(p, pool.now())]
+    if waiting:
+        problems.append("有 %d 条预登记还没转正：%s。等这些会话开局认领；不要了的，请研究员在本项目目录里运行 pool.py release <会话名>"
+                        % (len(waiting), "、".join(waiting)))
+    if stale:
+        notes.append("启动卡过了 %d 天没人点，这几条预登记已经作废：%s。会话池下次写入时自动清掉，不用处理"
+                     % (pool.CARD_DAYS, "、".join(stale)))
     over = [r for r, names in held.items() if len(names) > pool.role_limit(policy, r)]
     if over:
         problems.append("超过上限的角色：%s" % "、".join(over))

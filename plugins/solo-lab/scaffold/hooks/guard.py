@@ -217,6 +217,18 @@ LINK_KEYS = ("parent", "under")                       # receipt keys that hold a
 BODY_FLAGS = ("--content", "--markdown", "--text", "--title", "--new-title", "--summary", "--description", "--pattern",
               "--reference-map")
 API_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
+# 1.1.10: a word of a knowledge-base or mail write that still holds a variable or a $(...) the parser could not put
+# in hides where the write goes, or whether the mail goes out. The body text and local file names do not decide that.
+# The flags that say where a document write goes (1.1.10: a list, not a pattern: --doc-format, --obj-type say how).
+TARGET_FLAGS = {"--doc", "--url", "--token", "--node-token", "--obj-token", "--file-token", "--parent-token", "--folder-token",
+                "--space-id", "--wiki-token", "--parent-node-token", "--parent-position", "--location"}
+TARGET_FLAG = re.compile(r"^--(?:target|parent|dest|destination)-")
+# The api calls whose body names where a document goes (a node made or moved, a file copied or imported, a document made
+# in a folder): their --data and --params decide the target. For the others the path does.
+KB_API_BODY = re.compile(r"/open-apis/(?:wiki/v2/spaces/[^/?]+/nodes(?:/[^/?]+/(?:move|copy))?|wiki/v2/tasks|wiki/v2/spaces/[^/?]+/nodes/move_docs_to_wiki"
+                         r"|drive/v1/files/[^/?]+/(?:copy|move)|drive/v1/import_tasks|drive/v1/files/create_folder)(?:[/?]|$)|/open-apis/docx/v1/documents(?:\?|$)")
+UNSEEN_CALL = "（%s）这条飞书命令要做什么看不到（%s 是展开不了的变量、参数或命令替换）；请把命令写全，不要经变量、函数参数或 xargs 传进去。"
+UNSEEN_ARGS = "（%s）这条命令的参数里有展开不了的变量或命令替换（%s），hook 看不到它写到哪里、会不会发出去；请把实际的值直接写进命令。"
 # A value that names a target is one of these, whole: a URL, a path, a bare token. A text with a link in it does not.
 URL = re.compile(r"https?://[^\s/]+(/\S*)?")
 API_PATH = re.compile(r"/?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.:%-]*)+(\?\S*)?")
@@ -321,6 +333,36 @@ def wiki_target(root, c):
     return next((marks[t] for t in sorted(named) if t in marks), None)
 
 
+def unclear_words(inv, c):
+    """(words of a call that are not plain: hidden or with a $ left in, those of them before what the call does,
+    flag names with a $ in them, words that may stand for several words)."""
+    unclear = set(getattr(inv, "hidden", set())) | set(getattr(inv, "murky", set()))
+    pos = c["pos"]
+    try:
+        verb = inv.args.index(pos[1], inv.args.index(pos[0]) + 1) if len(pos) > 1 else len(inv.args)
+    except ValueError:
+        verb = len(inv.args)
+    before = [a for a in inv.args[:verb] if a in unclear]
+    names = [f for f in c["flags"] if "$" in f or fc.QUOTED_DOLLAR in f]
+    return unclear, before, names, set(getattr(inv, "multi", set()))
+
+
+def unseen_args(inv, c, domain):
+    """The words of a lark-cli write that decide where it goes, or whether a mail goes out, and still hold a value the
+    command could steer and the text does not show (the parser lists them in inv.hidden). A mail: its bare words, a
+    flag hidden in a variable. An api call: its path, and its --data and --params when the path is a document's. A
+    document command: its bare words and the flags that name a target; not the body, not a file name or a title."""
+    hidden = set(getattr(inv, "hidden", set())) | set(getattr(inv, "murky", set()))
+    words = list(c["pos"])
+    if domain == "api":
+        _, paths = api_call(inv.args)
+        if any(KB_API_BODY.search(p) for p in paths):
+            words += [v for f in ("--data", "--params") for v in c["flags"].get(f, []) if isinstance(v, str)]
+    elif domain != "mail":
+        words += [v for flag, vs in c["flags"].items() if flag in TARGET_FLAGS or TARGET_FLAG.search(flag) for v in vs if isinstance(v, str)]
+    return [w for w in words if w in hidden]
+
+
 def check_lark(inv, c, who, policy, data, soft, rewritable):
     """1.1.9: a write into the project's knowledge base goes through docs.py, a Feishu message is the entry's;
     every other Feishu write is let through, with --as as the identity rule says (the researcher, 2026-12-01).
@@ -344,6 +386,16 @@ def check_lark(inv, c, who, policy, data, soft, rewritable):
         mail = [p for p in paths if p.startswith(MAIL_PATH)]
         if mail:
             return no_mail(who, data, "rule" if any("/rules" in p for p in mail) else "out"), None
+    unclear, before, flag_names, multi = unclear_words(inv, c)
+    head = [w for w in c["pos"][:2] if w in unclear or "$" in w] + before
+    if head:                                          # 1.1.10: lc() { lark-cli "$@"; }, lark-cli --as ${A[@]} im ...
+        return refuse(who, data, UNSEEN_CALL % (name, "、".join(dict.fromkeys(head)))), None
+    if c["tier"] != "read" and (domain in DOC_DOMAINS or domain in ("api", "mail", "im")) and (flag_names or multi):
+        return refuse(who, data, UNSEEN_ARGS % (name, "、".join(flag_names + sorted(multi))[:200])), None   # --confirm${X}-send, "${A[@]}"
+    if c["tier"] != "read" and (domain in DOC_DOMAINS or domain in ("api", "mail")):
+        hidden = unseen_args(inv, c, domain)
+        if hidden:
+            return refuse(who, data, UNSEEN_ARGS % (name, "、".join(hidden[:3]))), None
     if mail_kind(c):
         return no_mail(who, data, mail_kind(c)), None
     new_args = None
@@ -387,6 +439,10 @@ def check_meegle(inv, c, who, policy, data, soft, rewritable):
     key, pol, name = c["key"], who.pol, who.label
     if c["help"]:
         return Verdict("allow", "查看帮助"), None
+    unclear, before, flag_names, multi = unclear_words(inv, c)
+    head = [w for w in c["pos"][:2] if w in unclear or "$" in w] + before
+    if head or (c["tier"] != "read" and (unclear or flag_names)):
+        return refuse(who, data, UNSEEN_CALL % (name, "、".join(dict.fromkeys(head + flag_names + sorted(unclear)))[:200])), None
     if c["tier"] == "admin":
         return Verdict("deny", "%s 属于登录、诊断上报或配置类命令，只能由研究员本人执行。确实要跑的，" % key + ASK_RESEARCHER), None
     if c["dry_run"]:
@@ -524,6 +580,8 @@ class _Ctx:
     def __init__(self, bodies, cwd, depth):
         self.text, self.bodies, self.cwd, self.depth = "", bodies, cwd, depth
         self.assign = {}
+        self.assigned = {}          # how many times each name is set (1.1.10: _put_in puts in one set once)
+        self.unsteady = set()       # names a for, read, +=, unset or mapfile also sets
         self.dirs = []              # the directories pushd keeps for popd
         self.find_named = None      # inside a find: True when it selects ledger.py, so {} is the script
 
@@ -534,6 +592,21 @@ class _Stdin:
     def __init__(self, texts=(), ledger=False):
         self.texts = [t for t in texts if t is not None]
         self.ledger = ledger        # ledger.py itself: python3 - archive 1 < ledger.py, cat ledger.py | python3 -
+
+
+def _put_in(word, ctx):
+    """word with the variables of the same command put in, when each was set once and nothing else touches it (no
+    for, read, +=, unset): otherwise the word keeps its $, and a ledger script named through it counts as a write."""
+    if "$" not in word:
+        return word
+    state = fc.ShellState()
+    for name, value in ctx.assign.items():
+        if ctx.assigned.get(name) == 1 and name not in ctx.unsteady:
+            state.known[name] = fc.expand(value, state, ctx.cwd)
+    got, split = fc._expand(word, state, ctx.cwd)
+    if not got or len(got) != 1 or "$" in got[0] or split or any(ch.isspace() for ch in got[0]) or fc.GLOB_CHARS.search(got[0]):
+        return word                                   # ARGS="2106 --apply": the shell splits it; keep the $ and its fallback
+    return got[0]
 
 
 def _substitute(payload, ctx):
@@ -647,8 +720,8 @@ def _strip_substitutions(text, ctx):
             i += 2
             continue
         inner = None
-        if text.startswith("$(", i) and not text.startswith("$((", i):
-            depth, j = 1, i + 2
+        if (text.startswith("$(", i) and not text.startswith("$((", i)) or (c in "<>" and text.startswith("(", i + 1) and q is None):
+            depth, j = 1, i + 2                       # 1.1.10: <(...) and >(...) as well
             while j < n and depth:
                 depth += {"(": 1, ")": -1}.get(text[j], 0)
                 j += 1
@@ -730,9 +803,20 @@ def _ledger_write(command, cwd, depth, bodies=None):
         for tok in raw:
             if fc.ASSIGN_RE.match(tok):
                 name, _, value = tok.partition("=")
+                if name.endswith("+"):
+                    ctx.unsteady.add(name[:-1])
+                    continue
                 ctx.assign[name] = value
+                ctx.assigned[name] = ctx.assigned.get(name, 0) + 1
+        words_ = [t for t in raw if not fc.ASSIGN_RE.match(t) and t not in fc.SHELL_KEYWORDS]
+        for k_, w_ in enumerate(words_):              # while read B, printf -v B, getopts o B, declare -n B ...
+            if w_ in ("for", "read", "unset", "mapfile", "readarray", "select", "getopts", "local", "declare", "typeset", "export"):
+                ctx.unsteady.update(x for x in words_[k_ + 1:] if re.fullmatch(r"[A-Za-z_]\w*", x))
+            elif w_ == "-v" and k_ and words_[k_ - 1] == "printf" and k_ + 1 < len(words_):
+                ctx.unsteady.add(words_[k_ + 1])
         seg, _ = fc._drop_redirects(raw)
         argv, wrappers = fc._unwrap(seg)
+        argv = [_put_in(a, ctx) for a in argv]       # 1.1.10: B=.claude/solo-lab/bin; python3 "$B/docs.py" upload ...
         if argv and os.path.basename(argv[0]) in fc.CD_COMMANDS:
             ctx.cwd = fc.change_dir(argv, ctx.cwd, ctx.dirs)
             prev_out, prev_ledger = None, False
@@ -1490,9 +1574,15 @@ def check_bash(data, who, policy, risk, soft, command=None):
     parsed = fc.parse(command, data.get("cwd") or root)
     if parsed.error and parsed.mentions:
         return verdict.merge(refuse(who, data, "命令里用到飞书命令行，但%s；请改成单条简单命令。" % parsed.error))
-    hidden = [o for o in parsed.opaque if "飞书" in o or parsed.mentions]
+    hidden = [o for o in parsed.opaque if "飞书" in o or parsed.mentions] + (parsed.unseen if parsed.mentions else [])
     if hidden:
-        return verdict.merge(refuse(who, data, "看不到实际执行的飞书命令（%s）；请直接写出单条命令。" % "；".join(hidden)))
+        verdict.merge(refuse(who, data, "看不到实际执行的飞书命令（%s）；请直接写出单条命令。" % "；".join(hidden)))
+        for inv in parsed.invocations if not who.researcher else ():    # 1.1.10: a session's refusal also names a
+            judge = check_lark if inv.cli == "lark" else check_meegle          # call it does read and refuses
+            v, _ = judge(inv, fc.classify(inv, risk), who, policy, data, [], False)
+            if v.decision == "deny":
+                verdict.merge(v)
+        return verdict
     if not parsed.invocations:
         return whole(verdict, parsed)
     rewritable = (parsed.simple and len(parsed.invocations) == 1 and data.get("tool_name") == "Bash"
