@@ -153,9 +153,18 @@ python3.12 -I .claude/solo-lab/bin/ledger.py mql <查询名> [--sequence <序列
 - 输出每行是 `#<ID>  <状态>  <名称>`，最后一行“共 N 项。”。`--json` 打印成 JSON，每项有 `work_item_id`、`name`、`work_item_status`。
 - `queue` 的状态一栏写决策走到哪一步：“待决定”；“待决定（已到期，继续等研究员）”，排在最前，是登记满了到期时长又不走到期默认的（不可逆的、执行方是研究员或者要他亲手做事的、定过一次又回滚到待决定的）；或者“待执行”（执行方是研究员，还没归档）。确认“决定”时用 `--executor` 把执行方改成会话的，不再列。每行另带版本（“版本：第 N 版”）、紧急程度、回复期限、执行方、研究员要做的事和主文档链接，版本和后四样取自登记回执，修订以后是新的版本号；`--json` 里是 `stage`、`urgency`、`due`、`executor`、`researcher_action`、`doc`，另有 `version`。`blocked` 每行另带阻塞原因和主文档链接。
 - `queue` 在“共 N 项。”后面另列两样，都不算决策队列里的决策：还没定的简版决策，和等研究员亲手做的研究员待办（和 `query todo` 一样的两栏）。
+- `open`、`cross`、`tasks` 每行另带截止时间，日子过了的写“（已过）”，没填的不列；`--json` 里是 `deadline`。
 - `feedback` 每行另带发出方、类别、处理说明和主文档链接，没填的不列；处理说明有几行的压成一行。主文档链接取自登记回执。`--json` 里是 `sender`、`category`、`handling`、`doc`，处理说明照原样。一条反馈引出的工作项，用 `query source:<反馈 ID>` 列。
 - 每页 50 项，自动翻页，最多翻 20 页。没翻完时打印“提醒：…只读出 N 项（每页 50 项，没翻完）…”，这时结果不全，剩下的到网页上看。
 - `mql` 只打印 MQL，不查。`blocked` 和 `source:<ID>` 每个类型打印一条。
+
+### took：同类工作项实际用了多久
+
+```bash
+python3.12 -I .claude/solo-lab/bin/ledger.py took <研究任务|同序列需求|跨序列需求|决策>
+```
+
+写期限之前先跑：列这个类型最近 10 条已经结束的工作项（研究任务是归档，两类需求是已验收和归档，决策是待执行和归档），每行写 ID、名称、登记日、结束日、用了多久，有截止时间的列出截止时间；最后一行写最短、中位、最长。用了多久从登记回执的 `registered_at` 算到飞书里最后一个完成的节点，决策算到研究员定下（回执的 `decided_at`）；不满一天的写小时或分钟。没有登记回执的不列。本项目还没有结束的同类时，打印“本项目还没有结束的<类型>，按这件事本身要做多久估”。只读，不替你算期限。
 
 ### trace：沿来源工作项往回查
 
@@ -318,6 +327,32 @@ python3.12 -I .claude/solo-lab/bin/docs.py append <工作项 ID> --file <交接�
 
 文件第一行要带自己的会话标签，比如 `[Alg+0]`：每个会话只记自己的交接，写别人的标签会停下。内容追加到主文档末尾，“交接记录”是主文档的最后一节。没建工作项的任务写它的编号，追加到需求包末尾。
 
+### lesson：经验库
+
+```bash
+python3.12 -I .claude/solo-lab/bin/docs.py lesson new [--seq <序列>]
+python3.12 -I .claude/solo-lab/bin/docs.py lesson propose <草稿>
+python3.12 -I .claude/solo-lab/bin/docs.py lesson revise <编号> <草稿>
+python3.12 -I .claude/solo-lab/bin/docs.py lesson decide <编号> --pass --words '<研究员的原话>'
+python3.12 -I .claude/solo-lab/bin/docs.py lesson decide <编号> --reject 信息量不够|事实不对 --words '<研究员的原话>'
+python3.12 -I .claude/solo-lab/bin/docs.py lesson withdraw <编号> --words '<研究员的原话>' | --evidence <链接或路径>
+python3.12 -I .claude/solo-lab/bin/docs.py lesson overturn <编号> --evidence <链接或路径> --words '<研究员的原话>'
+python3.12 -I .claude/solo-lab/bin/docs.py lesson show [--seq <序列>] [--pending] [--rejected] [--index]
+python3.12 -I .claude/solo-lab/bin/docs.py lesson list --pending
+python3.12 -I .claude/solo-lab/bin/docs.py lesson refresh
+```
+
+- 经验库放在知识库顶层的“经验库”节点下：待审、否决各一份，各序列研究员审过的各一份“<序列名>经验库”，都是第一次用到时建，回执是 `.solo-lab/packages/sent/lesson-<名字>.json`；节点自己的文档是索引，每次整篇重写。写动作都要 `--apply`，在台账的写入锁里排队。
+- 条目是一个二级标题“<编号> <标题>”加一张两列表，一个字段一行。编号按序列分，`<序列简写>-E<两位序号>`（比如 `Alg-E01`），提的时候编好，挪到哪里都不变。
+- `new`：各序列的 +1 和入口，在自己的草稿目录照模板（`.claude/solo-lab/templates/lesson.md`）生成一份候选草稿，不写飞书；入口要写 `--seq`。
+- `propose`：该序列的 +1，或者入口（草稿里“序列”一行写明）。照模板检查，编号以后追加进待审。+1 提的缺“原来的预期”“推翻它的事实”（带证据链接、文件路径或工作项 ID）“下次该问”任何一样就拒绝；入口提的照样进待审，状态“待补证据”，给那个序列 +1 的收件箱留言请它补齐。证据齐的给入口的收件箱留言：提研究员一次。
+- `revise`：提的会话或该序列的 +1，改待审里的这一条；“待补证据”补齐以后变“待审”，再提醒入口。
+- `decide`：该序列的 +1，或者研究员自己的会话，照研究员的原话记。`--pass` 的原话里要有“通过”两个字，挪进“<序列名>经验库”并刷新索引；`--reject` 挪进否决。“待补证据”的不能记。
+- `withdraw`：研究员自己的会话；该序列的 +1 带他的原话；写这条的会话带新证据。从否决挪回待审，研究员再说一次“通过”才进经验库。
+- `overturn`：该序列的 +1，带证据和研究员确认的原话，把一条经验挪进否决，理由“后来被推翻”，刷新索引。
+- 挪动在锁里按编号读飞书上的原文，先写进目标、再删掉原处；中途停了重跑，目标里已经有的不再写，只删原处。表格在网页上被改得认不出字段的，命令停下点名，不猜。
+- `show` 先读飞书，读不了打印本地副本，开头写明是哪个时间的副本、只读；`--pending` 连研究员在待审文档上的批注一起列。`list --pending` 只读本地副本，打印待审的条数和标题；`ledger.py query queue` 也把它们列在决策队列后面。本地副本在 `.solo-lab/lessons/`，每次飞书写成功以后刷新。`refresh` 在研究员手工改过飞书上的文档以后重建索引和本地副本。
+
 ### brief：简版决策
 
 ```bash
@@ -401,7 +436,7 @@ python3.12 -I .claude/solo-lab/bin/ledger.py query todo
 
 ### 谁写飞书任务
 
-飞书任务只由 `todo.py` 写。会话直接运行 lark-cli 的任务写命令会被 hook 拒绝：所有会话用的是研究员一个飞书账号，飞书分不出勾是谁打的，会话能自己打勾就等于能替他报完成。提醒研究员有任务要做是入口的事，飞书不给他推送：`add` 通知入口，入口在对话里告诉他，他来谈时列出还没做的。
+研究员待办的飞书任务只由 `todo.py` 写。hook 不拦 lark-cli 的任务写命令，靠这条规则：直接改会和本地记录对不上，而且所有会话用的是研究员一个飞书账号，飞书分不出勾是谁打的，会话能自己打勾就等于能替他报完成。提醒研究员有任务要做是入口的事，飞书不给他推送：`add` 通知入口，入口在对话里告诉他，他来谈时列出还没做的。
 
 ## 写工作项的命令（workitem.py）
 

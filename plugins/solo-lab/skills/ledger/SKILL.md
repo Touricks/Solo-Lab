@@ -30,9 +30,10 @@ python3.12 -I .claude/solo-lab/bin/ledger.py query queue               # 决策�
 python3.12 -I .claude/solo-lab/bin/ledger.py query todo                # 等研究员亲手做的研究员待办；他在飞书任务里打了勾、还没对账的单列
 python3.12 -I .claude/solo-lab/bin/ledger.py query blocked             # 阻塞原因非空的研究任务和需求，每行带阻塞原因和主文档链接
 python3.12 -I .claude/solo-lab/bin/ledger.py query verifying           # 待验收的同序列需求
-python3.12 -I .claude/solo-lab/bin/ledger.py query open --sequence alg # 进行中的同序列需求，只看算法序列
+python3.12 -I .claude/solo-lab/bin/ledger.py query open --sequence alg # 进行中的同序列需求，只看算法序列；open、cross、tasks 每行带截止时间，过了的标“已过”
 python3.12 -I .claude/solo-lab/bin/ledger.py query cross               # 进行中的跨序列需求
 python3.12 -I .claude/solo-lab/bin/ledger.py query tasks               # 没归档的研究任务
+python3.12 -I .claude/solo-lab/bin/ledger.py took 同序列需求            # 写期限之前先看：本项目最近 10 条结束了的同类工作项各用了多久，和最短、中位、最长
 python3.12 -I .claude/solo-lab/bin/ledger.py query recent              # 近 7 天更新过的同序列需求
 python3.12 -I .claude/solo-lab/bin/ledger.py query source:<工作项 ID>   # 由某个工作项引出的工作项
 python3.12 -I .claude/solo-lab/bin/ledger.py trace <工作项 ID>          # 沿来源工作项往回查
@@ -247,7 +248,7 @@ python3.12 -I .claude/solo-lab/bin/workitem.py archive 2103
 - 做没做成由提出的会话照“做完怎么算数”核对，脚本只核对两边对得上。别的会话听到研究员说做完了，告诉入口，不自己跑 `done`。
 - 建错的、不做了的工作项归档不了，请研究员在网页上终止，也记成研究员待办：`--for <工作项 ID> --text '在网页上终止 #<工作项 ID>'`。
 - 查：`ledger.py query todo` 列等他做的，每行带着报完成的命令；他已经打勾、飞书项目还没更新的，单列成“已打勾，等对账”。`ledger.py query queue` 在决策队列后面也列。查询只读不写。还没写上飞书的只在 `pool.py show` 里。
-- 飞书任务只由 `todo.py` 写。会话直接运行 lark-cli 的任务写命令会被 hook 拒绝：所有会话用的是研究员一个账号，会话能自己打勾就等于能替他报完成。
+- 研究员待办的飞书任务只由 `todo.py` 写。hook 不拦 lark-cli 的任务写命令，靠这条规则：所有会话用的是研究员一个账号，会话能自己打勾就等于能替他报完成，直接改也会和本地记录对不上。
 
 ## 确认之前脚本自己核对什么
 

@@ -61,6 +61,8 @@ import project_paths  # noqa: E402
 # PMO-p0-router and PMO-p0-ledger (the scribe).
 # A name from before 1.1.0 is read where an old message, package or work item still carries one (current_name).
 OPENING_RE = re.compile(r"^\s*认领\s*([a-z]+-p1)\s*[（(]\s*会话名\s*[：:]?\s*([A-Za-z]+-[pP][0-2][\w-]*)\s*[)）]")
+# 1.1.9: the researcher takes a claim back into the session he types in, the whole message this one line.
+TAKE_BACK_RE = re.compile(r"^\s*接回\s*[：:]?\s*([A-Za-z]+-[pP][0-2][\w-]*)\s*[。.]?\s*$")
 FIXED_WORDS = ("router", "ledger")
 NAME_RE = re.compile(r"^([A-Za-z]+)-[pP](?:(1)|(0)-(router|ledger|\d+(?:-\d{1,2})?))$")
 NAME_IN_TEXT = r"[A-Za-z]+-[pP](?:1(?![\w-])|0-(?:router|ledger)(?![\w-])|[0-2]-\d+(?:-\d{1,2}(?!\d))?)"
@@ -68,7 +70,6 @@ FORMER_NAME = re.compile(r"^([A-Za-z]+)-[pP]([12])-(\d+)$")
 # A work item ID, or the number of a task without a work item (1.1.0: a closed task, 执行), <ID>-<n>.
 ITEM_IN_TEXT = r"\d{3,}(?:-\d{1,2}(?![\d-]))?"
 HEADER_LINES = 5                      # a message header starts one of the first non-empty lines
-REATTACH_WINDOW = datetime.timedelta(seconds=60)
 STALE_BUSY = datetime.timedelta(minutes=15)
 FOCUS_IDLE = datetime.timedelta(minutes=30)
 OFFLINE_LONG = datetime.timedelta(hours=24)
@@ -89,7 +90,7 @@ ITEMS_SHOWN = 20
 BYPASS_MODES = ("bypassPermissions", "dontAsk")
 DESK_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
-LIST_KEYS = ("permits", "pending", "tombstones", "refills", "reattach", "todos")
+LIST_KEYS = ("permits", "pending", "tombstones", "refills", "todos")    # a "reattach" list left by 1.1.8 is not read (1.1.9)
 DICT_KEYS = ("owners", "focus", "wake")
 
 
@@ -171,7 +172,7 @@ POOL_VERSION = 2                      # 2: sessions are named as 1.1.0 names the
 
 def empty():
     return {"version": POOL_VERSION, "claims": {}, "permits": [], "pending": [], "tombstones": [], "owners": {},
-            "refills": [], "focus": {}, "reattach": [], "todos": [], "wake": {}}
+            "refills": [], "focus": {}, "todos": [], "wake": {}}
 
 
 def save_json(path, obj):
@@ -701,12 +702,6 @@ def fixed_name(policy, role):
     return (policy["agents"].get(role) or {}).get("fixed_session")
 
 
-def cleared(root, claim):
-    """The claim's recorded session ended with /clear (SessionEnd reason clear, not resumed since)."""
-    st = load_session(root, claim.get("session_id") or "")
-    return st.get("status") == "offline" and st.get("ended_reason") == "clear"
-
-
 def consume_refill(pool, role):
     for r in pool["refills"]:
         if r.get("role") == role:
@@ -734,11 +729,12 @@ def promote(pool, policy, permit, sid, desk, at=None):
         name = fixed
         if name in pool["claims"]:
             return None, "会话名 %s 已被占用" % name
-    elif not name or name in pool["claims"]:
+    elif name in pool["claims"]:                     # 1.1.9: a name that is held is not swapped for a free one
+        return None, "会话名 %s 已有认领；要换会话，研究员先 release 旧的；要开新的 +0，换一个空着的会话名" % name
+    elif not name:
         n = 1
         while slot_name(pol, n) in pool["claims"]:
             n += 1
-        note = "会话名 %s 已被占用，改用 %s" % (name, slot_name(pol, n))
         name = slot_name(pol, n)
     claim = {"name": name, "short": short_name(name), "role": role, "session_id": sid,
              "desk": desk or permit.get("desk"), "claimed_at": stamp(at), "via": permit.get("via"),
@@ -780,23 +776,23 @@ def promote_session(root, policy, sid, desk, how):
     return claim
 
 
-def reattach(root, name, sid, desk=None, how="desk"):
-    """A claim moves to a new session ID: its desktop ID after /clear or a resume, or a /clear pairing."""
-    old = None
+def reattach(root, name, sid, desk, how, still=None):
+    """The claim `name` moves to session sid, its desktop ID kept (1.1.9): after the desktop app cleared the
+    context (how desk, at SessionStart; see may_reattach) or when the researcher said so in that session (how
+    researcher). Under the lock the claim must still record this desktop ID and another session, sid must hold
+    no claim, and still(claim) must hold. Returns the claim, or None and nothing changed."""
     try:
         with locked(root) as pool:
             claim = pool["claims"].get(name)
-            if not claim:
+            if (not claim or not desk or claim.get("desk") != desk or claim.get("session_id") == sid
+                    or claim_by_session(pool, sid) or (still and not still(claim))):
                 return None
             old = claim.get("session_id")
             claim["session_id"] = sid
-            if desk:
-                claim["desk"] = desk
             claim["reattached_at"] = stamp()
-            pool["reattach"] = [r for r in pool["reattach"] if r.get("name") != name]
     except (PoolError, OSError):
         return None
-    log_event(root, {"event": "reattach", "how": how, "name": name, "old_session_id": old, "session_id": sid})
+    log_event(root, {"event": "reattach", "how": how, "name": name, "old_session_id": old, "session_id": sid, "desk": desk})
     mark_claimed(root, sid, claim)
     return claim
 
@@ -819,10 +815,13 @@ class Identity:
     def __init__(self, role, pol, origin, name=None, researcher=False, claim=None, conflict=None):
         self.role, self.pol, self.origin, self.name = role, pol, origin, name
         self.researcher, self.claim, self.conflict = researcher, claim, conflict
+        self.reattached = False                      # this call moved the claim to the session (1.1.9)
 
     @property
     def label(self):
-        return self.name or self.role
+        """What a message calls the caller: its session name, or what kind of caller it is (1.1.9: until then the
+        researcher's own session read "（researcher）" in its prompts)."""
+        return self.name or ORIGIN_LABEL.get(self.origin) or self.role
 
 
 def scribe_ok(pool, policy, claim):
@@ -842,11 +841,21 @@ def claim_identity(policy, pool, claim):
     return Identity(role, pol, "claim", claim.get("name"), False, claim)
 
 
-def may_reattach(root, claim, data):
-    """A claim found only by desktop ID moves to this session only at this session's
-    SessionStart after /clear, when the claim's own session ended with /clear."""
-    return (data.get("hook_event_name") == "SessionStart" and data.get("source") == "clear"
-            and cleared(root, claim))
+def may_reattach(root, claim, data, sid):
+    """1.1.9: a claim found by this session's desktop ID alone moves to it at its SessionStart when the claim's
+    session is offline and this one started fresh (startup or clear, not resume). The desktop app clears a
+    context by stopping the session's process and starting a new one at the next message, with a new session ID
+    and the same desktop ID, source startup; the old one's SessionEnd has marked it offline by then. A desktop
+    session runs one process at a time, so a second one with its ID while the first runs is one started inside
+    it (claude in its Bash), which stays a desk conflict; resumed later, its source is resume. How the old one
+    ended is not looked at: the app reports a clear as other."""
+    return (data.get("hook_event_name") == "SessionStart" and (data.get("source") or "startup") in ("startup", "clear")
+            and claim.get("session_id") != sid and offline(root, claim))
+
+
+def offline(root, claim):
+    """The claim's session ended: its SessionEnd marked it offline."""
+    return load_session(root, claim.get("session_id") or "").get("status") == "offline"
 
 
 def identify(data, policy, root, env=None, promote_permits=True):
@@ -864,13 +873,15 @@ def identify(data, policy, root, env=None, promote_permits=True):
     pool, ok = load(root)
     if not ok:
         return Identity("unknown", policy["default_agent"], "pool_unreadable")
-    claim = claim_by_session(pool, sid)
+    claim, moved = claim_by_session(pool, sid), False
     if claim is None:
         other = claim_by_desk(pool, desk)
         if other is not None:
-            if not (promote_permits and may_reattach(root, other, data)):
+            if promote_permits and may_reattach(root, other, data, sid):
+                claim = reattach(root, other["name"], sid, desk, "desk", lambda c: may_reattach(root, c, data, sid))
+            if claim is None:
                 return Identity("desk_conflict", policy["default_agent"], "desk_conflict", conflict=other.get("name"))
-            claim = reattach(root, other["name"], sid, desk) or other
+            moved = True
             pool, _ = load(root)
     if claim is None:
         permit = permit_for(pool, sid, desk)
@@ -881,7 +892,9 @@ def identify(data, policy, root, env=None, promote_permits=True):
             return Identity(permit.get("role"), no_write(agents.get(permit.get("role"), policy["default_agent"])),
                             "permit", permit.get("name"))
     if claim:
-        return claim_identity(policy, pool, claim)
+        who = claim_identity(policy, pool, claim)
+        who.reattached = moved
+        return who
     pend = pending_for(pool, sid)
     if pend:
         return Identity(pend[0].get("role"), no_write(agents.get(pend[0].get("role"), policy["default_agent"])),
@@ -922,6 +935,35 @@ def opening_permit(root, policy, sid, desk, prompt):
     if claim:
         mark_claimed(root, sid, claim)
     return claim, note
+
+
+def take_back(root, policy, sid, desk, text):
+    """1.1.9: the researcher's "接回 <会话名>" in a session whose claim did not move to it after a clear, because the
+    old process left no end (the app was quit by force, say). The claim moves when this session holds none and
+    the claim records this session's desktop ID; whether the old one is offline is not asked: he says so.
+    (claim, None), (None, why not) with nothing changed, or (None, None) when text is not that line."""
+    m = TAKE_BACK_RE.match(text or "")
+    if not m:
+        return None, None
+    name = canonical(policy, m.group(1)) or m.group(1)
+    pl, ok = load(root)
+    why = None
+    if not ok:
+        why = "认领表 .claude/state/pool.json 读不出来，接不回 %s。" % name
+    elif claim_by_session(pl, sid):
+        why = "本会话已经是 %s，不用接回。" % claim_by_session(pl, sid)["name"]
+    elif name not in pl["claims"]:
+        why = "认领表里没有 %s：它的认领已经释放，或者名字写错了。要重新开这个角色，照开局句或预登记重新认领。" % name
+    elif not desk or pl["claims"][name].get("desk") != desk:
+        why = ("%s 的认领记的不是本会话的桌面会话 ID，接不回来：它属于另一个会话。换了新会话的，研究员先运行 pool.py release %s，"
+               "再照开局句或预登记重新认领。" % (name, name))
+    claim = None if why else reattach(root, name, sid, desk, "researcher")
+    if not why and not claim:
+        why = "没接上 %s：认领表刚刚变了，用 pool.py show 核对以后再说一次。" % name
+    if why:
+        log_event(root, {"event": "reattach_refused", "how": "researcher", "name": name, "session_id": sid,
+                         "desk": desk or None, "note": why})
+    return claim, why
 
 
 # -------------------------------------------------------------- messages
@@ -1608,7 +1650,9 @@ def append_inbox(root, role, msg):
 
 ORIGIN_LABEL = {"researcher": "研究员的会话", "desk_conflict": "和已认领会话共用桌面会话 ID 的进程",
                 "tombstone": "已释放认领的会话", "permit": "还没转正的会话", "pending": "还没转正的会话",
-                "pool_unreadable": "认领表读不出时的会话"}
+                "pool_unreadable": "认领表读不出时的会话", "outside": "别的目录的会话"}
+# 1.1.9: what a command only the researcher runs says to anyone else who is not a pool session.
+RESEARCHER_HERE = "只许研究员做的命令，要在本项目目录里开的会话或终端里运行"
 
 
 def sender_label(me, origin):
@@ -1627,8 +1671,11 @@ def load_policy(root):
 
 
 def caller(root, policy):
-    """(claim, origin) of the session running this script, from its Bash environment. A desktop ID
-    whose claim belongs to another running session counts as a desk conflict, not as that claim."""
+    """(claim, origin) of the session running this script, from its Bash environment. A desktop ID whose
+    claim belongs to another session counts as a desk conflict, not as that claim: the hook moves a claim to
+    the session after a clear, at its SessionStart. A session the project's hooks have never seen (1.1.9: no
+    status file of it under .claude/state/sessions/) was opened in another directory and only cd'ed here: it is
+    not the researcher's (origin outside). A process without a session ID is a terminal, and is."""
     sid = os.environ.get(SESSION_ENV) or ""
     desk = os.environ.get(DESK_ENV) or ""
     pl, ok = load(root)
@@ -1637,15 +1684,16 @@ def caller(root, policy):
     claim = claim_by_session(pl, sid)
     if claim:
         return claim, "claim"
-    other = claim_by_desk(pl, desk)
-    if other:
-        return (other, "claim") if cleared(root, other) else (None, "desk_conflict")
+    if claim_by_desk(pl, desk):
+        return None, "desk_conflict"
     if permit_for(pl, sid, desk):
         return None, "permit"
     if pending_for(pl, sid):
         return None, "pending"
     if tombstoned(pl, sid, desk):
         return None, "tombstone"
+    if sid and not os.path.isfile(session_file(root, sid)):
+        return None, "outside"
     return None, "researcher"
 
 

@@ -10,6 +10,10 @@
                                             carry it out) and 紧急程度; blocked with 阻塞原因; both with the
                                             main document, and a decision's 回复期限, 执行方 and 研究员要做的事,
                                             kept in the registration receipt
+                                            open, cross and tasks with each item's 截止时间, 已过 once it passed
+    ledger.py took <type>                   the last ten items of a type (研究任务, 同序列需求, 跨序列需求, 决策) that
+                                            ended, each from its registration to its end, and the shortest, median
+                                            and longest of them: what a session looks at before it writes a deadline
     ledger.py mql <name> [--sequence s]     print the MQL only
     ledger.py trace <ID>                    follow 来源工作项 upwards
     ledger.py status <ID>                   print the 状态包 section of the main document
@@ -36,6 +40,7 @@ import orgspec  # noqa: E402
 import pool  # noqa: E402
 import ledger_core as core  # noqa: E402
 import project_paths  # noqa: E402
+import lessons  # noqa: E402
 
 def step_lines(lg, wid, it, node, nodes, item_id="<任务 ID>"):
     """What `next` shows for the node an item is at. 1.1.8: a step of a research task that still lacks a link
@@ -89,7 +94,7 @@ def next_step(lg, item_id):
     if reason:
         lines.append("  阻塞中（%s 起）：%s" % ((lg.text_of(it, "blocked_since") or "?")[:10], reason))
     return "\n".join(lines)
-SHOWN = (("urgency", "紧急程度"), ("due", "回复期限"), ("executor", orgspec.EXECUTOR),
+SHOWN = (("urgency", "紧急程度"), ("due", "回复期限"), ("deadline", "截止时间"), ("executor", orgspec.EXECUTOR),
          ("researcher_action", orgspec.RESEARCHER_ACTION), ("blocked_reason", "阻塞原因"),
          ("sender", "发出方"), ("category", "类别"), ("handling", "处理说明"), ("doc", "主文档"))
 # 1.1.8, query feedback: every 反馈, the archived ones too, each with who said it (导师 or 研究员), its 类别 and
@@ -134,6 +139,13 @@ def shown_fields(lg, name, rows):
             doc = core.receipt_of(lg, r.get("work_item_id")).get("doc")
             if doc:
                 r["doc"] = doc
+        return rows
+    if name in ("open", "cross", "tasks"):              # 1.1.9: the 截止时间, and whether it passed
+        key = lg.key_of(core.QUERIES[name][0], "due")
+        for r in rows:
+            day = day_of(r.pop(key, None)) if key else None
+            if day:
+                r["deadline"] = day.isoformat() + ("（已过）" if day < datetime.date.today() else "")
         return rows
     if name not in ("queue", "blocked"):
         return rows
@@ -248,7 +260,104 @@ def query(lg, name, sequence=None, as_json=False):
             print("\n还没定的简版决策（不是工作项，不进决策队列；研究员来谈时列在决策清单后面）：\n" + "\n".join(waiting))
         if name == "queue":                            # 1.1.6: and what he is to do by hand
             print_todos(lg)
+            waiting = lessons.pending_lines(lg.root)
+            if waiting:                                # 1.1.9: the 经验库 candidates waiting for his “通过”, from the local copy
+                print("\n待审的经验候选（不是工作项；研究员明确说“通过”才进经验库，来谈时列在后面）：\n" + "\n".join(waiting))
     return rows
+
+
+def day_of(value):
+    """The day a date field holds: the space gives it in milliseconds, or as text. Read in this machine's time zone:
+    the scripts write UTC noon, the web page the midnight of the account's zone, which is the researcher's."""
+    text = str(value or "").strip()
+    if text.isdigit():
+        return datetime.datetime.fromtimestamp(int(text) / 1000).date()
+    m = re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})", text)
+    try:
+        return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+    except ValueError:
+        return None
+
+
+# 1.1.9, problem 40: a deadline is written from what the project's items of the kind took, not from a figure in an
+# example (the researcher, 2026-11-30: guide the model, do not fix what it expects). `took` lists facts and works
+# nothing out: the ten items of a type that ended last, each from its registration (the receipt's registered_at)
+# to the last node finished in the space, a decision to the time the researcher decided (decided_at).
+TOOK = {"research_task": ("archived",), "same_seq": ("accepted", "archived"), "cross_request": ("accepted", "archived"),
+        "decision": ("decided", "archived")}
+TOOK_SHOWN = 10
+
+
+def took_type(lg, kind):
+    names = {lg.spec.term("wi", wid): wid for wid in TOOK}
+    wid = names.get(kind) or (kind if kind in TOOK else None)
+    if not wid:
+        raise core.LedgerError("没有类型“%s”；写 %s" % (kind, "、".join(names)))
+    return wid
+
+
+def ended_at(lg, wid, item_id, rec):
+    """When an item ended: a decision when the researcher decided, a node flow when its last node was finished."""
+    if wid == "decision":
+        return aware(pool.parse_time(rec.get("decided_at")))
+    try:
+        nodes = lg.flow_nodes(item_id) or []
+    except core.LedgerError:
+        return None
+    done = [int(n["finished_at"]) for n in nodes if n.get("status") == "finished" and str(n.get("finished_at") or "").isdigit()]
+    return datetime.datetime.fromtimestamp(max(done) / 1000).astimezone() if done else None
+
+
+def aware(at):
+    return at.astimezone() if at and at.tzinfo is None else at
+
+
+def span(seconds):
+    if seconds < 3600:
+        return "%d 分钟" % max(1, round(seconds / 60))
+    if seconds < 86400:
+        return "%d 小时" % round(seconds / 3600)
+    return ("%.1f" % (seconds / 86400)).rstrip("0").rstrip(".") + " 天"
+
+
+def took(lg, kind):
+    """`ledger.py took <type>`: what the items of a type that ended last took. Reads only."""
+    wid = took_type(lg, kind)
+    cn = lg.spec.term("wi", wid)
+    due = lg.key_of(wid, "due")
+    states = [lg.state(wid, s) for s in TOOK[wid]]
+    mql = core._select(lg, wid, "`work_item_status` IN (%s)" % ", ".join("'%s'" % s for s in states), [k for k in (due, "updated_at") if k])
+    if lg.mode == "offline":
+        print(mql)
+        return []
+    rows = core.query_all(lg, mql)
+    rows.sort(key=lambda r: (int(str(r.get("updated_at") or 0)) if str(r.get("updated_at") or 0).isdigit() else 0,
+                             int(r.get("work_item_id") or 0)), reverse=True)
+    out = []
+    for r in rows:
+        if len(out) >= TOOK_SHOWN:
+            break
+        rec = core.receipt_of(lg, r.get("work_item_id"))
+        start = aware(pool.parse_time(rec.get("registered_at")))
+        end = ended_at(lg, wid, r.get("work_item_id"), rec) if start else None
+        if start and end:
+            out.append((end, start, r))
+    if not out:
+        print("本项目还没有结束的%s，按这件事本身要做多久估。" % cn)
+        return []
+    out.sort(key=lambda x: x[0], reverse=True)
+    print("本项目最近 %d 条结束了的%s（从登记到%s）：" % (len(out), cn, "研究员定下" if wid == "decision" else "最后一个节点完成"))
+    seconds = []
+    for end, start, r in out:
+        sec = max(0, (end - start).total_seconds())
+        seconds.append(sec)
+        deadline = day_of(r.get(due)) if due else None
+        print("#%s  %s  登记 %s  结束 %s  用了 %s%s" % (r.get("work_item_id"), r.get("name", ""), start.date().isoformat(), end.date().isoformat(),
+                                                    span(sec), "  截止 %s" % deadline.isoformat() if deadline else ""))
+    seconds.sort()
+    mid = seconds[len(seconds) // 2] if len(seconds) % 2 else (seconds[len(seconds) // 2 - 1] + seconds[len(seconds) // 2]) / 2
+    print("最短 %s，中位 %s，最长 %s。" % (span(seconds[0]), span(mid), span(seconds[-1])))
+    return [r for _, _, r in out]
 
 
 def digest(lg, item_id):
@@ -582,6 +691,7 @@ def main(argv=None):
     p = sub.add_parser("mql"); p.add_argument("name"); p.add_argument("--sequence")
     p = sub.add_parser("trace"); p.add_argument("id")
     p = sub.add_parser("status"); p.add_argument("id")
+    p = sub.add_parser("took"); p.add_argument("kind", help="工作项类型的中文名：研究任务、同序列需求、跨序列需求、决策")
     p = sub.add_parser("settled")
     p.add_argument("--task", help="只看这条研究任务下的：它自己和所属研究任务是它的决策")
     p.add_argument("--sequence", help="只看这个序列的，写标识或中文名")
@@ -620,6 +730,8 @@ def run_command(lg, args):
         status(lg, args.id)
     elif args.cmd == "settled":
         settled(lg, args.task, args.sequence, args.keyword, args.cards, args.into, args.all)
+    elif args.cmd == "took":
+        took(lg, args.kind)
 
 
 if __name__ == "__main__":

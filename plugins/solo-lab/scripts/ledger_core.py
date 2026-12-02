@@ -58,7 +58,7 @@ QUERIES = {
     "feedback": ("feedback", None, [], None, "全部反馈，含已归档的"),
 }
 QUERY_NAMES = ["queue", "blocked", "verifying", "open", "cross", "tasks", "recent", "feedback"]
-READ_COMMANDS = ("get", "next", "query", "mql", "trace", "status", "settled")
+READ_COMMANDS = ("get", "next", "query", "mql", "trace", "status", "settled", "took")
 TRUE_WORDS = {"是", "true", "True", "1", "yes", "要"}
 FALSE_WORDS = {"否", "false", "False", "0", "no", "不要"}
 RESEARCHER = "研究员"
@@ -258,8 +258,11 @@ class Ledger:
         self.nodes = wiki.get("nodes") or {}
         self.tenant = wiki.get("tenant_domain")
         self.caller, self.origin = who(root)        # the session that runs the script; None for the researcher's own
-        # the researcher's own session of a pooled project signs as itself (1.1.6: it was taken for the scribe)
-        own = RESEARCHER_TAG if self.caller is None and self.origin == "researcher" else "[PMO-ledger]"
+        # the researcher's own session of a pooled project signs as itself (1.1.6: it was taken for the scribe), and a
+        # session that holds no claim as what it is (1.1.9: one opened in another directory signed as the scribe)
+        own = "[PMO-ledger]"
+        if self.caller is None and self.origin in pool.ORIGIN_LABEL:
+            own = RESEARCHER_TAG if self.origin == "researcher" else "[%s]" % pool.ORIGIN_LABEL[self.origin]
         self.tag = (self.caller or {}).get("tag") or os.environ.get("SOLO_LAB_TAG", own)
         self.planned = []
         self._me = None
@@ -895,8 +898,9 @@ class Sheet(Draft):
 
 # ------------------------------------------------------------- receipts
 # Receipts in .solo-lab/packages/sent/ that are not a registration's: a delivery, an upload before its registration, a
-# step's output document, a note for the researcher (1.1.2). <ID>.json and its like are registrations.
-OTHER_RECEIPTS = ("reply-", "upload-", "attach-", "brief-", "page-")
+# step's output document, a note for the researcher (1.1.2), a document of the 经验库 (1.1.9). <ID>.json and its like are
+# registrations.
+OTHER_RECEIPTS = ("reply-", "upload-", "attach-", "brief-", "page-", "lesson-")
 
 
 def brief_receipts(lg):
@@ -1916,6 +1920,8 @@ def must_be(lg, what, names=(), roles=(), seq=None, why="", any_claim=False):
     if me is None:
         if lg.origin in (None, "researcher"):
             return
+        if lg.origin == "outside":                     # 1.1.9: a session opened in another directory
+            raise LedgerError("%s不能%s：在本项目目录里开的会话或终端里运行。" % (pool.ORIGIN_LABEL[lg.origin], what))
         raise LedgerError("%s不能%s：先认领会话（pool.py claim），认领表有疑问的请研究员用 pool.py show 核对。" % (
             pool.ORIGIN_LABEL.get(lg.origin, "未认领的会话"), what))
     if any_claim or any(same_session(me.get("name"), n) for n in names) or me.get("role") in roles \
@@ -2175,7 +2181,9 @@ def _select(lg, wid, cond, extra=()):
 # labelled. The entry lists query queue when the researcher comes back, each decision with who carries
 # it out and what the researcher must do by hand. feedback (1.1.8) shows who said it and how it was resolved:
 # 类别 and 处理说明 are no contract slots and are found by name, like every field outside the contract.
-QUERY_FIELDS = {"queue": ("urgency",), "feedback": ("sender", "类别", "处理说明")}
+# open, cross and tasks (1.1.9, problem 43) show the 截止时间 of the types that have one, so that a deadline that
+# passed is seen where the router and the +1s look.
+QUERY_FIELDS = {"queue": ("urgency",), "feedback": ("sender", "类别", "处理说明"), "open": ("due",), "cross": ("due",), "tasks": ("due",)}
 
 
 def receipt_of(lg, item_id):

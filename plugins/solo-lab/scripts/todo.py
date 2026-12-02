@@ -255,6 +255,8 @@ def may(root, policy, proposer):
     me, origin = pool.caller(root, policy)
     by = pool.sender_label(me, origin)
     if me is None:
+        if origin == "outside":
+            return "%s不能改研究员待办的状态：%s" % (pool.ORIGIN_LABEL[origin], pool.RESEARCHER_HERE), by
         return (None, by) if origin in (None, "researcher") else ("%s不能改研究员待办的状态：先认领会话（pool.py claim）" % pool.ORIGIN_LABEL.get(origin, "未认领的会话"), by)
     if me.get("role") == policy.get("entry_role") or core.same_session(me.get("name"), proposer or ""):
         return None, by

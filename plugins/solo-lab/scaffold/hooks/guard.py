@@ -5,9 +5,11 @@ Reads the hook input JSON on stdin and answers Bash, Monitor, Edit, Write,
 NotebookEdit, Agent and AskUserQuestion calls, and the desktop app's terminal and turn
 wrap-up tools (mcp__<server>__run_in_terminal, mcp__<server>__wrap_up), based on
 policy.json and lark-risk.json in this directory. Two kinds of checks:
-- hard rules guard data: only the one claimed scribe session writes Feishu (and nobody
-  while two scribes are claimed), the evaluation protocol's files stay read-only, high-risk and
-  --yes Feishu commands are the researcher's, the hooks, settings, role definitions
+- hard rules guard data: only the one claimed scribe session writes the work items (and nobody
+  while two scribes are claimed), the project's knowledge base is written through docs.py alone and
+  Feishu messages are sent by the entry alone (1.1.9: the knowledge base is known by the space, nodes
+  and documents written down locally, and every other Feishu write is let through), the evaluation
+  protocol's files stay read-only, high-risk and --yes Feishu commands are the researcher's, the hooks, settings, role definitions
   and claims under .claude/ are not edited, Agent calls carry no name, pool sessions
   do not dispatch the scribe with the Agent tool, do not switch branches, stash or
   pull in the shared directory, and claim, pre-register and release only as allowed.
@@ -59,7 +61,7 @@ import pool  # noqa: E402
 import project_paths  # noqa: E402
 
 TMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
-POLICY_VERSION = 14
+POLICY_VERSION = 15
 
 
 def glob_regex(pattern):
@@ -162,7 +164,7 @@ def as_needed(policy, c):
     return None
 
 
-DOC_DOMAINS = ("docs", "wiki", "drive", "markdown")      # where documents live: written through docs.py only (1.1.0)
+DOC_DOMAINS = ("docs", "wiki", "drive", "markdown")      # where documents live: what is in the knowledge base goes through docs.py
 # What a session does with a command only the researcher runs (1.1.6: a 研究员待办 says what, why and when it counts as done).
 ASK_RESEARCHER = ("把它记成一条研究员待办：python3.12 -I .claude/solo-lab/bin/todo.py add --text '<完整命令>' "
                   "--why '<为什么要跑，不跑会卡住什么>' --done-when '<跑完怎么算数>'。")
@@ -170,9 +172,159 @@ AS_HINT = {"user": "知识库、文档和云空间的命令用研究员身份，
            "bot": "收发消息和订阅事件用机器人身份，带 --as bot"}
 NO_SUBCOMMAND = ("看不出这条 %s 命令的子命令，没法判断它是读还是写：把子命令和参数直接写出来，查看帮助用 --help。"
                  "它只是一段文字的话（比如写在双引号里的反引号之间），改用单引号，免得 shell 把它当命令执行。")
+DOCS_PY = ("知识库里的文档只经文档脚本写：上传用 docs.py upload，修订用 docs.py revise，要研究员读的支撑材料用 docs.py page，"
+           "状态包和交接记录用 docs.py status-block、append，简版决策用 docs.py brief。"
+           "被新版换下的字段文档不用删，书记员填字段时会挂到新版下面；确实要删的，记成研究员待办（todo.py add）。")
+IM_PATH = "/open-apis/im/"
+# 1.1.9, the researcher's ruling of 2026-12-01: mail that goes out, and a change of the mailbox's rules (one can
+# forward the mail away for good), are messages: no session runs them, the entry neither, a subagent neither; the
+# researcher's own session is asked. A draft and a read are let through. +draft-send, +send-receipt, +rule-create and
+# +rule-update are high-risk writes in the catalog, and stay denied with them.
+MAIL_PATH = "/open-apis/mail/"
+MAIL_DRAFTS = ("mail +send", "mail +reply", "mail +reply-all", "mail +forward")      # these send only with --confirm-send
+MAIL_OUT = ("mail +share-to-chat", "mail +draft-send", "mail +send-receipt", "mail user_mailbox.drafts send")
+MAIL_RULES = ("mail +rule-", "mail user_mailbox.rules ")
+NO_MAIL = {"send": "（%s）不能发飞书邮件：邮件以研究员的身份对外发出，会话都不跑。草稿可以存（去掉 --confirm-send）；要发，告诉研究员，由他本人发。",
+           "out": "（%s）不能发飞书邮件：邮件以研究员的身份对外发出，会话都不跑。要发，告诉研究员，由他本人发。",
+           "rule": "（%s）不能改邮箱规则：规则长期生效，能把研究员的邮件自动转走，会话都不改。要改，告诉研究员，由他本人改。"}
+# In the researcher's own session the hook asks: the words say what he is about to approve.
+MAIL_ASK = {"send": "这条命令会以你的身份发出邮件，确认是你要发的再批准。",
+            "out": "这条命令会以你的身份对外发出邮件或把邮件转进群里，确认是你要发的再批准。",
+            "rule": "这条命令会改你的邮箱规则，规则长期生效，确认是你要改的再批准。"}
+
+
+def mail_kind(c):
+    """send, out or rule for a lark-cli call that sends mail or changes the mailbox's rules; None otherwise. A
+    read never does (+rule-list, +rule-get); the four send commands do only with --confirm-send."""
+    key = c["key"]
+    if c["tier"] == "read":
+        return None
+    if key in MAIL_DRAFTS:
+        return "send" if any(str(v).lower() != "false" for v in c["flags"].get("--confirm-send", [])) else None
+    if key.startswith(MAIL_RULES):
+        return "rule"
+    return "out" if key in MAIL_OUT else None
+
+
+def no_mail(who, data, kind):
+    return refuse(who, data, MAIL_ASK[kind] if who.researcher else NO_MAIL[kind] % who.label)
+
+
+# The token in a Feishu link: what follows /wiki/space/, /wiki/ or /docx/.
+WIKI_LINK = re.compile(r"/(?:wiki/space|wiki|docx)/([A-Za-z0-9_-]+)")
+LINK_KEYS = ("parent", "under")                       # receipt keys that hold a bare node token (or a work item ID)
+# What a command writes, not where: a body that links a document of the knowledge base does not write into it.
+BODY_FLAGS = ("--content", "--markdown", "--text", "--title", "--new-title", "--summary", "--description", "--pattern",
+              "--reference-map")
+API_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
+# A value that names a target is one of these, whole: a URL, a path, a bare token. A text with a link in it does not.
+URL = re.compile(r"https?://[^\s/]+(/\S*)?")
+API_PATH = re.compile(r"/?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.:%-]*)+(\?\S*)?")
+TOKEN = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+def wiki_marks(root):
+    """{token: what it is} for the project's knowledge base as it is written down here (1.1.9): the space and the
+    nodes of .solo-lab/feishu/ids.json, and the documents and parent nodes in the receipts under
+    .solo-lab/packages/sent/. Nothing is asked of Feishu: a target that is not written down here is let through."""
+    marks = {}
+    for path, rec in receipts(os.path.join(root, project_paths.HOME, "packages", "sent")):
+        doc = next((v for v in (rec.get("doc"), rec.get("docx")) if isinstance(v, str) and v), None)
+        name = "文档 %s" % doc if doc else os.path.relpath(path, root)
+        for value in strings(rec):
+            for token in WIKI_LINK.findall(value):
+                marks.setdefault(token, name)
+        for key in LINK_KEYS:
+            value = rec.get(key)
+            if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]+", value) and not value.isdigit():
+                marks.setdefault(value, "节点 %s（%s 的上一级）" % (value, name))
+    wiki = (fc.load_json(os.path.join(root, project_paths.HOME, "feishu", "ids.json"), {}) or {}).get("wiki") or {}
+    for key, node in (wiki.get("nodes") or {}).items():           # the skeleton nodes' names win over a receipt's link
+        if isinstance(node, dict):
+            for token in (node.get("node_token"), node.get("obj_token")):
+                if isinstance(token, str) and token:
+                    marks[token] = "节点“%s”" % (node.get("title") or key)
+    if wiki.get("space_id"):
+        marks[str(wiki["space_id"])] = "知识空间（space_id %s）" % wiki["space_id"]
+    return marks
+
+
+def receipts(sent):
+    for base, _, files in os.walk(sent):
+        for name in sorted(files):
+            if name.endswith(".json"):
+                rec = fc.load_json(os.path.join(base, name))
+                if isinstance(rec, dict):
+                    yield os.path.join(base, name), rec
+
+
+def strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from strings(v)
+
+
+def arg_tokens(value):
+    """The tokens one argument names: a JSON value's strings, each read the same way; a whole URL or path, its
+    segments (a Feishu link's token among them); a bare token, itself. A text that only mentions a link (a body, a
+    summary, a sentence in a JSON field) names nothing: it does not say where the command writes."""
+    text = value.strip()
+    if text[:1] and text[0] in "{[":
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            return set()
+        out = set()
+        for inner in strings(parsed):
+            out |= arg_tokens(inner)
+        return out
+    url = URL.fullmatch(text)
+    if url:
+        text = url.group(1) or ""
+    if url or API_PATH.fullmatch(text):
+        return {part for part in re.split(r"[?#]", text)[0].split("/") if part}
+    return {text} if TOKEN.fullmatch(text) else set()
+
+
+def api_call(args):
+    """(method, paths) of `lark-cli api ...` as lark-cli takes it: the first word that names a method, wherever the
+    flags put it, and every word that is a URL or a path, each with /open-apis/ in front as lark-cli puts it on a
+    path that lacks it."""
+    words = [a for a in args[1:] if a and not a.startswith("-")]
+    method = next((w.upper() for w in words if w.upper() in API_METHODS), "")
+    paths = []
+    for w in words:
+        url = URL.fullmatch(w)
+        path = (url.group(1) or "/") if url else w if API_PATH.fullmatch(w) else None
+        if path is not None:
+            path = "/" + re.split(r"[?#]", path)[0].lstrip("/")
+            paths.append(path if path.startswith("/open-apis/") else "/open-apis" + path)
+    return method, paths
+
+
+def wiki_target(root, c):
+    """What of the knowledge base a command names, or None: any of its values, positional or behind a flag other
+    than the body's (BODY_FLAGS), that is a token written down in wiki_marks."""
+    values = [v for v in c["pos"][1:] if isinstance(v, str)] + [
+        v for flag, vs in c["flags"].items() if flag not in BODY_FLAGS for v in vs if isinstance(v, str)]
+    named = set()
+    for value in values:
+        named |= arg_tokens(value)
+    if not named:
+        return None
+    marks = wiki_marks(root)
+    return next((marks[t] for t in sorted(named) if t in marks), None)
 
 
 def check_lark(inv, c, who, policy, data, soft, rewritable):
+    """1.1.9: a write into the project's knowledge base goes through docs.py, a Feishu message is the entry's;
+    every other Feishu write is let through, with --as as the identity rule says (the researcher, 2026-12-01).
+    High-risk writes and --yes stay the researcher's."""
     key, pol, name = c["key"], who.pol, who.label
     if c["help"]:
         return Verdict("allow", "查看帮助"), None
@@ -182,6 +334,18 @@ def check_lark(inv, c, who, policy, data, soft, rewritable):
         return Verdict("deny", "%s 是 high-risk-write，只能由研究员本人执行。" % key + ASK_RESEARCHER), None
     if c["dry_run"]:
         return Verdict("allow", "--dry-run 只预览"), None
+    domain = c["pos"][0] if c["pos"] else ""
+    if domain == "api":                               # the catalog takes every api call for a write, GET included
+        method, paths = api_call(inv.args)
+        if method in ("GET", "HEAD"):
+            return Verdict("allow", "只读命令"), None
+        if any(p.startswith(IM_PATH) for p in paths):
+            return refuse(who, data, "（%s）不能用 lark-cli api 写飞书消息：只有入口能发消息，用 im +messages-send、im +messages-reply。" % name), None
+        mail = [p for p in paths if p.startswith(MAIL_PATH)]
+        if mail:
+            return no_mail(who, data, "rule" if any("/rules" in p for p in mail) else "out"), None
+    if mail_kind(c):
+        return no_mail(who, data, mail_kind(c)), None
     new_args = None
     need = as_needed(policy, c)
     if need and c["as"] != need:
@@ -197,11 +361,16 @@ def check_lark(inv, c, who, policy, data, soft, rewritable):
         return Verdict("allow", "%s 在 %s 的写入白名单里" % (key, name)), new_args
     if not c["pos"]:
         return refuse(who, data, NO_SUBCOMMAND % "lark-cli"), None
-    if c["pos"][0] in DOC_DOMAINS:
-        return refuse(who, data, "（%s）不能直接执行写命令 %s。建文档谁都能做，但只经文档脚本：上传用 docs.py upload，修订用 docs.py revise，"
-                                 "要研究员读的支撑材料用 docs.py page，状态包和交接记录用 docs.py status-block、append，简版决策用 docs.py brief。"
-                                 "被新版换下的字段文档不用删，书记员填字段时会挂到新版下面；确实要删的，记成研究员待办（todo.py add）。" % (name, key)), new_args
-    return refuse(who, data, "（%s）不能执行写命令 %s：这个角色没有这条飞书写命令。" % (name, key)), new_args
+    if domain in DOC_DOMAINS or domain == "api":
+        hit = wiki_target(project_root(data), c)
+        if hit:
+            return refuse(who, data, "（%s）这条命令写的是项目知识库里的%s。%s" % (name, hit, DOCS_PY)), new_args
+        return Verdict("allow", "%s 写的不是项目知识库" % key), new_args
+    if domain == "im":
+        if who.role == policy.get("entry_role"):
+            return refuse(who, data, "（%s）不能执行写命令 %s：飞书消息用 im +messages-send、im +messages-reply 发。" % (name, key)), new_args
+        return refuse(who, data, "（%s）不能执行飞书消息的写命令：只有入口能发消息。" % name), new_args
+    return Verdict("allow", "%s 不是知识库和消息的写命令" % key), new_args
 
 
 def to_the_scribe(who, policy, ask):
@@ -245,10 +414,10 @@ def check_meegle(inv, c, who, policy, data, soft, rewritable):
 
 
 # settled reads the space; its --into writes the section of a draft of the session that runs it, a local file
-LEDGER_READS = {"", "get", "next", "query", "mql", "trace", "status", "settled", "-h", "--help"}
+LEDGER_READS = {"", "get", "next", "query", "mql", "trace", "status", "settled", "took", "-h", "--help"}
 # The subcommands of docs.py and of workitem.py, every one a write (each takes --apply); a test holds both sets
 # to the scripts' own argparse subcommands, so a new command cannot be left out of the hook again.
-LEDGER_DOC_WORDS = {"upload", "accept", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief"}
+LEDGER_DOC_WORDS = {"upload", "accept", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief", "lesson"}
 WORKITEM_WORDS = {"register", "reply", "confirm", "rollback", "update", "comment", "archive"}
 LEDGER_WRITE_WORDS = LEDGER_DOC_WORDS | WORKITEM_WORDS
 _WORDS = "|".join(re.escape(w) for w in sorted(LEDGER_WRITE_WORDS, key=len, reverse=True))
@@ -1032,7 +1201,8 @@ def check_pool_command(data, who, policy, root, command):
         if who.origin == "tombstone":
             return Verdict("deny", "本会话的认领已经释放；要重新认领，请研究员或开它的会话重新预登记。")
         if who.origin == "desk_conflict":
-            return Verdict("deny", "本会话和已认领的 %s 共用一个桌面会话 ID（可能是从那个会话里起的进程），不能认领。" % who.conflict)
+            return Verdict("deny", "本会话和已认领的 %s 共用一个桌面会话 ID（可能是从那个会话里起的进程），不能认领。"
+                                   "清空上下文以后会自动接回；没接回的，请研究员在本会话里说“接回 %s”。" % (who.conflict, who.conflict))
         return Verdict("deny", "（%s）不能认领。" % who.label)
     if sub == "expect":
         role = flag_value(args, "--role") or ""

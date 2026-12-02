@@ -32,6 +32,8 @@ goes by the session that ran them (1.1.8): the entry hands to the router what th
     docs.py brief <draft|link> --words W    his answer, written back into the document (--promote 是|否)
     docs.py brief <draft|link> --package    the 决策包 a decided one is promoted with, as a draft
     docs.py ensure-node <key> | all         create knowledge-base nodes such as feedback or archive/alg
+    docs.py lesson <action> ...             the 经验库 (1.1.9): candidates, the researcher's decisions on them, the
+                                            sequences' lessons and their index; see lessons.py
 
 Work items are written with workitem.py, the ledger is read with ledger.py; what the three share is in
 ledger_core.py.
@@ -50,8 +52,11 @@ import orgspec  # noqa: E402
 import project_paths  # noqa: E402
 import space  # noqa: E402
 import ledger_core as core  # noqa: E402
+import lessons  # noqa: E402
 
 RUN = "python3.12 -I .claude/solo-lab/bin/"
+# 1.1.9: where an expectation is overturned, the +1 that sees it proposes a lesson
+LESSON_HINT = "交付包的偏差里有被事实推翻的预期，用 %sdocs.py lesson new --apply 提一条经验候选。" % RUN
 
 
 def is_entry(lg):
@@ -420,6 +425,7 @@ def accept(lg, ref, result, note=None):
         core.save_json(path, task)
         print("验收：#%s %s，结论记在需求包末尾。%s" % (ref, result, "这件活了结了。" if ACCEPT_WORDS[result] else
                                            "告诉承接的会话改好以后交付包写下一版，再运行 docs.py upload。"))
+        print(LESSON_HINT)
     else:
         print("预览：会在 #%s 的需求包末尾记一行验收结论（%s）。" % (ref, result))
 
@@ -1579,6 +1585,7 @@ def main(argv=None):
     p.add_argument("--replace", action="store_true", help="文档在网页上被改过也覆盖")
     p.add_argument("--apply", action="store_true")
     p = sub.add_parser("ensure-node"); p.add_argument("key"); p.add_argument("--apply", action="store_true")
+    lessons.add_parser(sub)
     return core.run(ap, argv, run_command)
 
 
@@ -1603,6 +1610,8 @@ def run_command(lg, args):
         relink(lg, args.id)
     elif args.cmd == "brief":
         brief(lg, args.file, args.doc, args.words, args.promote, args.package, args.replace)
+    elif args.cmd == "lesson":
+        lessons.run(lg, args)
     elif args.cmd == "ensure-node":
         if args.key == "all":
             ensure_all_nodes(lg)

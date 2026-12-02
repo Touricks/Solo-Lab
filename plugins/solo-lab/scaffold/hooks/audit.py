@@ -76,7 +76,7 @@ def finish_claim(data, policy, root, command):
     done = []
     with pool.locked(root) as pl:
         for pend in pool.pending_for(pl, sid):
-            if pend.get("kind") in ("attach", "desk"):
+            if pend.get("kind") in ("attach", "desk"):     # 1.1.9: a claim moves to another session in the hooks alone
                 claim = pl["claims"].get(pend.get("name"))
                 other = pool.claim_by_desk(pl, pend.get("desk"))
                 if claim and other not in (None, claim):
@@ -84,11 +84,6 @@ def finish_claim(data, policy, root, command):
                 elif claim and pend["kind"] == "desk" and claim.get("session_id") == sid:
                     claim["desk"] = pend.get("desk") or claim.get("desk")
                     done.append(("desk", claim["name"], None))
-                elif claim and pend["kind"] == "attach" and pool.cleared(root, claim):   # only after /clear
-                    claim["session_id"] = sid
-                    if pend.get("desk"):
-                        claim["desk"] = pend["desk"]
-                    done.append(("attach", claim["name"], None))
                 pl["pending"].remove(pend)
                 continue
             permit = pool.permit_for(pl, None, pend.get("desk")) or pool.permit_for(pl, sid, None)
@@ -98,7 +93,7 @@ def finish_claim(data, policy, root, command):
             done.append(("claim" if claim else "claim_refused", (claim or permit).get("name"), note))
     for kind, name, note in done:
         pool.log_event(root, {"event": kind, "how": "two-step", "session_id": sid, "name": name, "note": note})
-        if kind in ("claim", "attach"):
+        if kind == "claim":
             pool.mark_claimed(root, sid, {"name": name})
 
 

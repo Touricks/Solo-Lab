@@ -220,8 +220,6 @@ claude plugin install solo-lab@solo-lab
 
 插件更新以后，请初始化会话重跑一次 `init --apply`，再退出并重开 Claude Desktop。有的版本还要改任务文件或飞书空间。每一版要做什么，写在[使用说明](docs/使用说明.md)的“升级和检查”一节；每一版改了什么，见[更新记录](CHANGELOG.md)。
 
-升到 1.1.8 的顺序不一样：这一版动了项目目录的布局，要先停会话池、再升插件，升完也先不重开应用，共九步。做完以前不要让会话接着干活。
-
 ## 更多文档
 
 | 文档 | 内容 |
@@ -237,4 +235,4 @@ claude plugin install solo-lab@solo-lab
 
 ## 插件版本
 
-v1.1.8
+v1.1.9

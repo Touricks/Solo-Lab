@@ -114,7 +114,7 @@ def binding_doc(spec, contract, ids, snap, problems=None, notes=(), changes=(), 
     readback = [
         ["project_key", "有" if m.get("project_key") else "缺", "跑 `space.py feishu --live --apply`：按 `.solo-lab/task.json` 里的空间名精确查找"],
         ["simple_name", "有" if m.get("simple_name") else "缺", "同上；工作项链接要用它"],
-        ["研究员的 open_id", "有" if lark.get("researcher_open_id") else "缺", "同上：从 `lark-cli whoami` 读；没有它，飞书私聊监听不启动，研究员待办也建不了飞书任务"],
+        ["研究员的 open_id", "有" if lark.get("researcher_open_id") else "缺", "同上：从 `lark-cli whoami` 读；没有它，研究员待办建不了飞书任务"],
         ["飞书任务清单", "有" if (lark.get("todo_tasklist") or {}).get("guid") else "缺",
          "同上：按“<空间名> 研究员待办”找，没有就新建；登录要带飞书任务的读写权限，缺了重新登录"],
         ["知识空间 space_id", "有" if wiki.get("space_id") else "缺", "先在已有的知识空间里找（名字可能不一样），确认没有再建，再重跑 `space.py feishu --live --apply`"],
@@ -253,7 +253,7 @@ def read_back(spec, contract, ids, task_feishu, maps, switch=None, old_snap=None
         if oid:
             lark["researcher_open_id"] = oid
         else:
-            print("提醒：lark-cli whoami 里没有用户身份的 open_id；飞书私聊监听不会启动")
+            print("提醒：lark-cli whoami 里没有用户身份的 open_id；研究员待办建不了飞书任务")
     # 1.1.6: the Feishu tasklist the researcher's tasks go into, one for the project. Found by its name, made
     # when there is none; a run that made it without getting its guid back finds it the next time.
     name = "%s 研究员待办" % (m.get("space_name") or wanted)

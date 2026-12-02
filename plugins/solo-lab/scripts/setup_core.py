@@ -33,8 +33,8 @@ SCAFFOLD = os.path.join(PLUGIN_ROOT, "scaffold")
 TEMPLATES = os.path.join(PLUGIN_ROOT, "skills", "packages", "assets")
 DEFAULT_MODELS = {"p1": "opus", "p0": "opus", "pmo-p1": "fable"}
 REQUIRED_SEQUENCES = ("pmo", "quality")
-BIN_SCRIPTS = ("orgspec.py", "ledger_core.py", "ledger.py", "docs.py", "workitem.py", "route.py", "notify.py", "todo.py", "space.py",
-               "pool.py", "pool_cmd.py", "project_paths.py", "onboarding.py")
+BIN_SCRIPTS = ("orgspec.py", "ledger_core.py", "ledger.py", "docs.py", "lessons.py", "workitem.py", "route.py", "notify.py", "todo.py",
+               "space.py", "pool.py", "pool_cmd.py", "project_paths.py", "onboarding.py")
 HOOK_SCRIPTS = ("guard.py", "audit.py", "instances.py", "inbox.py", "feishu_cmd.py")
 SHARED_HOOK_SCRIPTS = ("pool.py", "project_paths.py")     # kept in scripts/, copied into the hooks too (pool.py loads the other)
 # comms writes for readers other than the researcher: its +0s are opened when the first piece is due
@@ -73,6 +73,7 @@ READ_ALLOW = [
     "Bash(python3.12 -I .claude/solo-lab/bin/ledger.py status *)",
     "Bash(python3.12 -I .claude/solo-lab/bin/ledger.py settled *)",
     "Bash(python3.12 -I .claude/solo-lab/bin/ledger.py mql *)",
+    "Bash(python3.12 -I .claude/solo-lab/bin/ledger.py took *)",
     "Bash(python3.12 -I .claude/solo-lab/bin/space.py snapshot *)",
     "Bash(python3.12 -I .claude/solo-lab/bin/space.py bind *)",
     "Bash(python3.12 -I .claude/solo-lab/bin/space.py check *)",
@@ -468,7 +469,7 @@ POOL_ALLOW = ["Bash(python3.12 -I .claude/solo-lab/bin/onboarding.py *)"] + [
                                          "route.py audit", "route.py cross", "notify.py send", "notify.py focus")]
 SCRIBE_ALLOW = ["Bash(python3.12 -I .claude/solo-lab/bin/%s.py %s *)" % (script, w) for script, words in (
     ("workitem", ("register", "reply", "confirm", "rollback", "update", "comment", "archive")),
-    ("docs", ("upload", "accept", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief"))) for w in words]
+    ("docs", ("upload", "accept", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief", "lesson"))) for w in words]
 POOL_HOOK_EVENTS = ("Stop", "StopFailure", "Notification", "PermissionRequest", "PermissionDenied", "PostCompact")
 # The desktop app's terminal panel tool runs shell commands outside the Bash tool. A matcher with
 # regex characters is an unanchored regex, so it gets its own anchored group.
@@ -1035,7 +1036,7 @@ HARD_RULES = ("hook 只拦两类事：会损坏数据的，和研究员多半不
               "用编辑工具改评测协议的只读路径（质量序列的会话和研究员自己的会话例外：改动弹窗要研究员确认，bypass 和 dontAsk 模式下也拒绝），"
               "high-risk-write 和带 `--yes` 的飞书命令，派发时带 `name`，用 Agent 工具派书记员，不照规定写法的认领、预登记和释放，第二条入口或书记员认领。"
               "在研究员自己的会话里弹窗询问、在别的会话里拒绝：书记员以外的会话写工作项（`workitem.py` 和 `meegle` 的写命令），"
-              "任何会话直接敲 `lark-cli` 的文档写命令（写文档只经 `docs.py`，每个认领的会话都能运行，该谁做的由脚本核对），"
+              "任何会话直接敲 `lark-cli` 写项目知识库的命令（往知识库写只经 `docs.py`，每个认领的会话都能运行，该谁做的由脚本核对），入口以外的会话写飞书消息，任何会话发飞书邮件或改邮箱规则（草稿可以存），"
               "在共享工作区里切分支、stash、reset 或 pull，释放认领。"
               "不可逆事项清单（`.solo-lab/org/org.md`）里的命令、删改文件的 shell 命令，hook 都不拦，权限照 Claude Code 自己的检查。规矩不变，靠规则、每轮提示和包检查："
               "清单里的事要先有研究员批准的决策，待定决策“冻结的动作”谁都不做，评测协议的只读路径和 `.claude/` 下的文件用 shell 命令也不许改。"
@@ -1060,7 +1061,8 @@ def shared_mechanics(spec, policy):
         "此后研究员在你的会话里明确要求（“补位”“再开一个 alg-p0”）时照表开。人手不够时运行 `pool.py refill <角色>` 记一条补位请求，"
         "开这个角色的会话在同一轮提一张启动卡；研究员在那个会话里点一下才开，不会自动开。",
         "走流程的五类工作项，它们的字段、节点和评论只由唯一认领的书记员 `%s` 写（`workitem.py`），研究员待办由 `todo.py` 写；"
-        "建文档谁都能做，各会话用 `docs.py` 上传和修订，回执记下作者，让它生效由书记员填字段。"
+        "建文档谁都能做：往项目知识库写只经 `docs.py`，各会话用它上传和修订，回执记下作者，让它生效由书记员填字段；"
+        "飞书消息只有入口发；飞书邮件谁都不发、邮箱规则谁都不改，草稿可以存，要发告诉研究员；别的飞书写操作用 lark-cli 直接写，身份照规则带 `--as`。"
         "派给 +0 的封闭任务（执行关系）不建工作项，按“上级工作项 ID-序号”编号（比如 2101-3），在消息抬头里和工作项 ID 一样用。每一步谁负责、必填什么，以飞书空间为准：`ledger.py next <工作项 ID>` 现读。" % scribe,
         "入口 `%s` 只和研究员、路由往来：研究员的话由入口记下原话、写好转述交给路由 `%s`，路由转给该知道的会话，收到的以原话为准；进展、交付和【%s】发给路由，不发入口。" % (entry, router, spec.term("msg", "decide")),
         "high-risk-write 和带 `--yes` 的飞书命令、在本目录切分支、stash、reset 之类的 git 命令都由研究员执行：把完整命令写给研究员。",
@@ -1426,8 +1428,8 @@ PLUGIN_SECTION = "## 插件定下的几处安排"
 # plugin_decisions change, add the new hash here (a test says which) so the next version can do the same.
 # Only the versions projects still run are kept: no backward compatibility (the researcher, 2026-11-23).
 PLUGIN_SECTIONS = {
-    "b7f3b14c1ec8727cc8e9fed3649da3c27b7aa65732c3aa730246676ce909b8ba": "1.1.7",
     "638b49ce0cda8554f86f2c29c765902888af0cc5e8a6c50e625f201a2f646bb9": "1.1.8",
+    "8f9c16c213ef631618f92a0af0a36847e18fbbba2b820064980104b96c7e1f76": "1.1.9",
 }
 
 
@@ -1647,7 +1649,7 @@ def pair_problem(target):
             "在 Claude 以外的终端里合并 .claude/hooks/policy.json.new，再重跑 init" % (gv, pv))
 
 
-POLICY_VERSION = 14
+POLICY_VERSION = 15
 
 
 def disk_policy_version(target):

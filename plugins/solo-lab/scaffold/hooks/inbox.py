@@ -3,10 +3,8 @@
 messages waiting in its inbox.
 
 Messages live in .solo-lab/inbox/<role>.jsonl, one JSON object per line, written with
-`notify.py send`. The entry session also sees .solo-lab/inbox/feishu.jsonl, where the
-Feishu DM listener appends the researcher's messages. Each message is shown once
-and marked read only after the text is built; what does not fit in the context
-budget stays unread for the next prompt.
+`notify.py send`. Each message is shown once and marked read only after the text
+is built; what does not fit in the context budget stays unread for the next prompt.
 
 The hook also:
 - tells who started the turn (pool.turn_origin): another agent session (its
@@ -158,7 +156,6 @@ def inbox_text(sources, used, budget=pool.CONTEXT_LIMIT, counts_only=False):
 
 
 INBOX = "先处理再回答研究员"
-FEISHU = "照路由决策表处理"
 # What a turn adds before the inbox; see pool.turn_origin.
 ENTRY_WOKEN = ("本轮由其他 agent 会话叫醒%s，研究员多半不在。面向研究员最多写一行状态：不提问，不标“等研究员回答”，"
                "不复述已经登记过的决策；收尾里的提问会被 hook 去掉。")
@@ -366,11 +363,20 @@ def pool_prompt(data, policy, root):
         claim, note = pool.opening_permit(root, policy, sid, desk, body)
         if claim:
             pl, _ = pool.load(root)
-            opening = (claim, pl.get("owners"))
+            opening = (claim, pl.get("owners"), "已按开局句认领。")
             parts.append(None)                       # the role text: filled in last, with what the rest leaves of the budget
             opened = True
         if note:
             parts.append("认领：" + note)
+    if origin == "researcher" and not opened:        # 1.1.9: his "接回 <会话名>", in any turn, injected as an opening
+        claim, note = pool.take_back(root, policy, sid, desk, body)
+        if claim:
+            pl, _ = pool.load(root)
+            opening = (claim, pl.get("owners"), "已按研究员的话接回认领。")
+            parts.append(None)
+            opened = True
+        if note:
+            parts.append("接回：" + note)
 
     def finish(out):
         """What the hook injects this turn, fitted into the limit (pool.fit_parts; main joins the parts with blank
@@ -379,7 +385,7 @@ def pool_prompt(data, policy, root):
         if not opening:
             return pool.fit_parts(out)[0]
         out, room = pool.fit_parts(out, pool.INJECT_LIMIT, pool.ROLE_FLOOR)
-        text = pool.injection(root, policy, opening[0], "已按开局句认领。", limit=room, owners=opening[1])
+        text = pool.injection(root, policy, opening[0], opening[2], limit=room, owners=opening[1])
         return [text if x is None else x for x in out]
     who = pool.identify(data, policy, root)
     msg = pool.parse_message(policy, body) if who.origin == "claim" else None
@@ -490,8 +496,6 @@ def pool_prompt(data, policy, root):
     if frozen:                                      # every pool session, every turn
         parts.append(frozen)
     sources = list(zip(pool.inboxes(root, policy, me), ("收件箱里", "按角色的收件箱里"), (INBOX, INBOX)))
-    if me["role"] == policy.get("entry_role"):
-        sources.append((os.path.join(root, project_paths.HOME, "inbox", "feishu.jsonl"), "研究员的飞书私聊里", FEISHU))
     reminder = pool.reminder_line(policy, me)
     used = pool.units(pool.JOIN.join([p for p in parts if p] + [reminder]))
     more, marks = inbox_text(sources, used, counts_only=opened)

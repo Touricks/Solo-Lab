@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""Messages between sessions: inboxes, focus sessions and the Feishu DM listener.
+"""Messages between sessions: inboxes and focus sessions.
 
     notify.py send <role or session name> --text T [--work-item ID]
     notify.py focus open [<role or session>] --topic T | focus close [<role or session>] | focus list
     notify.py focus note                      the line a session the researcher is using ends its replies to him with
-    notify.py listen                          Feishu DM listener: appends to .solo-lab/inbox/feishu.jsonl
 
 Standard library only.
 """
 import argparse
-import json
 import os
-import subprocess
 import sys
 import uuid
 
@@ -20,13 +17,10 @@ sys.path.insert(0, HERE)
 import orgspec  # noqa: E402
 import ledger_core  # noqa: E402
 import pool  # noqa: E402
-import project_paths  # noqa: E402
 
 def notify_target(spec, root, policy, role):
     """The inbox a notify goes to: a session's; a role's only when the role can have one session or
     has exactly one claim; a +0 work name goes to the claim that owns the work item."""
-    if role == "feishu":
-        raise SystemExit(".solo-lab/inbox/feishu.jsonl 只由飞书私聊监听（notify.py listen）写，notify 不写它")
     roles = agent_roles(spec)
     pl, ok = pool.load(root)
     if role in roles:
@@ -144,55 +138,8 @@ def pool_focus(spec, root, policy, action, target, topic):
                   "他说“%s”，运行 notify.py focus close。" % (ledger_core.RUN, "”或“".join(pool.FOCUS_OFF)))
 
 
-# --------------------------------------------------------------- listen
-def listen(root, max_events=None):
-    """Append the researcher's Feishu DMs to .solo-lab/inbox/feishu.jsonl. Run by the researcher.
-
-    `event consume im.message.receive_v1` prints one flat JSON object per message:
-    type, sender_id (open_id), sender_type, chat_type, content (already readable
-    text) and message_id, which is the key to deduplicate on.
-    """
-    ids = pool.load_json(os.path.join(root, project_paths.HOME, "feishu", "ids.json"), {})
-    researcher = (ids.get("lark") or {}).get("researcher_open_id")
-    if not researcher:
-        print(".solo-lab/feishu/ids.json 里没有研究员的 open_id（lark.researcher_open_id），不启动监听：否则谁私聊机器人都会进入口。"
-              "先跑 space.py feishu --live --apply 读回。")
-        return 2
-    path = os.path.join(root, project_paths.HOME, "inbox", "feishu.jsonl")
-    seen = set()
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    seen.add(json.loads(line).get("id"))
-                except ValueError:
-                    pass
-    cmd = ["lark-cli", "event", "consume", "im.message.receive_v1", "--as", "bot"]
-    if max_events:
-        cmd += ["--max-events", str(max_events)]
-    print("监听飞书私聊：%s（Ctrl-C 停止）" % " ".join(cmd))
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
-    for line in proc.stdout:
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(ev, dict) or ev.get("type", "im.message.receive_v1") != "im.message.receive_v1":
-            continue
-        if ev.get("sender_type") != "user" or ev.get("chat_type") != "p2p" or ev.get("sender_id") != researcher:
-            continue
-        key = ev.get("message_id") or ev.get("id")
-        text = ev.get("content")
-        if not key or not text or key in seen:
-            continue
-        seen.add(key)
-        pool.append_inbox(root, "feishu", {"id": key, "ts": pool.stamp(), "from": "研究员（飞书私聊）", "text": text, "read": False})
-        print("收到：%s" % text[:60])
-    return proc.wait()
-
-
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="给会话的收件箱留言、聚焦会话、监听机器人私聊", allow_abbrev=False)
+    ap = argparse.ArgumentParser(description="给会话的收件箱留言、聚焦会话", allow_abbrev=False)
     ap.add_argument("--offline", action="store_true")
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("send")
@@ -204,9 +151,6 @@ def main(argv=None):
     p.add_argument("action", choices=["open", "close", "list", "note"])
     p.add_argument("role", nargs="?")
     p.add_argument("--topic")
-    p = sub.add_parser("listen")
-    p.add_argument("--max-events", type=int,
-                   help="lark-cli 收到这么多条事件就退出；别人发给机器人的私聊、群消息也算数，不只算收进收件箱的")
     args = ap.parse_args(argv)
     spec = orgspec.OrgSpec()
     root = ledger_core.project_root()
@@ -216,8 +160,6 @@ def main(argv=None):
     if args.cmd == "focus":
         focus(spec, root, args.action, args.role, args.topic, args.offline)
         return 0
-    if args.cmd == "listen":
-        return listen(root, args.max_events)
     ap.print_help()
     return 2
 

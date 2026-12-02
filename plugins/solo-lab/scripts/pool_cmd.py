@@ -162,14 +162,14 @@ def claim_cmd(spec, root, role, name=None, desk_arg=None, wait=CLAIM_WAIT):
             if claim["role"] != role:
                 print("出错：本会话已经认领了 %s（%s），不能再认领 %s。" % (claim["role"], claim["name"], role))
                 return 1
-            if claim.get("session_id") != sid and not pool.cleared(root, claim):
-                print("出错：认领 %s 属于另一个会话（它没有因为清空上下文而结束），不能接过来。要换会话，请研究员先 release。" % claim["name"])
+            if claim.get("session_id") != sid:       # 1.1.9: the hook moves it at the session's start, or the researcher does
+                print("出错：认领 %s 属于另一个会话，不能接过来。清空上下文以后会自动接回；没接回的，请研究员在本会话里说“接回 %s”。"
+                      "换了新会话的，请研究员先 release。" % (claim["name"], claim["name"]))
                 return 1
-            if claim.get("session_id") != sid or (desk and claim.get("desk") != desk):
+            if desk and claim.get("desk") != desk:
                 with pool.locked(root) as pl2:
                     pl2["pending"] = [p for p in pl2["pending"] if p.get("session_id") != sid]
-                    pl2["pending"].append({"kind": "attach" if claim.get("session_id") != sid else "desk",
-                                           "name": claim["name"], "role": role, "session_id": sid,
+                    pl2["pending"].append({"kind": "desk", "name": claim["name"], "role": role, "session_id": sid,
                                            "desk": desk or None, "at": pool.stamp()})
                 print("待转正：本会话的 ID 有变化，这条命令结束时 hook 会把认领 %s 接到本会话上。" % claim["name"])
             print("已认领：%s。" % pool.describe(policy, claim))
@@ -237,6 +237,9 @@ def expect_cmd(spec, root, name, role, desk=None, session=None, card=False):
         if role not in pool.opens(policy, me["role"]):     # 1.1.1: a +0 opens no session, the router included
             print("出错：%s 不能预登记 %s：+1 只预登记本序列的 +0，入口只预登记路由和书记员；+0 不开会话。" % (me["name"], role))
             return 1
+    elif origin == "outside":
+        print("出错：%s。" % pool.RESEARCHER_HERE)
+        return 1
     elif origin != "researcher":
         print("出错：本会话（%s）不能预登记。" % origin)
         return 1
@@ -287,6 +290,9 @@ def release_cmd(spec, root, name):
     if not policy:
         return 0
     me, origin = pool.caller(root, policy)
+    if origin == "outside":
+        print("出错：%s。" % pool.RESEARCHER_HERE)
+        return 1
     if origin != "researcher":
         print("出错：只有研究员能释放认领，在研究员自己的会话或终端里运行。")
         return 1
@@ -571,7 +577,7 @@ def recover_cmd(root, policy):
                     item, name, to, name, (policy.get("msg") or {}).get("notice", "通知"), item, hub, name, to, word, item))
     if not found:
         print("- 没有委托出去还没交付的工作项。")
-    print("- 长期任务（比如 notify.py listen）随应用退出就停了，要研究员在终端里重新启动。")
+    print("- 长期任务随应用退出就停了，要研究员在终端里重新启动。")
     return 0
 
 

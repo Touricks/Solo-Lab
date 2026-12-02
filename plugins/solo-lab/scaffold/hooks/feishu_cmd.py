@@ -917,7 +917,7 @@ def parse(command, cwd=None, _depth=0, _result=None):
 # ---------------------------------------------------------------- lark-cli
 LARK_BOOL = {"--yes", "--dry-run", "-h", "--help", "--json", "--quiet", "-v", "--version",
              "--check", "--force", "--set-bot-manager", "--fail-on-orphan", "--all",
-             "--auto-paginate", "--no-color"}
+             "--auto-paginate", "--no-color", "--page-all", "--confirm-send"}
 
 
 def options(args, booleans):

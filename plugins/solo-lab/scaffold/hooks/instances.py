@@ -2,7 +2,8 @@
 """Keep the pool sessions' state (.claude/state/pool.json and sessions/<id>.json, through pool.py).
 
 - SessionStart records the session's desktop ID and Claude Code version, turns a
-  waiting permit into a claim, re-attaches a claim after /clear, and injects the
+  waiting permit into a claim, re-attaches a claim after the context was cleared
+  (1.1.9: the session's desktop ID, its old session offline; pool.may_reattach), and injects the
   role text with the open items on startup, resume, compaction and /clear. After
   a compaction (source compact) the text ends with the research tasks of the work
   items the session holds and the command that reads each task's 状态包
@@ -53,8 +54,19 @@ UNREADABLE = ("会话池的认领表 .claude/state/pool.json 读不出来。照�
               "告诉研究员认领表坏了。在修好以前，写台账这类硬规则管的操作都会被拒。")
 AGENT_FLAG = ("这是研究员在终端里用 claude --agent %s 开的聚焦会话，不在会话池里：照这个角色的说明干活，但没有飞书和台账的写权；"
               "要委托，就给池里的会话发消息（找人用 pool.py show），谈定的事写成决策包草稿，交给池里本序列的 +1 上传、请书记员登记。")
-DESK_CONFLICT = ("本会话和已认领的 %s 共用一个桌面会话 ID，多半是从那个会话里起的进程。它不代表任何角色，没有写权，"
-                 "也不读那个会话的收件箱；需要的话请研究员另开会话。")
+# 1.1.9: what it cannot do, said as it is (problem 44); and how the researcher takes a claim back after a clear
+# the app's process left no end to (quit by force, say).
+DESK_CONFLICT = ("本会话和已认领的 %(name)s 共用一个桌面会话 ID%(open)s。多半是从那个会话里起的进程，不代表任何角色，"
+                 "不能写飞书工作项和台账，传不了文档，也不读它的收件箱；加研究员待办会记在“和已认领会话共用桌面会话 ID 的进程”名下。"
+                 "如果这是 %(name)s 清空上下文以后的会话、原来的进程其实已经关掉（比如强退过应用），请研究员在本会话里单独发一句“接回 %(name)s”。"
+                 "回复研究员时先说明这件事。")
+STILL_OPEN = "，%s 原来的进程没有留下结束记录"
+
+
+def desk_conflict_text(root, name):
+    pl, ok = pool.load(root)
+    claim = pl["claims"].get(name) if ok else None
+    return DESK_CONFLICT % {"name": name, "open": "" if claim and pool.offline(root, claim) else STILL_OPEN % name}
 
 
 def pool_start(data, policy, root, sid, desk):
@@ -73,10 +85,6 @@ def pool_start(data, policy, root, sid, desk):
         if desk:
             st["desk"] = desk
     pool.update_session(root, sid, change)
-    if source == "clear":
-        pl, ok = pool.load(root)
-        if ok and not pool.claim_by_session(pl, sid) and not (desk and pool.claim_by_desk(pl, desk)):
-            pair_after_clear(root, sid)            # no desktop ID, or one the claim never recorded
     who = pool.identify(data, policy, root)
     if who.origin == "claim" and desk and who.claim.get("desk") != desk:
         keep_desk(root, who.name, sid, desk)
@@ -91,14 +99,14 @@ def pool_start(data, policy, root, sid, desk):
             emit("SessionStart", AGENT_FLAG % who.role)
         elif who.origin == "desk_conflict":
             pool.log_event(root, {"event": "desk_conflict", "name": who.conflict, "session_id": sid, "desk": desk or None})
-            emit("SessionStart", DESK_CONFLICT % who.conflict)
+            emit("SessionStart", desk_conflict_text(root, who.conflict))
         else:
             emit("SessionStart", UNCLAIMED)
         return 0
     current = pool.manifest_version(root)
     seen = prev.get("plugin_version")
     reason = "规则已更新（插件 %s → %s），以下面的角色说明为准。" % (seen, current) if seen and current and seen != current else ""
-    if source == "clear":
+    if who.reattached:
         reason = "上下文清空后接回认领。" + reason
     pool.update_session(root, sid, lambda st: st.update({"plugin_version": current, "name": who.name}))
     pl, _ = pool.load(root)
@@ -117,20 +125,6 @@ def keep_desk(root, name, sid, desk):
             return
         old, claim["desk"] = claim.get("desk"), desk
     pool.log_event(root, {"event": "desk_updated", "name": name, "session_id": sid, "old": old, "desk": desk})
-
-
-def pair_after_clear(root, sid):
-    """Without a desktop ID, a /clear is paired by time: one SessionEnd(clear) in the last minute."""
-    pl, ok = pool.load(root)
-    if not ok:
-        return
-    at = pool.now()
-    recent = [r for r in pl["reattach"] if (pool.parse_time(r.get("at")) or at) > at - pool.REATTACH_WINDOW]
-    if len(recent) == 1:
-        pool.reattach(root, recent[0]["name"], sid, how="clear")
-    elif len(recent) > 1:
-        pool.log_event(root, {"event": "reattach_ambiguous", "session_id": sid,
-                              "names": [r.get("name") for r in recent]})
 
 
 def pool_event(data, event, policy, root):
@@ -152,12 +146,6 @@ def pool_event(data, event, policy, root):
                 st["prev_status"], st["prev_status_at"] = st.get("status"), st.get("status_at")
             st.update({"status": "offline", "status_at": pool.stamp(), "ended_reason": reason})
         pool.update_session(root, sid, ended)
-        if reason == "clear":
-            pl, ok = pool.load(root)
-            claim = pool.claim_by_session(pl, sid) if ok else None
-            if claim:
-                with pool.locked(root) as pl:
-                    pl["reattach"].append({"name": claim["name"], "old_session_id": sid, "at": pool.stamp()})
         return 0
     if event == "Stop":
         msg = data.get("last_assistant_message") or ""

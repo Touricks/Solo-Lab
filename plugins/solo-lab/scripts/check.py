@@ -112,16 +112,6 @@ def precheck():
             "开着，请研究员决定是否关闭（meegle telemetry disable，本人执行）" if enabled else "已关闭")
     except ValueError:
         add("meegle 诊断上报", "跳过", "telemetry 子命令不可用（退出码 %s）" % code)
-    code, out, _ = setup_core.run(["lark-cli", "event", "consume", "im.message.receive_v1", "--as", "bot", "--dry-run"], 60)
-    try:
-        decision = (json.loads(out).get("data") or {}).get("decision") or {}
-        bad = [c.get("name") for c in decision.get("preconditions", []) if c.get("status") != "ok"]
-        ok = decision.get("status") == "ready" and not bad
-        add("飞书私聊事件订阅", "通过" if ok else "提醒",
-            "凭证、开发者后台的事件订阅、权限 im:message.p2p_msg:readonly 都就绪" if ok else
-            "没就绪：%s；入口收不到飞书私聊，研究员转述也行" % ("、".join(bad) or decision.get("status") or "未知"))
-    except (ValueError, AttributeError):
-        add("飞书私聊事件订阅", "提醒", "event consume 的预览输出读不懂（退出码 %s）" % code)
     add("Python", "通过" if sys.version_info[:2] >= (3, 9) else "失败", sys.version.split()[0])
     for name in ("lark-doc", "lark-wiki", "meegle"):
         here = any(os.path.isdir(os.path.expanduser(os.path.join(b, name))) for b in ("~/.claude/skills", "~/.agents/skills"))
@@ -210,7 +200,7 @@ def local_layer(target, m):
     back = migrate.residue(target)
     if back:
         problems.append("项目根目录的旧位置又出现了插件的文件（%d 个）：%s。这个项目迁移过，它们现在的位置是前面加上 %s/："
-                        "多半是哪个会话还照旧路径用 shell 写，或者迁移以前启动的进程（比如终端里的 notify.py listen）还在跑。"
+                        "多半是哪个会话还照旧路径用 shell 写，或者迁移以前启动的进程还在跑。"
                         "核对内容，并进 %s/ 里对应的文件，再删掉旧位置的。" % (
                             len(back), "、".join(back[:12]) + ("等" if len(back) > 12 else ""), project_paths.HOME, project_paths.HOME))
     problem = setup_core.pair_problem(target)

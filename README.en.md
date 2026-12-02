@@ -226,8 +226,6 @@ The full guide is [docs/使用说明.md](docs/使用说明.md), in Chinese.
 
 After the plugin is updated, ask the initialisation session to run `init --apply` again, then quit and reopen Claude Desktop. Some versions also need changes to the task file or the Feishu space. What each version needs is in the “升级和检查” section of [docs/使用说明.md](docs/使用说明.md); what each version changed is in [CHANGELOG.md](CHANGELOG.md). Both are in Chinese.
 
-Going to 1.1.8 runs in a different order: this version changes the layout of the project directory, so stop the session pool first, then update the plugin, and do not reopen the app right after the update. There are nine steps in all. Do not let the sessions go on working until the steps are done.
-
 ## More documents
 
 The documents below are in Chinese.
@@ -245,4 +243,4 @@ The documents below are in Chinese.
 
 ## Version
 
-v1.1.8
+v1.1.9
