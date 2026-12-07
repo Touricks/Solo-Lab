@@ -243,4 +243,4 @@ The documents below are in Chinese.
 
 ## Version
 
-v1.1.10
+v1.1.11

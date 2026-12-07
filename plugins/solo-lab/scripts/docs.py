@@ -27,6 +27,8 @@ goes by the session that ran them (1.1.8): the entry hands to the router what th
                                             opening up to 状态包 replaced in place, a line in 交接记录
     docs.py status-block <ID> --file F      replace the 状态包 section (block_replace)
     docs.py append <ID> --file F            append to 交接记录 (first line carries the session tag)
+    docs.py pull <draft|link>               the document's text as Feishu has it now, into the local draft (1.1.11):
+                                            Feishu is the source of truth; edit what was pulled, then upload again
     docs.py brief <draft>                   a 简版决策 (1.1.2): one decision the researcher is asked for, with its
                                             background, under the node 简版决策; no work item
     docs.py brief <draft|link> --words W    his answer, written back into the document (--promote 是|否)
@@ -53,6 +55,7 @@ import project_paths  # noqa: E402
 import space  # noqa: E402
 import ledger_core as core  # noqa: E402
 import lessons  # noqa: E402
+import doc_blocks  # noqa: E402
 
 RUN = "python3.12 -I .claude/solo-lab/bin/"
 # 1.1.9: where an expectation is overturned, the +1 that sees it proposes a lesson
@@ -84,7 +87,7 @@ def first_sheet_roles(draft):
     return (SCRIBE_ROLE,) if draft and os.path.normpath(draft) == os.path.normpath(core.FIRST_TASK) else ()
 
 
-def upload(lg, path, source=None, doc=None):
+def upload(lg, path, source=None, doc=None, replace=False):
     """Create the document of a new work item, before the work item exists (1.1.0: a document is written by
     the session that answers for it; the scribe registers the item afterwards and puts the link into it).
 
@@ -94,7 +97,8 @@ def upload(lg, path, source=None, doc=None):
     its 关联工作项 line still a placeholder: `docs.py relink` fills both once the item exists. The receipt
     .solo-lab/packages/sent/upload-<draft file>.json keeps the link and a digest of what was uploaded: the same command
     run again creates no second document; when the draft has changed since and is not registered yet, the
-    document takes the draft's text and its title (overwrite, the link stays). When docs +create timed out or
+    document takes the draft's text and its title, block by block (1.1.11: unless somebody edited it on the web
+    since, write_back; --replace overwrites it all the same), the link stays. When docs +create timed out or
     answered without a link, the next run stops until --doc says what to do: --doc <链接> takes over the
     document found on the web, --doc new creates another one. Returns the /wiki/ link."""
     spec = lg.spec
@@ -146,13 +150,16 @@ def upload(lg, path, source=None, doc=None):
         print("这份草稿已经上传过，没有再传：%s\n%s" % (known, then))
         return known
     if known:                                         # the draft changed after it was uploaded: the document follows it
-        lg.lark("docs", "+update", "--doc", known, "--command", "overwrite", "--doc-format", "markdown", "--content", "-",
-                write=True, stdin=body)
-        if rec.get("title") != title:
+        done = write_back(lg, known, body, rec, "这份文档", rel, replace)
+        renamed = rec.get("title") != title
+        if renamed:
             retitle(lg, known, title)
-        remember(sha256=digest, title=title)
-        print(("草稿在上传以后改过：文档已经换成现在的内容，链接不变：%s\n%s" if lg.mode == "apply"
-               else "预览：草稿在上传以后改过，会把文档换成现在的内容，链接不变：%s\n%s") % (known, then))
+        remember(status="uploaded", sha256=digest, title=title, **remote_state(lg, known))
+        if not done["writes"] and not renamed:
+            print("%s 和飞书上现在的内容一样，没有写：%s\n%s" % (rel, known, then))
+            return known
+        print(("草稿在上传以后改过：文档已经换成现在的内容，链接不变：%s\n%s\n%s" if lg.mode == "apply"
+               else "预览：草稿在上传以后改过，会把文档换成现在的内容，链接不变：%s\n%s\n%s") % (known, written(done), then))
         return known
 
     def create():
@@ -163,7 +170,7 @@ def upload(lg, path, source=None, doc=None):
     except core.WriteMaybeDone as e:
         raise core.WriteMaybeDone("%s\n建文档没有拿到确定的结果：先在网页上节点 %s 下核对。建好了的，运行 docs.py upload %s --doc <文档链接> --apply；"
                                   "确认没建成的，运行 docs.py upload %s --doc new --apply" % (e, parent, rel, rel))
-    remember(status="uploaded", sha256=digest, title=title, parent=parent, source=source, type=wid)
+    remember(status="uploaded", sha256=digest, title=title, parent=parent, source=source, type=wid, **remote_state(lg, url))
     print(("上传：文档建在节点 %s 下：%s\n%s" if lg.mode == "apply" else "预览：会把文档建在节点 %s 下（%s）。\n%s") % (parent, url, then))
     return url
 
@@ -527,7 +534,7 @@ def attach(lg, item_id, field, path):
 # a 研究员待办; a rule for the plugin is no document at all.
 PAGE_HINT = "过程文档只放支撑材料：要研究员定的写简版决策或决策包，要他做的记研究员待办，把这个链接写进去。"
 PAGE_SIGNED = "这条研究任务的假设已经签过字：交接记录里这一版标了“签字后”。要改依据里的结论，照旧写决策包。"
-PAGE_REVISED = "研究员已经写在文档上的批注还读得到，但不再挂在原文上。要改依据里的结论，照旧写决策包。"
+PAGE_REVISED = "要改依据里的结论，照旧写决策包。"
 
 
 def sealed(lg, wid, it):
@@ -548,9 +555,10 @@ def page(lg, item_id, path, note, field=None, doc=None, replace=False):
 
     The receipt .solo-lab/packages/sent/page-<ID>-<file>.json is the document's: where it hangs, its link and title, who
     uploaded it first, every version with its author, day and note, a digest of the file and one of what the
-    document read on the web after the upload. The same file again uploads nothing; a changed file replaces the
-    document's text under the same link, unless somebody edited the text on the web since (--replace replaces it
-    all the same). Every version adds a line to the item's 交接记录, marked 签字后 once the item's hypothesis is
+    document read on the web after the upload. The same file again uploads nothing; a changed file goes into the
+    document under the same link block by block, unless somebody edited the text on the web since (1.1.11,
+    write_back: pull it first; --replace overwrites it all the same). Every version adds a line to the item's
+    交接记录, marked 签字后 once the item's hypothesis is
     signed: the freeze cannot see a process document change."""
     spec = lg.spec
     note = (note or "").strip()
@@ -631,14 +639,16 @@ def page(lg, item_id, path, note, field=None, doc=None, replace=False):
             print("%s 没有改过，没有再传：%s" % (rel, known))
             return known
     elif again:
-        core.unchanged_on_the_web(core.remote_digest(lg, known), rec.get("remote_sha256"), "这份过程文档", replace)
-        lg.lark("docs", "+update", "--doc", known, "--command", "overwrite", "--doc-format", "markdown", "--content", "-",
-                write=True, stdin=body)
+        done = write_back(lg, known, body, rec, "这份过程文档", rel, replace)
         if rec.get("title") != title:
             retitle(lg, known, title)
+        elif not done["writes"]:                           # what Feishu has already (after a pull, say): no new version
+            remember(sha256=digest, **remote_state(lg, known))
+            print("%s 和飞书上现在的内容一样，没有写，也不算新的一版：%s" % (rel, known))
+            return known
         url, version, wrote = known, version + 1, "revised"
         remember(sha256=digest, title=title, version=version, versions=this_version(version), suffixed=suffixed or None,
-                 remote_sha256=core.remote_digest(lg, known) if lg.mode == "apply" else None)
+                 **remote_state(lg, known))
     else:
         def create():
             return lg.create_doc(parent, title, body, created=lambda x: remember(docx=x, doc_unknown=False))
@@ -652,7 +662,7 @@ def page(lg, item_id, path, note, field=None, doc=None, replace=False):
                     write=True, stdin=body)
         version, wrote = 1, "created"
         remember(status="uploaded", sha256=digest, title=title, version=1, versions=this_version(1), under=parent, suffixed=suffixed or None,
-                 remote_sha256=core.remote_digest(lg, url) if lg.mode == "apply" else None)
+                 **remote_state(lg, url))
     heads = core.heading_ids(lg, main) if lg.mode != "offline" else []
     logs = any(t == "交接记录" for _, t in heads)
     line = "%s 过程文档第 %d 版（%s%s）：[%s](%s)%s。%s\n" % (
@@ -662,11 +672,12 @@ def page(lg, item_id, path, note, field=None, doc=None, replace=False):
     remember(logged=version)
     log = "交接记录追加了一行" if logs else "这条工作项的主文档没有交接记录，没有记"
     if lg.mode != "apply":
-        print("预览：会把过程文档“%s”%s（%s），%s。" % (
-            title, "换成第 %d 版，链接不变" % version if wrote == "revised" else "挂在%s" % under, url, log.replace("追加了", "追加")))
+        print("预览：会把过程文档“%s”%s（%s），%s。%s" % (
+            title, "换成第 %d 版，链接不变" % version if wrote == "revised" else "挂在%s" % under, url, log.replace("追加了", "追加"),
+            "\n" + written(done) if wrote == "revised" else ""))
         return url
     if wrote == "revised":
-        print("修订：过程文档“%s”换成第 %d 版，链接不变：%s\n%s。%s" % (title, version, url, log, PAGE_SIGNED if signed else PAGE_REVISED))
+        print("修订：过程文档“%s”换成第 %d 版，链接不变：%s\n%s\n%s。%s" % (title, version, url, written(done), log, PAGE_SIGNED if signed else PAGE_REVISED))
     elif wrote == "created":
         print("上传：过程文档“%s”挂在%s：%s\n%s。\n%s%s" % (title, under, url, log, PAGE_HINT, "\n" + PAGE_SIGNED if signed else ""))
     else:
@@ -797,8 +808,9 @@ def brief_upload(lg, path, doc=None, replace=False):
     A +1 or the entry runs it, or the researcher's own session; a +0 writes what it needs decided into its
     delivery. The receipt .solo-lab/packages/sent/brief-<file>.json keeps the link, the day and a digest: the same command
     run again creates no second document, a changed file replaces the document's text under the same link,
-    and only the session that uploaded it may do that. The receipt also keeps what the document read on the
-    web after the upload (1.1.6): text somebody edited there since is not replaced without --replace. Once the
+    and only the session that uploaded it may do that, block by block (1.1.11, write_back). The receipt also keeps
+    what the document read on the web after the upload (1.1.6): text somebody edited there since is not replaced
+    without --replace; the session pulls it first. Once the
     researcher has decided it is not changed."""
     rpath, rec, full = brief_of(lg, path)
     rel = os.path.relpath(full, lg.root)
@@ -841,14 +853,16 @@ def brief_upload(lg, path, doc=None, replace=False):
         print("这份简版决策已经上传过，没有再传：%s\n%s" % (known, then))
         return known
     if known:
-        core.unchanged_on_the_web(core.remote_digest(lg, known), rec.get("remote_sha256"), "这份简版决策", replace)
-        lg.lark("docs", "+update", "--doc", known, "--command", "overwrite", "--doc-format", "markdown", "--content", "-",
-                write=True, stdin=body)
-        if rec.get("title") != title:
+        done = write_back(lg, known, body, rec, "这份简版决策", rel, replace)
+        renamed = rec.get("title") != title
+        if renamed:
             retitle(lg, known, title)
-        remember(sha256=digest, title=title, remote_sha256=core.remote_digest(lg, known) if lg.mode == "apply" else None)
-        print(("草稿在上传以后改过：文档已经换成现在的内容，链接不变：%s\n研究员已经写在文档上的批注还读得到，但不再挂在原文上。\n%s" if lg.mode == "apply"
-               else "预览：草稿在上传以后改过，会把文档换成现在的内容，链接不变：%s\n研究员已经写在文档上的批注还读得到，但不再挂在原文上。\n%s") % (known, then))
+        remember(status="uploaded", sha256=digest, title=title, **remote_state(lg, known))
+        if not done["writes"] and not renamed:
+            print("%s 和飞书上现在的内容一样，没有写：%s\n%s" % (rel, known, then))
+            return known
+        print(("草稿在上传以后改过：文档已经换成现在的内容，链接不变：%s\n%s\n%s" if lg.mode == "apply"
+               else "预览：草稿在上传以后改过，会把文档换成现在的内容，链接不变：%s\n%s\n%s") % (known, written(done), then))
         return known
 
     def create():
@@ -860,7 +874,7 @@ def brief_upload(lg, path, doc=None, replace=False):
         raise core.WriteMaybeDone("%s\n建文档没有拿到确定的结果：先在网页上“%s”节点下核对。建好了的，运行 docs.py brief %s --doc <文档链接> --apply；"
                                   "确认没建成的，运行 docs.py brief %s --doc new --apply" % (e, name, rel, rel))
     remember(status="uploaded", sha256=digest, title=title, parent=parent, type=BRIEF_NODE,
-             remote_sha256=core.remote_digest(lg, url) if lg.mode == "apply" else None)
+             **remote_state(lg, url))
     print(("上传：简版决策建在“%s”节点下：%s\n%s" if lg.mode == "apply" else "预览：会把简版决策建在“%s”节点下（%s）。\n%s") % (name, url, then))
     return url
 
@@ -885,19 +899,29 @@ def brief_decide(lg, ref, words, promote=None):
     if rec.get("status") == "decided":
         raise core.LedgerError("这份简版决策 %s 已经记过研究员的决定（%s）：%s\n不再改。他改了主意，写一份新的；只是要升级成决策项，运行 %sdocs.py brief %s --package --apply" % (
             (rec.get("decided_at") or "")[:10], rec.get("gist") or "", url, RUN, rel))
+    exported = lg.lark("docs", "+fetch", "--doc", url, "--doc-format", "markdown")
+    there = exported is not None and re.search(r"^## %s\s*$" % BRIEF_DECIDED, core.doc_content(exported), re.M)
+    if not there and edited_since(lg, url, rec) is not False:
+        raise core.LedgerError("这份简版决策%s，决定要照网页上的写：先拉回本地，%sdocs.py pull %s --apply，再记研究员的决定（不用重传）。" % (
+            "在上次写入以后有人在网页上改过" if rec.get("remote_md_sha256") or rec.get("remote_sha256") else "的回执里没记下飞书上的样子，看不出网页上有没有人改过",
+            RUN, rel))
     up = YES_NO[promote] if promote is not None else bool(rec.get("suggested"))
     why = "研究员说的" if promote is not None else "照作者的建议"
     today, who = core.now()[:10], (lg.caller or {}).get("name") or core.RESEARCHER
     section = "\n## %s\n\n%s\n\n- 决定人：研究员；日期：%s；记录：%s\n- 升级成决策项：%s（%s）\n" % (
         BRIEF_DECIDED, "\n".join("> " + l if l else ">" for l in said), today, who, "是" if up else "否", why)
-    lg.lark("docs", "+update", "--doc", url, "--command", "append", "--doc-format", "markdown", "--content", "-", write=True, stdin=section)
+    if there:                                        # written by a run that stopped before its receipt: not again
+        print("文档里已经有“%s”一节（上次写到一半）：没有再写，只补记标题和回执。" % BRIEF_DECIDED)
+    else:
+        lg.lark("docs", "+update", "--doc", url, "--command", "append", "--doc-format", "markdown", "--content", "-", write=True, stdin=section)
     title = rec.get("title") or ""
     if title and not title.startswith(DECIDED_MARK):
         retitle(lg, url, DECIDED_MARK + title)
     if lg.mode == "apply":
         rec.pop("_file", None)
         rec.update(status="decided", decided_at=core.now(), decided_by=who, words="\n".join(said), gist=next(l for l in said if l.strip()).strip()[:80],
-                   promote=up, promote_why=why, title=DECIDED_MARK + title if title and not title.startswith(DECIDED_MARK) else title)
+                   promote=up, promote_why=why, title=DECIDED_MARK + title if title and not title.startswith(DECIDED_MARK) else title,
+                   **remote_state(lg, url))
         core.save_json(rpath, rec)
     author = rec.get("by") or core.RESEARCHER
     if up:
@@ -918,6 +942,13 @@ def brief_package(lg, ref):
     rel = rec.get("draft") or os.path.relpath(full, lg.root)
     if rec.get("status") != "decided":
         raise core.LedgerError("%s 研究员还没定：定了以后才升级。他定了，先运行 %sdocs.py brief %s --words '<他的原话>' --apply" % (rel, RUN, rel))
+    if rec.get("doc") and edited_since(lg, rec["doc"], rec) is not False:
+        raise core.LedgerError("这份简版决策%s，决策包要照网页上的写：先拉回本地，%sdocs.py pull %s --apply，再重跑这条命令。" % (
+            "定了以后有人在网页上改过" if rec.get("remote_md_sha256") or rec.get("remote_sha256") else "的回执里没记下飞书上的样子，看不出网页上有没有人改过",
+            RUN, rel))
+    if os.path.isfile(full) and rec.get("sha256") and pulled_digest("brief", rec, core.read_text_file(lg, full)) != rec["sha256"]:
+        raise core.LedgerError("%s 在上传以后改过、没传上去，研究员定的是飞书上那一版：先拉回本地，%sdocs.py pull %s --apply（本地的稿子会另存一份），"
+                               "再重跑这条命令。本地改的要是另一件事，写一份新的简版决策。" % (rel, RUN, rel))
     me = lg.caller or {}
     by = rec.get("by") if rec.get("by") and rec["by"] != core.RESEARCHER else None
     core.must_be(lg, "把这份简版决策升级成决策项", names=[by] if by else [], seq=None if by else me.get("sequence"),
@@ -981,6 +1012,7 @@ def brief_package(lg, ref):
         if not rec.get("promote"):                     # the researcher, or its author, changed his mind about it later
             lg.lark("docs", "+update", "--doc", rec["doc"], "--command", "append", "--doc-format", "markdown", "--content", "-", write=True,
                     stdin="\n- 升级成决策项：改为是（%s，%s）\n" % (today, me.get("name") or core.RESEARCHER))
+            rec.update(**remote_state(lg, rec["doc"]))  # its own line: no edit of the web's
         rec.update(promote=True, package=out)
         core.save_json(rpath, rec)
     scribe, router = (lg.spec.rules["naming"]["fixed_sessions"][k] for k in ("pmo-scribe", "pmo-router"))
@@ -1005,7 +1037,11 @@ def retitle(lg, url, title, whole=None):
     own whose id is the document's. A refusal is no reason to stop what else is being written: it is printed
     with the title to set by hand. Returns True when the title was written or is this one already."""
     if whole is None:
-        whole = lg.lark("docs", "+fetch", "--doc", url, "--detail", "with-ids")
+        try:
+            whole = lg.lark("docs", "+fetch", "--doc", url, "--detail", "with-ids")
+        except core.LedgerError as e:
+            print("提醒：读不出文档的标题，标题没有改；请在网页上把它改成“%s”。原因：%s" % (title, str(e).splitlines()[-1]))
+            return False
     if whole is None:                                 # a preview, or offline
         return False
     doc_id, current = title_block(whole)
@@ -1022,6 +1058,241 @@ def retitle(lg, url, title, whole=None):
         return False
     print("改名：主文档和它的知识库节点的标题从“%s”改成“%s”。" % (current.strip(), title))
     return True
+
+
+# ------------------------------------------------------------- 按块写回、拉回 (1.1.11)
+# Feishu is the source of truth (the researcher, 12-06, problem 56): a document he may have edited on the web is
+# pulled back before it is changed, and a change goes in block by block (doc_blocks.py). page, upload before the
+# registration and brief write that way; --replace is what overwrites a document whole.
+EDITED = ("%s在上次写入以后有人在网页上改过，没有写。飞书上的是正本：先拉回本地，%sdocs.py pull %s --apply，在拉回的内容上改，"
+          "再重跑这条命令。确认网页上的改动都不要了才加 --replace：它整篇覆盖，网页上改过的字会被冲掉，所有批注都不再挂在原文上。")
+NOT_ALIGNED = ("%s的块和飞书导出的内容对不上号，标题也对不上，按块、按节都写不了，没有写。要整篇覆盖就加 --replace："
+               "网页上改过的字会被冲掉，所有批注都不再挂在原文上。")
+BUSY = "%s在读的时候正被人在网页上改，没有写：等一会儿重跑。"
+HALFWAY = ("%s按块写回写到一半出错（第 %d 处，共 %d 处）：%s。改动是从文档末尾往前写的，%s"
+           "文档现在一半新一半旧，回执没有更新。先拉回：%sdocs.py pull %s --apply（本地的稿子会另存一份），对照另存的稿子把没写进去的改回来，再重传。")
+FIRST_FAILED = "%s按块写回的第一处就没写成，飞书上什么都没改：%s。查明原因以后原样重跑。"
+UNKNOWN = ("%s的回执里没记下写入以后飞书上的样子（1.1.11 以前传的，或者上次写完没读回来），看不出网页上有没有人改过，没有写。飞书上的是正本：先拉回本地，"
+           "%sdocs.py pull %s --apply（本地还没传上去的修改会另存一份），在拉回的内容上改，再重跑这条命令。")
+PULLED = (("page-", "page"), ("upload-", "upload"), ("brief-", "brief"))
+
+
+def write_back(lg, url, body, rec, what, rel, replace=False):
+    """Put body in place of a document's text; return what was written: {how ("blocks", "sections" or "whole"),
+    writes, replaced, inserted, deleted, comments (on the blocks written over, None when not known)}.
+
+    The document is read first, as XML with ids and as Markdown. It has to read as the last write or pull left it:
+    its export as the receipt's remote_md_sha256 has it (marks included: a heading's level, a link's address), or,
+    in a receipt from before 1.1.11, its words as remote_sha256 has them. Otherwise somebody edited it on the web
+    since and nothing is written; the message names the pull. A receipt with neither (an upload before 1.1.11)
+    cannot tell, and is pulled first too. Then only the blocks that differ from body are written, or the sections
+    when the blocks do not line up. --replace overwrites it whole, as before 1.1.11; so does a run with nothing to
+    read (offline)."""
+    def whole(how="whole"):
+        lg.lark("docs", "+update", "--doc", url, "--command", "overwrite", "--doc-format", "markdown", "--content", "-",
+                write=True, stdin=body)
+        return {"how": how, "writes": 1, "replaced": 0, "inserted": 0, "deleted": 0, "comments": None}
+    if replace:
+        return whole()
+    read = lg.lark("docs", "+fetch", "--doc", url, "--detail", "with-ids")
+    if read is None:
+        return whole()
+    content = core.doc_content(read)
+    exported = doc_blocks.without_title(core.doc_content(lg.lark("docs", "+fetch", "--doc", url, "--doc-format", "markdown")))
+    if core.remote_digest(lg, url) != core.body_digest(content):          # edited between the two reads
+        raise core.LedgerError(BUSY % what)
+    if rec.get("remote_md_sha256"):
+        edited = doc_blocks.export_digest(exported) != rec["remote_md_sha256"]
+    elif rec.get("remote_sha256"):
+        edited = core.body_digest(content) != rec["remote_sha256"]
+    else:
+        raise core.LedgerError(UNKNOWN % (what, RUN, rel))
+    if edited:
+        raise core.LedgerError(EDITED % (what, RUN, rel))
+    feishu = doc_blocks.xml_blocks(content)
+    found = doc_blocks.plan(exported, body, feishu) if feishu is not None else None
+    if found is None:
+        raise core.LedgerError(NOT_ALIGNED % what)
+    how, units, fresh, changes = found
+    steps = doc_blocks.writes(units, fresh, changes)
+    for k, (command, flags, text) in enumerate(steps):
+        args = ["docs", "+update", "--doc", url, "--command", command] + [x for kv in flags.items() for x in kv]
+        if text is not None:
+            args += ["--doc-format", "markdown", "--content", "-"]
+        try:
+            answer = lg.lark(*args, write=True, stdin=text)
+            result = ((answer or {}).get("data") or {}).get("result") if isinstance(answer, dict) else None
+            if result not in (None, "success"):
+                raise core.WriteMaybeDone("飞书答的是 %s" % result)
+        except core.LedgerError as e:
+            maybe = isinstance(e, core.WriteMaybeDone)
+            why = str(e).splitlines()[-1]
+            if not k and not maybe:
+                raise core.LedgerError(FIRST_FAILED % (what, why)) from e
+            state = ("后面的 %d 处已经写进飞书，" % k if k else "") + ("这一处可能也写进去了一部分，" if maybe else "")
+            err = core.WriteMaybeDone if maybe else core.LedgerError
+            raise err(HALFWAY % (what, k + 1, len(steps), why, state, RUN, rel)) from e
+    gone = doc_blocks.touched(units, changes)
+    replaced, inserted, deleted = doc_blocks.counts(changes)
+    return {"how": how, "writes": len(changes), "replaced": replaced, "inserted": inserted, "deleted": deleted,
+            "comments": sum(1 for b in doc_blocks.comment_blocks(read) if b in gone)}
+
+
+def edited_since(lg, url, rec):
+    """Does the document no longer read as the receipt's digests have it (an edit on the web since the last write
+    or pull)? None when the receipt has no digest to tell by, False in a run that reads nothing."""
+    if lg.mode == "offline":
+        return False
+    if rec.get("remote_md_sha256"):
+        exported = lg.lark("docs", "+fetch", "--doc", url, "--doc-format", "markdown")
+        return exported is not None and doc_blocks.export_digest(doc_blocks.without_title(core.doc_content(exported))) != rec["remote_md_sha256"]
+    if rec.get("remote_sha256"):
+        now = core.remote_digest(lg, url)
+        return bool(now) and now != rec["remote_sha256"]
+    return None
+
+
+def remote_state(lg, url):
+    """What a receipt keeps of a document as it reads now (write_back holds the next write to it): remote_sha256,
+    its words (ledger_core.body_digest), and remote_md_sha256, its export with the marks. Nothing in a preview."""
+    if lg.mode != "apply":
+        return {}
+    try:                                             # the write is done: a read that fails leaves the next one to pull first
+        exported = lg.lark("docs", "+fetch", "--doc", url, "--doc-format", "markdown")
+        return {"remote_sha256": core.remote_digest(lg, url),
+                "remote_md_sha256": doc_blocks.export_digest(doc_blocks.without_title(core.doc_content(exported))) if exported is not None else None}
+    except core.LedgerError as e:                    # what the receipt had is no longer what the document reads
+        print("提醒：写完以后没读回文档（%s）；下次改它以前先 docs.py pull。" % str(e).splitlines()[-1])
+        return {"remote_sha256": "", "remote_md_sha256": ""}
+
+
+def written(done):
+    """One line on what write_back wrote, for the session to pass on."""
+    if done["how"] == "whole":
+        return "整篇覆盖：网页上改过的字没了，所有批注都不再挂在原文上，告诉研究员。"
+    if not done["writes"]:
+        return "正文和飞书上现在的一样，没有改动的块。"
+    unit = "块" if done["how"] == "blocks" else "节"
+    parts = [("改了 %d " % done["replaced"]) + unit if done["replaced"] else "", ("加了 %d " % done["inserted"]) + unit if done["inserted"] else "",
+             ("删了 %d " % done["deleted"]) + unit if done["deleted"] else ""]
+    line = "按%s写回：%s，别的%s没动。" % (unit, "、".join(p for p in parts if p), unit)
+    if done["how"] == "sections":
+        line += "块和导出的内容对不上号，所以按节换。"
+    if done["comments"]:
+        line += "改动的%s上原来有 %d 条批注，会脱离原位（飞书本身如此）：告诉研究员。" % (unit, done["comments"])
+    return line
+
+
+def pulled_draft(lg, ref):
+    """(kind, receipt path, receipt) of the uploaded document a draft path or a document link names: a process
+    document (page), a document not registered yet (upload) or a 简版决策 (brief)."""
+    link = bool(re.match(r"https?://", ref or ""))
+    full = None if link else core.find_file(lg, ref)
+    if not link and not full:
+        raise core.LedgerError("找不到 %s：写草稿的路径（先按当前目录、再按项目目录找），或者它上传以后的文档链接" % ref)
+    rel = os.path.relpath(full, lg.root) if full else None
+    found = []
+    sent = core.sent_dir(lg)
+    for name in sorted(os.listdir(sent)) if os.path.isdir(sent) else []:
+        kind = next((k for prefix, k in PULLED if name.startswith(prefix) and name.endswith(".json")), None)
+        rec = core.load_json(os.path.join(sent, name), {}) if kind else None
+        if isinstance(rec, dict) and rec.get("doc") and (core.same_doc(rec["doc"], ref) if link else rec.get("draft") == rel):
+            found.append((kind, os.path.join(sent, name), rec))
+    if not found:
+        raise core.LedgerError("%s 没有上传过，没有可拉回的：docs.py pull 拉回的是 docs.py page、upload、brief 传上去的文档" % ref)
+    if len(found) > 1:
+        raise core.LedgerError("%s 传成了 %d 份文档：%s。写要拉回的那份的链接" % (ref, len(found), "、".join(r["doc"] for _, _, r in found)))
+    kind, rpath, rec = found[0]
+    if kind == "upload":
+        registered = core.find_receipt(lg, os.path.join(lg.root, rec.get("draft") or ""))
+        if registered and registered.get("work_item_id"):
+            raise core.LedgerError("这份文档已经登记成 #%s 的主文档，不拉回到草稿：改主文档开头用 %sdocs.py revise %s <新草稿> --note '<改了什么>'" % (
+                registered["work_item_id"], RUN, registered["work_item_id"]))
+    return kind, rpath, rec
+
+
+def pulled_digest(kind, rec, text):
+    """The digest the uploading command takes of a draft (text_digest of its title and the body it sends): a
+    pulled draft that is not edited again uploads nothing."""
+    body = core.without_title_line(text)
+    if kind == "upload" and rec.get("type") != "feedback":
+        body = core.with_status_sections(body)
+    title = rec.get("title") or ""
+    if kind == "brief" and title.startswith(DECIDED_MARK):
+        title = title[len(DECIDED_MARK):]
+    return core.text_digest(title, body)
+
+
+def again_command(kind, rec, rel):
+    if kind == "page":
+        return "%sdocs.py page %s %s%s --note '<这一版写了什么>'" % (RUN, rec.get("parent"), rel, " --field %s" % rec["field"] if rec.get("field") else "")
+    return "%sdocs.py %s %s" % (RUN, kind, rel)
+
+
+def pull(lg, ref):
+    """`docs.py pull <草稿|链接>`: the document's text as Feishu has it now goes into the local draft, under the
+    draft's own title line; the receipt keeps what the document read, so that the next upload knows whether it
+    was edited on the web again. Any claimed session runs it, and the researcher's own."""
+    kind, rpath, rec = pulled_draft(lg, ref)
+    core.must_be(lg, "拉回文档", any_claim=True)
+    url, rel = rec["doc"], rec.get("draft") or ""
+    full = os.path.join(lg.root, rel)
+    read = lg.lark("docs", "+fetch", "--doc", url)
+    exported = lg.lark("docs", "+fetch", "--doc", url, "--doc-format", "markdown")
+    if exported is None or read is None:
+        return
+    if core.remote_digest(lg, url) != core.body_digest(core.doc_content(read)):
+        raise core.LedgerError(BUSY.replace("没有写", "没有拉回") % "这份文档")
+    old = core.read_text_file(lg, full) if os.path.isfile(full) else ""
+    head = next((l for l in old.splitlines() if l.startswith("# ")), None)
+    if not head:
+        title = rec.get("heading") or re.sub(r"^.*?[：:]", "", rec.get("title") or "", count=1) if kind != "upload" else rec.get("title")
+        tail = "（%s）" % os.path.basename(rel)
+        if kind == "page" and rec.get("suffixed") and title and title.endswith(tail):   # told apart by its file name: page adds it
+            title = title[:-len(tail)]
+        head = "# %s%s" % ("简版决策：" if kind == "brief" else "", title or os.path.splitext(os.path.basename(rel))[0])
+    body = doc_blocks.without_title(core.doc_content(exported))   # all of it: 状态包, 交接记录 and what follows them too
+    decided = kind == "brief" and rec.get("status") == "decided"
+    cut = re.search(r"^## %s\s*$" % BRIEF_DECIDED, body, re.M) if kind == "brief" else None
+    text_body = body[:cut.start()].rstrip("\n") + "\n" if cut else body   # the answer is the document's, not the draft's
+    text = "%s\n\n%s" % (head, text_body)
+    old_body = "\n".join(l for l in old.splitlines() if l != head)
+    before = [doc_blocks.key(k, t) for k, t in doc_blocks.md_blocks(old_body)]
+    after = [doc_blocks.key(k, t) for k, t in doc_blocks.md_blocks(text_body)]
+    differ = sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in
+                 doc_blocks.difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes() if tag != "equal")
+    again = again_command(kind, rec, rel)
+    if decided:
+        again = "这份简版决策已经定了，拉回的内容只用来生成决策包，不再重传：%sdocs.py brief %s --package --apply" % (RUN, rel)
+    if lg.mode != "apply":
+        print("预览：会把 %s 换成飞书上现在的内容（%s），和本地文件比有 %d 块不同。" % (rel, url, differ))
+        return
+    kept = None
+    if old and old != text and pulled_digest(kind, rec, old) != rec.get("sha256"):   # changed here and not uploaded: kept aside
+        kept = os.path.join(core.sent_dir(lg), "pulled", "%s.%s.md" % (core.safe_name(rel), core.now()[:19].replace(":", "")))
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        with open(kept, "w", encoding="utf-8") as f:
+            f.write(old)
+    if old != text:
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as f:
+            f.write(text)
+    rec.update(remote_sha256=core.body_digest(core.doc_content(read)), remote_md_sha256=doc_blocks.export_digest(body),
+               sha256=pulled_digest(kind, rec, text),
+               pulled_at=core.now(), pulled_by=(lg.caller or {}).get("name") or core.RESEARCHER)
+    core.save_json(rpath, rec)
+    if decided:
+        print("拉回：%s 换成了研究员定的那一版（%s），不带“%s”一节。%s" % (rel, url, BRIEF_DECIDED, again))
+        if kept:
+            print("本地原来的文件另存在 %s：不要把它的修改合进来，决策包照研究员定的那一版写；本地改的要是另一件事，写一份新的简版决策。" % os.path.relpath(kept, lg.root))
+        return
+    if old == text:
+        print("%s 和飞书上现在的内容一样，没有改本地文件；记下了飞书上现在的版本。改完照原来的命令重传：%s" % (rel, again))
+    else:
+        print("拉回：%s 换成了飞书上现在的内容（%s），和原来的本地文件比有 %d 块不同。在它上面改，改完照原来的命令重传，先预览再加 --apply：%s" % (
+            rel, url, differ, again))
+    if kept:
+        print("本地文件里有还没传上去的修改，原来的文件另存在 %s：把这些修改照它合进拉回的内容，再重传。" % os.path.relpath(kept, lg.root))
 
 
 SCRIBE_ROLE = "pmo-scribe"                    # the skeleton of knowledge-base nodes is the scribe's: no session's document
@@ -1558,6 +1829,7 @@ def main(argv=None):
     p = sub.add_parser("upload"); p.add_argument("draft")
     p.add_argument("--source", help="来源工作项 ID：执行关系的需求包挂在它的主文档下面")
     p.add_argument("--doc", help="上次建文档没有拿到确定的结果时：已经建好的文档的链接，或者 new 重新建")
+    p.add_argument("--replace", action="store_true", help="放弃网页上的改动，整篇覆盖")
     p.add_argument("--apply", action="store_true")
     p = sub.add_parser("accept"); p.add_argument("id", help="没建工作项的任务的编号，比如 2101-3")
     p.add_argument("--result", required=True, help="通过 或 不通过"); p.add_argument("--note", help="一句话：不通过时写哪里不行")
@@ -1568,7 +1840,7 @@ def main(argv=None):
     p.add_argument("--field", help="这份材料说明的文档字段的名字")
     p.add_argument("--note", required=True, help="这一版写了什么，记进交接记录")
     p.add_argument("--doc", help="上次建文档没有拿到确定的结果时：已经建好的文档的链接，或者 new 重新建")
-    p.add_argument("--replace", action="store_true", help="文档在网页上被改过也覆盖")
+    p.add_argument("--replace", action="store_true", help="放弃网页上的改动，整篇覆盖")
     p.add_argument("--apply", action="store_true")
     p = sub.add_parser("revise"); p.add_argument("id"); p.add_argument("draft")
     p.add_argument("--note", required=True, help="这一版改了什么，记进交接记录")
@@ -1582,7 +1854,9 @@ def main(argv=None):
     p.add_argument("--words", help="研究员的原话：写回文档")
     p.add_argument("--promote", help="和 --words 一起用：是 或 否")
     p.add_argument("--package", action="store_true", help="生成升级用的决策包草稿")
-    p.add_argument("--replace", action="store_true", help="文档在网页上被改过也覆盖")
+    p.add_argument("--replace", action="store_true", help="放弃网页上的改动，整篇覆盖")
+    p.add_argument("--apply", action="store_true")
+    p = sub.add_parser("pull"); p.add_argument("ref", help="上传过的草稿路径，或者它的文档链接")
     p.add_argument("--apply", action="store_true")
     p = sub.add_parser("ensure-node"); p.add_argument("key"); p.add_argument("--apply", action="store_true")
     lessons.add_parser(sub)
@@ -1591,7 +1865,9 @@ def main(argv=None):
 
 def run_command(lg, args):
     if args.cmd == "upload":
-        upload(lg, args.draft, args.source, args.doc)
+        upload(lg, args.draft, args.source, args.doc, args.replace)
+    elif args.cmd == "pull":
+        pull(lg, args.ref)
     elif args.cmd == "accept":
         accept(lg, args.id, args.result, args.note)
     elif args.cmd == "attach":

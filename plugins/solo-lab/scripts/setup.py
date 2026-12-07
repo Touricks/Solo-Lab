@@ -62,6 +62,7 @@ import orgspec  # noqa: E402
 import setup_core  # noqa: E402
 import project_paths  # noqa: E402
 import migrate  # noqa: E402
+import pool  # noqa: E402
 
 def load_task(path):
     return setup_core.load_task(path)
@@ -343,9 +344,11 @@ def init_cmd(target, task_arg, seq_arg, apply, migrating=False):
     try:
         with contextlib.redirect_stdout(said):
             report(target, plan, acts, True)
-            apply_plan(target, plan, acts)
-            for line in setup_core.trust_lines(target):    # hooks are in the directory now: before a session is
-                print(line)                                # opened in it, the researcher trusts it
+            if not setup_core.has_plugin_hooks(target):    # 1.1.11: the hooks go into this directory for the first time;
+                pool.await_trust(target, os.environ.get(pool.SESSION_ENV), os.environ.get(pool.DESK_ENV))  # before the files: a run
+            apply_plan(target, plan, acts)                 # that fails halfway and is run again still stops
+            if setup_core.has_plugin_hooks(target) and pool.first_write_done(target):    # hooks written as .new are
+                print(setup_core.MUST_STOP)                # not in force: the run after the merge stops
     finally:                                               # a run that failed: what it did until then, before the error
         tell(said)
     return 0
@@ -432,8 +435,8 @@ def migrate_then_init(target, task_arg, seq_arg, apply):
             print("出错：%s\n%s" % (e, result), file=sys.stderr)
             raise SaidOnStderr("%s\n%s" % (e, result))
     tell(said)
-    for line in setup_core.trust_lines(target):
-        emit(line)
+    if setup_core.has_plugin_hooks(target) and pool.first_write_done(target):
+        emit(setup_core.MUST_STOP)
     emit("迁移完成。备份在 %s/，确认无误以后由研究员删掉；要退回迁移以前，照里面的“%s”做。" % (backup, migrate.HOWTO))
     return 0
 

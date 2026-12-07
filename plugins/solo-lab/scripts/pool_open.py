@@ -79,9 +79,8 @@ def pool_checklist(target, manual=False):
     pl, ok = pool.load(target)
     claimed = set(pl["claims"]) if ok else set()
     label, tops = plan["label"], plan["top"]
-    if any(e["name"] not in claimed for e in setup_core.plan_entries(plan)):
-        for line in setup_core.trust_lines(target):   # sessions are still to be opened here: is the directory trusted?
-            print(line)
+    entry = next((t for t in tops if t["role"] == policy.get("entry_role")), None)
+    probe = entry if entry and entry["name"] not in claimed and pool.trust_pending(target) else None   # 1.1.11
 
     def tree(entry, depth=1):
         lines = []
@@ -126,7 +125,10 @@ def pool_checklist(target, manual=False):
                 print("1. 换 auto 模式：研究员在项目目录新开一个 auto 模式的会话，说“用 solo-lab 初始化这个目录”，它从开池接着做，不用点。本会话到此为止。")
                 print("2. 留在本会话：接着开，每开一个会话，研究员到弹出卡片的那个会话里点一次 Allow once。")
             print("")
-        print("研究员的会话（做初始化的这个会话）只开下面这 %d 个 +1，分 %d 批、%d 轮开：" % (len(tops), len(batches), len(rounds)))
+        if probe:
+            print(PROBE_FIRST % probe["name"])
+        print("研究员的会话（做初始化的这个会话）只开下面这 %d 个 +1，分 %d 批、%d 轮开%s：" % (
+            len(tops), len(batches), len(rounds), "，前面先单独开第 0 批探路" if probe else ""))
         print("- 为什么分批、分轮：会话自己开出的会话（+1 开的 +0、入口开的路由和书记员），应用有两条上限，所有序列合在一起算：同时最多 %d 个在跑；"
               "研究员每发一条消息以后最多开出 %d 个。所以一批的 +1 往下开的会话合起来不超过 %d 个，等这一批的会话都认领、首轮都结束再开下一批；"
               "一轮开到 %d 个上下就停下，请研究员回一句话，再开下一轮。" % (
@@ -156,20 +158,28 @@ def pool_checklist(target, manual=False):
                 print("注意：%s 下面要开 %d 个会话，一批最多容得下 %d 个：多出来的会被应用拒绝，pool --wait 会列出来，"
                       "到时请研究员在上一级的会话里说一句“照认领输出开出下一级”。" % (top["name"], below, setup_core.OPEN_BUDGET))
         number = 0
+
+        def listed(top):
+            print("%d. %s（%s）" % (number, top["name"], "已认领，不用再开" if top["name"] in claimed else "未认领"))
+            print("   name：%s　title：%s　model：%s" % (top["short"], top["title"], top["model"]))
+            print("   prompt：%s" % top["brief"])
+            print("   background：%s" % top["background"])
+            print("   expect：%s" % top["expect"])
+            for line in tree(top):
+                print(line)
         for r, numbers in enumerate(rounds, 1):
             print("")
             print("第 %d 轮（%s）" % (r, "研究员说完初始化那句话以后" if r == 1 else "研究员回一句“%s”以后" % setup_core.RESUME_WORDS))
+            if r == 1 and probe:
+                print("第 0 批（探路：先开它，起来了再开其余的）")
+                number += 1
+                listed(probe)
+                print("   开出来、预登记以后运行 pool.py open --target <项目目录> --wait %d --batch 0：等到它在项目里开起来才返回。" % PROBE_WAIT)
             for b in numbers:
-                print("第 %d 批" % b)
-                for top in (t for t in tops if t["name"] in batches[b - 1]):
+                print("第 %d 批%s" % (b, "（%s 在第 0 批开过，这里不再列）" % probe["name"] if probe and probe["name"] in batches[b - 1] else ""))
+                for top in (t for t in tops if t["name"] in batches[b - 1] and t is not probe):
                     number += 1
-                    print("%d. %s（%s）" % (number, top["name"], "已认领，不用再开" if top["name"] in claimed else "未认领"))
-                    print("   name：%s　title：%s　model：%s" % (top["short"], top["title"], top["model"]))
-                    print("   prompt：%s" % top["brief"])
-                    print("   background：%s" % top["background"])
-                    print("   expect：%s" % top["expect"])
-                    for line in tree(top):
-                        print(line)
+                    listed(top)
         print("")
         print("这个会话开不了会话时（比如这一轮不是研究员亲口开始的，是被别的会话的消息叫起来的）：pool.py open --target <项目目录> --manual 打印手工开池的做法。")
     print("")
@@ -192,6 +202,64 @@ def pool_checklist(target, manual=False):
     return 0
 
 
+# 1.1.11: a directory the plugin's hooks went into for the first time (pool.trust_pending). The entry, first on
+# every list, is opened alone: its SessionStart hook running in the project is what shows the researcher trusted it.
+PROBE_WAIT = 90
+PROBE_FIRST = ("目录还在等研究员信任：init 第一次往这个目录写入了 hook，还没有会话在里面开起来过。先单独开第 0 批的 %s 探路，"
+               "它在项目里开起来，就说明研究员信任了这个目录；起来了再开其余的。")
+PROBE_AGAIN = ("目录多半还没受信任：结束本轮，把这段话原样告诉研究员，收尾时给一条引导消息 " + setup_core.GUIDANCE + "。"
+               "请研究员再点一次这条引导消息，它会替他在本会话里发出这一句；弹出 Trust this workspace? 时，点 Trust workspace"
+               "（默认选中的是 Cancel，别直接回车）。他的消息到了以后，重开一个 %s：start_session、detach_session，再用新返回的会话 ID "
+               "运行一次它的 expect（新的预登记替换旧的），然后重跑这条命令。开不起来的那个会话不点 Try again，请研究员方便时归档，它没认领，名字不占。")
+
+
+PROBE_OTHER = ("目录已受信任，可是在项目里开起来的不是 %s（多半是研究员自己开的会话），%s 没有开起来。重开一个 %s："
+               "start_session、detach_session，再用新返回的会话 ID 运行一次它的 expect（新的预登记替换旧的）；然后照开池清单从第 1 批往下开，"
+               "不用再等探路。开不起来的那个会话不点 Try again，请研究员方便时归档。")
+
+
+def entry_up(target, entry):
+    """Has the entry started in the project? It holds its claim, or a session started there (its SessionStart ran
+    and left a status file) with the desktop or session ID the entry was pre-registered with."""
+    import pool
+    pl, ok = pool.load(target)
+    if not ok:
+        return False
+    if entry in pl["claims"]:
+        return True
+    wanted = [(p.get("desk"), p.get("session_id")) for p in pl["permits"] if p.get("name") == entry]
+    return any((desk and st.get("desk") == desk) or (sid and st.get("session_id") == sid)
+               for st in pool.all_sessions(target).values() for desk, sid in wanted)
+
+
+def probe_wait(target, plan, policy, seconds, every=2):
+    """`pool.py open --wait N --batch 0`: until the entry, opened first, has started in the project (entry_up); its
+    SessionStart is what ends the wait for trust (pool.note_trusted). 0 when it has, or when nothing is waited for;
+    1 with what to do when it has not."""
+    import pool
+    entry = next((t["name"] for t in plan["top"] if t["role"] == policy.get("entry_role")), "入口")
+    if not pool.trust_record(target):
+        print("这个项目没有在等研究员信任，不用探路：照开池清单开第 1 批。")
+        return 0
+    deadline = time.time() + max(0, seconds)
+    while not entry_up(target, entry) and time.time() < deadline:
+        time.sleep(every)
+    rec, up = pool.trust_record(target), entry_up(target, entry)
+    first = "接着照开池清单从第 1 批往下开：%s 已经开过，不用再开，它这一批的 --wait 照常跑。" % entry
+    if not up and rec.get("state") == pool.TRUST_PENDING:
+        print("等了 %d 秒，%s 还没在项目里开起来。%s" % (seconds, entry, PROBE_AGAIN % entry))
+        return 1
+    if not up:                                     # trusted, by a session of somebody else's (one the researcher opened)
+        print(PROBE_OTHER % (entry, entry, entry))
+        return 1
+    if rec.get("state") != pool.TRUST_DONE:        # up, with no desktop session's start on record (a terminal's, say)
+        print("%s 已经开起来了，信任记录还是“待信任”：它不是桌面会话开的，或者记录没写上。%s第 1 批要是报目录没受信任，"
+              "回到第 3 步请研究员点引导消息。" % (entry, first))
+        return 0
+    print("目录已受信任：%s 有会话在项目里开起来了。%s" % (rec.get("trusted_at") or "", first))
+    return 0
+
+
 def pool_wait(target, seconds, batch=None, every=5):
     """Wait for what the researcher's session does not do itself: the levels below the +1s open
     one another. With a batch: until every session of that batch has claimed and its first
@@ -206,6 +274,8 @@ def pool_wait(target, seconds, batch=None, every=5):
         print("这个项目没有开池清单，或者清单是旧版插件生成的：重跑 init --apply。")
         return 2
     batches = plan["batches"]
+    if batch == 0:
+        return probe_wait(target, plan, policy, seconds)
     if batch is not None and not 1 <= batch <= len(batches):
         print("没有第 %d 批：开池清单一共 %d 批。" % (batch, len(batches)))
         return 2

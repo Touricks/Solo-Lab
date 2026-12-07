@@ -855,7 +855,9 @@ class Draft:
         return re.split(r"[：:。；;，,（(]", first, 1)[0].strip() or None
 
     def body_without_title(self):
-        return "\n".join(l for l in self.text.splitlines() if not l.startswith("# ")).strip() + "\n"
+        """The draft without its title line. Only that one line: until 1.1.11 every line that began with "# " went,
+        a heading in the text and a comment in a block of code with it (a draft pulled back from Feishu has both)."""
+        return without_title_line(self.text)
 
 
 def sheet_kind(path):
@@ -1827,6 +1829,12 @@ def new_document(spec, d, kind):
     title = ITEM_IN_TITLE.sub("", naming(spec, d, kind)[1])
     body = d.body_without_title()
     return title, body if kind == "feedback" else with_status_sections(body)
+
+
+def without_title_line(text):
+    lines = text.splitlines()
+    head = next((i for i, l in enumerate(lines) if l.startswith("# ")), None)
+    return "\n".join(l for i, l in enumerate(lines) if i != head).strip() + "\n"
 
 
 def text_digest(title, body):

@@ -184,6 +184,82 @@ def save_json(path, obj):
     os.replace(tmp, path)
 
 
+# ---------------------------------------------------------------- trust (1.1.11)
+# The desktop app starts no session in a directory that holds hooks until the researcher has trusted it, and only
+# he can: on a message he sends in a session there, the app asks "Trust this workspace?". Whether he has is not
+# read from Claude's files (they could say trusted while sessions still failed to start, 11-30): `init --apply`
+# records "pending" when it writes the plugin's hooks into a directory for the first time, with the session that
+# runs it (the initialising session stops once, after that run), and the first desktop session that then starts
+# in the project from scratch (SessionStart, source startup, a desktop session ID: a terminal's claude goes by a
+# trust of its own)
+# shows that the app let it in: its hook turns the record into "trusted". The initialising session's own
+# compaction or resumption starts nothing new, so it counts for nothing, and neither does its own ID.
+TRUST_PENDING, TRUST_DONE = "pending", "trusted"
+
+
+def trust_path(root):
+    return os.path.join(state_dir(root), "trust.json")
+
+
+def trust_record(root):
+    rec = load_json(trust_path(root), {})
+    return rec if isinstance(rec, dict) else {}
+
+
+def trust_pending(root):
+    return trust_record(root).get("state") == TRUST_PENDING
+
+
+@contextlib.contextmanager
+def trust_locked(root):
+    """trust.json under an exclusive lock: the record as it reads, saved afterwards when the block changed it."""
+    os.makedirs(state_dir(root), exist_ok=True)
+    with open(os.path.join(state_dir(root), "trust.lock"), "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            rec = trust_record(root)
+            before = dict(rec)
+            yield rec
+            if rec != before:
+                save_json(trust_path(root), rec)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def await_trust(root, session=None, desk=None):
+    """init: the plugin's hooks go into this directory for the first time; no session opens here until a
+    session started in it shows that the researcher trusted it. Recorded before the files are written."""
+    with trust_locked(root) as rec:
+        rec.clear()
+        rec.update({"state": TRUST_PENDING, "since": stamp(), "initializer": session or None,
+                    "initializer_desk": desk or None, "written": False})
+
+
+def first_write_done(root):
+    """init, after its files are written: True when this run finished the first write of the hooks, the one
+    the initialising session stops after (a run that failed halfway leaves it to the next). Later runs, the one
+    after the binding among them, say nothing more: the session that opens the pool learns from the entry it
+    opens first whether the directory is trusted."""
+    with trust_locked(root) as rec:
+        if rec.get("state") != TRUST_PENDING or rec.get("written") is not False:
+            return False
+        rec.update(written=True, written_at=stamp())
+    return True
+
+
+def note_trusted(root, sid, source, desk=None):
+    """SessionStart: a desktop session that started in the project from scratch, not the initialising one, ends a
+    wait for trust. True when this start did."""
+    if source != "startup" or not sid or not desk or not os.path.exists(trust_path(root)):
+        return False
+    with trust_locked(root) as rec:
+        if rec.get("state") != TRUST_PENDING or sid == rec.get("initializer") or desk == rec.get("initializer_desk"):
+            return False
+        rec.update(state=TRUST_DONE, trusted_at=stamp(), session_id=sid, desk=desk)
+    log_event(root, {"event": "trusted", "session_id": sid, "desk": desk})
+    return True
+
+
 ENTRY_FIELDS = ("name", "role", "session_id", "desk")
 
 

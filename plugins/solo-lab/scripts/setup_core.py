@@ -33,8 +33,8 @@ SCAFFOLD = os.path.join(PLUGIN_ROOT, "scaffold")
 TEMPLATES = os.path.join(PLUGIN_ROOT, "skills", "packages", "assets")
 DEFAULT_MODELS = {"p1": "opus", "p0": "opus", "pmo-p1": "fable"}
 REQUIRED_SEQUENCES = ("pmo", "quality")
-BIN_SCRIPTS = ("orgspec.py", "ledger_core.py", "ledger.py", "docs.py", "lessons.py", "workitem.py", "route.py", "notify.py", "todo.py",
-               "space.py", "pool.py", "pool_cmd.py", "project_paths.py", "onboarding.py")
+BIN_SCRIPTS = ("orgspec.py", "ledger_core.py", "ledger.py", "docs.py", "doc_blocks.py", "lessons.py", "workitem.py", "route.py", "notify.py",
+               "todo.py", "space.py", "pool.py", "pool_cmd.py", "project_paths.py", "onboarding.py")
 HOOK_SCRIPTS = ("guard.py", "audit.py", "instances.py", "inbox.py", "feishu_cmd.py")
 SHARED_HOOK_SCRIPTS = ("pool.py", "project_paths.py")     # kept in scripts/, copied into the hooks too (pool.py loads the other)
 # comms writes for readers other than the researcher: its +0s are opened when the first piece is due
@@ -469,7 +469,8 @@ POOL_ALLOW = ["Bash(python3.12 -I .claude/solo-lab/bin/onboarding.py *)"] + [
                                          "route.py audit", "route.py cross", "notify.py send", "notify.py focus")]
 SCRIBE_ALLOW = ["Bash(python3.12 -I .claude/solo-lab/bin/%s.py %s *)" % (script, w) for script, words in (
     ("workitem", ("register", "reply", "confirm", "rollback", "update", "comment", "archive")),
-    ("docs", ("upload", "accept", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief", "lesson"))) for w in words]
+    ("docs", ("upload", "accept", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief", "lesson",
+              "pull"))) for w in words]
 POOL_HOOK_EVENTS = ("Stop", "StopFailure", "Notification", "PermissionRequest", "PermissionDenied", "PostCompact")
 # The desktop app's terminal panel tool runs shell commands outside the Bash tool. A matcher with
 # regex characters is an unanchored regex, so it gets its own anchored group.
@@ -487,42 +488,32 @@ def hook_python():
     return shlex.quote(found) if found else PYTHON
 
 
-TRUST_FILE = os.path.join(os.path.expanduser("~"), ".claude.json")     # where Claude keeps what it was told to trust
+# 1.1.11: the first time init writes the plugin's hooks into a directory, the desktop app opens no session in it
+# until the researcher has trusted it, and only he can. It asks him on a message he sends in a session there; the
+# guidance message the initialising session leaves him sends one. Whether he has is shown by the first session that
+# starts in the project (pool.note_trusted), never by what he says or by Claude's files. Said at the end of the init
+# that finishes that first write (pool.first_write_done) with the hooks in force: written as settings.json.new they
+# are not, and the run after the merge says it.
+GUIDANCE = "Trust workspace"
+MUST_STOP = ("必须停下：第一次往这个目录写入了 hook，桌面应用要研究员信任这个目录，会话才开得出来。请研究员点下面的引导消息 %s，"
+             "它会替研究员在本会话里发出这一句；弹出 Trust this workspace? 时，点 Trust workspace（默认选中的是 Cancel，别直接回车）。"
+             "研究员说“信任过了”不算，弹框还是要点。" % GUIDANCE)
 
 
-def workspace_trust(target):
-    """Has the researcher trusted this directory in Claude? True or False as TRUST_FILE records it for this
-    path, None when the file cannot be read: then nothing is known, and nothing is said. The desktop app
-    starts no session that another session opens in a directory which holds hooks and is not trusted; only
-    the researcher can trust one. The file is read, never written."""
+def has_plugin_hooks(target):
+    """Does the project's .claude/settings.json run a hook of the plugin? False when there is no such file, or
+    none the app can read."""
     try:
-        with open(TRUST_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):                         # not the file this was written against
-        return None
-    projects = data.get("projects")
-    for path in dict.fromkeys((os.path.abspath(target), os.path.realpath(target))):
-        rec = projects.get(path) if isinstance(projects, dict) else None
-        if isinstance(rec, dict) and rec.get("hasTrustDialogAccepted"):
-            return True
-    return False
-
-
-TRUST_HOW = ("请研究员信任这个目录：在侧栏点开做初始化的这个会话，应用提示这个目录还没有受信任时选 Trust workspace；"
-             "没有提示的话，在桌面应用里新建一个会话、目录选本项目，应用会问。只有研究员能批准，会话不替他改设置，也不绕开。")
-
-
-def trust_lines(target):
-    """What to say before sessions are opened in a directory the researcher has not trusted: [] when the
-    record says trusted, or when there is no record to read."""
-    if workspace_trust(target) is not False:
-        return []
-    return ["注意：没有查到研究员信任这个目录的记录。目录里现在有 hook 和权限规则，桌面应用要研究员信任这个目录，"
-            "才让会话在里面开出会话；没信任时开出来的会话显示 “Couldn't start: This workspace isn't trusted”。",
-            "开会话之前先停下，" + TRUST_HOW,
-            "研究员说信任过了就接着做：查不到记录也可能是应用把它记在了别处。"]
+        data = load_json_file(os.path.join(target, ".claude", "settings.json"))
+    except (SetupError, OSError, UnicodeDecodeError):
+        return False
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    if not isinstance(hooks, dict):
+        return False
+    mine = tuple("/.claude/hooks/%s" % s for s in HOOK_SCRIPTS)
+    return any(isinstance(h, dict) and any(m in str(h.get("command") or "") for m in mine)
+               for entries in hooks.values() if isinstance(entries, list)
+               for e in entries if isinstance(e, dict) and isinstance(e.get("hooks"), list) for h in e["hooks"])
 
 
 def build_settings(task, risk, policy):

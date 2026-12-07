@@ -497,8 +497,9 @@ def recover_receipts(root):
     empty) left halfway, from the receipts in .solo-lab/packages/sent/ alone. Only a registration (<ID>.json and its like, not
     ledger_core.OTHER_RECEIPTS, not a task without a work item) is the scribe's. A 简版决策 is no work item: what is
     left of it is its author's, and nothing once its 决策包 is uploaded (that upload's own line) or registered. A link
-    field's document (attach-) is not listed: the scribe's --set <字段>=@<文件> stops with the command to run. A
-    process document (page-) left halfway is the step of whoever ran it."""
+    field's document (attach-) is not listed: the scribe's --set <字段>=@<文件> stops with the command to run, and
+    neither is a document under 经验库 (lesson-, 1.1.11): docs.py lesson writes those itself, nobody registers them.
+    A process document (page-) left halfway is the step of whoever ran it."""
     recs = [(os.path.basename(p), pool.load_json(p, {}) or {}) for p in pool.files_in(os.path.join(root, project_paths.HOME, "packages", "sent"), "*.json")]
     recs = [(base, rec) for base, rec in recs if isinstance(rec, dict)]
     known = {rec.get("draft") for base, rec in recs if not base.startswith(ledger_core.OTHER_RECEIPTS)}   # registered or halfway
@@ -521,7 +522,7 @@ def recover_receipts(root):
         elif base.startswith("page-"):                 # a process document (1.1.6): its text, then its line in 交接记录
             if status != "uploaded" or rec.get("logged") != rec.get("version"):
                 authors.append("%s（过程文档没传完，%s 重跑 docs.py page %s <文件> --note '<写了什么>'）" % (draft, by, rec.get("parent")))
-        elif base.startswith("attach-") or status in (None, "registered", "replied"):
+        elif base.startswith(("attach-", "lesson-")) or status in (None, "registered", "replied"):
             continue
         elif base.startswith("reply-"):
             if status == "created":                    # the document itself is not finished: the author's step
@@ -757,7 +758,7 @@ def main(argv=None):
     p.add_argument("--target", required=True)
     p.add_argument("--manual", action="store_true", help="研究员的会话开不了会话时：打印手工开池的做法")
     p.add_argument("--wait", type=int, metavar="SECONDS", help="等到清单里的会话都认领、首轮都结束，最多等这么多秒")
-    p.add_argument("--batch", type=int, metavar="N", help="和 --wait 一起用：只等第 N 批的会话认领、首轮结束")
+    p.add_argument("--batch", type=int, metavar="N", help="和 --wait 一起用：只等第 N 批的会话认领、首轮结束；0 等探路的会话在项目里开起来")
     p.add_argument("--writes", action="store_true", help="打印发给书记员的两件初始化写入；和 --wait 一起用：等书记员做完")
     args = ap.parse_args(argv)
     if args.cmd == "open":

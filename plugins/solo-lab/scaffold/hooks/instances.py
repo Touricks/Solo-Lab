@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Keep the pool sessions' state (.claude/state/pool.json and sessions/<id>.json, through pool.py).
 
-- SessionStart records the session's desktop ID and Claude Code version, turns a
+- SessionStart ends a wait for the researcher's trust (1.1.11, pool.note_trusted: the first
+  session that starts in the project after init wrote its hooks there for the first time, the
+  initialising session aside), records the session's desktop ID and Claude Code version, turns a
   waiting permit into a claim, re-attaches a claim after the context was cleared
   (1.1.9: the session's desktop ID, its old session offline; pool.may_reattach), and injects the
   role text with the open items on startup, resume, compaction and /clear. After
@@ -71,6 +73,10 @@ def desk_conflict_text(root, name):
 
 def pool_start(data, policy, root, sid, desk):
     source = data.get("source") or "startup"
+    try:                                           # 1.1.11: a desktop session started here: the app trusts the directory
+        pool.note_trusted(root, sid, source, desk)
+    except Exception as e:                         # the role text below matters more than this record
+        sys.stderr.write("[instances] 记录目录信任出错：%s\n" % e)
     prev = pool.load_session(root, sid)
     stamp = pool.stamp()
 
