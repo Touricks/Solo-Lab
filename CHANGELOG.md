@@ -28,7 +28,12 @@
 - `pool.py show --recover` 把经验库文档的回执（`lesson-…json`）当成书记员要补的登记列出来。现在和字段文档的回执一样跳过：经验库的文档由 `docs.py lesson` 自己写，没有要补的登记。
 - 使用说明“升级和检查”里，一句说新版脚本每运行一次弹一次权限提示，一句说这一次不弹，读着打架。现在两句各写明管哪一段：前一句讲项目里是 1.1.10 起的 hook，后一句讲项目里还是更早的 hook 的那一次，补上“不弹”的两个前提（初始化会话照旧把脚本路径放进变量再运行，Auto 模式放行）和“弹了照批”。
 
-升级见[使用说明](docs/使用说明.md)的“升到 1.1.11”。
+升级
+
+- 本机插件：`claude plugin marketplace update solo-lab` 和 `claude plugin update solo-lab@solo-lab` 两条都跑，第二条打印 `updated from <旧版本> to 1.1.11` 才算升上，再退出并重开桌面应用。
+- 项目：研究员本人在初始化会话里说“把这个项目升到 1.1.11”，它重跑 `init --apply`，做完用 `check.py check` 核对。这一版改写 `.claude/settings.json`（多放行一条 `docs.py pull`），之后开新会话要是报 “This workspace isn't trusted”，在这个目录的会话里发一句话，弹出 Trust this workspace? 时点 Trust workspace。从 1.1.10 升，新版插件目录里的脚本在登记以前每运行一次弹一次权限提示，通常是预览和写入各一次，照批；从 1.1.9 或 1.1.8 升，这一次通常不弹，弹了照批。
+- 从 1.1.8 升的另外两步：终端里还开着 `notify.py listen` 的停掉，`lark-cli event status` 显示事件总线还在跑的运行 `lark-cli event stop`；请书记员运行 `docs.py ensure-node all --apply`，补建“经验库”节点。从 1.1.9 升、经验库里已有条目的，要补“出处”一栏的由那个序列的 +1 运行 `docs.py lesson source <编号> --text '<出处>' --apply`。
+- 新的 hook 和脚本写进去就生效。从 1.1.9 或 1.1.8 升的，`CLAUDE.md` 和角色说明有变化，各会话下次开局、压缩或清空上下文时换上，要马上换就退出并重开桌面应用。比 1.1.8 更早的项目要用 1.1.11，重新初始化。
 
 ## 1.1.10
 

@@ -217,7 +217,7 @@ The full guide is [docs/使用说明.md](docs/使用说明.md), in Chinese.
 
 ## Upgrading
 
-After the plugin is updated, ask the initialisation session to run `init --apply` again. Some versions also need changes to the task file or the Feishu space, or quitting and reopening Claude Desktop. What each version needs is in the “升级和检查” section of [docs/使用说明.md](docs/使用说明.md); what each version changed is in [CHANGELOG.md](CHANGELOG.md). Both are in Chinese.
+After the plugin is updated, ask the initialisation session to run `init --apply` again. Some versions also need changes to the task file or the Feishu space, or quitting and reopening Claude Desktop. What each version needs and what it changed are in [CHANGELOG.md](CHANGELOG.md), in Chinese.
 
 ## More documents
 
@@ -225,7 +225,7 @@ The documents below are in Chinese.
 
 | Document | Content |
 | --- | --- |
-| [User guide](docs/使用说明.md) | The full guide: every step of initialisation, the five types of work item, the decision queue, the session pool, upgrading and common questions |
+| [User guide](docs/使用说明.md) | The full guide: every step of initialisation, the five types of work item, the decision queue and the session pool |
 | [Changelog](CHANGELOG.md) | What each version changed |
 | [Feishu Project template](docs/飞书项目模板/README.md) | The template's structure, build manual and changelog |
 
