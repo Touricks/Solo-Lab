@@ -35,8 +35,7 @@
   <rect x="570" y="40" width="380" height="112" rx="14" ry="14" fill="#F5F6F8" stroke="#B4B9C2" stroke-width="2"/>
   <circle cx="614" cy="96" r="22" fill="#E3E5EA"/>
   <g transform="translate(614,96)"><circle cx="0" cy="-4.5" r="4" fill="none" stroke="#5F6673" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M-8.5 9.5 C-8.5 4.5 -4.5 2.5 0 2.5 C4.5 2.5 8.5 4.5 8.5 9.5" fill="none" stroke="#5F6673" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
-  <text x="652" y="91" font-size="17" font-weight="700" fill="#1F2329">User (+2)</text>
-  <text x="652" y="115" font-size="13" fill="#646A73">Talks, signs off, decides</text>
+  <text x="652" y="102" font-size="17" font-weight="700" fill="#1F2329">User (+2)</text>
   </g>
 <g id="card-entry">
   <rect x="570" y="248" width="380" height="112" rx="14" ry="14" fill="#EEF3FF" stroke="#5B8DEF" stroke-width="2"/>
@@ -82,9 +81,9 @@
   <rect x="570" y="664" width="380" height="112" rx="14" ry="14" fill="#F4EFFF" stroke="#9A7BEF" stroke-width="2"/>
   <circle cx="614" cy="720" r="22" fill="#E4DAFF"/>
   <g transform="translate(614,720)"><rect x="-9.5" y="-8" width="19" height="16" rx="3.2" fill="none" stroke="#6F4BD8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><polyline points="-5,-3 -1.5,0 -5,3" fill="none" stroke="#6F4BD8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><line x1="1" y1="3.5" x2="5" y2="3.5" fill="none" stroke="#6F4BD8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
-  <text x="652" y="704" font-size="17" font-weight="700" fill="#45279C">+0 of three sequences</text>
+  <text x="652" y="704" font-size="17" font-weight="700" fill="#45279C">+0</text>
   <text x="652" y="728" font-size="13" fill="#646A73">Engineering · Infrastructure · Quality</text>
-  <text x="652" y="749" font-size="13" fill="#646A73">Plan first, then execute and deliver</text>
+  <text x="652" y="749" font-size="13" fill="#646A73">On by default · plan, execute, deliver</text>
   </g>
 <g id="card-meegle">
   <rect x="1100" y="664" width="380" height="112" rx="14" ry="14" fill="#EAF8F1" stroke="#3DBE8B" stroke-width="2"/>

@@ -10,7 +10,7 @@ The plugin itself runs in Chinese: role definitions, skills, script output and t
 
 When Claude is used directly, what a session is doing, how far it has got and what it has produced are all left for the user to remember. A session also loses part of what it knew when its context is compacted. Solo-Lab gives each session a fixed role, keeps the task ledger in Feishu Project and the task outputs in Feishu Docs. The three components the plugin depends on do the following:
 
-| Component | What it handles | Without it |
+| Component | What it handles | Why it cannot be replaced |
 | --- | --- | --- |
 | Claude Desktop | Who does each kind of work: one session per role; sessions delegate, deliver and accept work under fixed rules | One agent session plays several roles in turn, each doing a different task, and their context blurs together |
 | Feishu Project | How far a task has got: Feishu Project serves as the task ledger system and gives every task a work item. The step a task has reached, who is responsible and what is still missing are all recorded there | Task progress exists only in conversations. It is lost once a conversation grows long, and another session cannot pick it up |
@@ -22,16 +22,15 @@ The user normally only needs to discuss tasks with the session that acts as the 
 
 ## Positioning
 
-The plugin suits a user who runs a research project alone and is familiar with Claude Desktop and Feishu. The Feishu account must be able to sign in to Feishu Project and Feishu Wiki. Feishu Project is Feishu's project-management product (personal edition: 720 RMB per year).
+The plugin suits a user who runs a research project alone and is familiar with Claude Desktop and Feishu. The Feishu account must be able to sign in to Feishu Project and Feishu Wiki. Feishu Project is Feishu's project-management product.
 
 It is a poor fit in these cases:
 
-- **Several people share one project:** at present every session acts through the user's own Feishu Project account. A version that supports collaboration is planned.
-- **No Feishu, or no personal access to Feishu Project/Meegle/Meego**
-- **A small experiment that can be finished in an hour**
-- **Users who have not downloaded Claude Desktop or cannot use it**
+- Several people share one project: at present every session acts through the user's own Feishu Project account. A version that supports collaboration is planned.
+- A small experiment that can be finished in an hour
+- The project's dependencies cannot be met (see "Installation" below)
 
-Pain points the project addresses
+The pain points the project addresses are as follows
 
 | User need | Problem with a conventional single session | How the plugin solves it |
 | --- | --- | --- |
@@ -79,7 +78,7 @@ Responsibilities of the seven sequences
 | Engineering | Writes the experiment code for the plan the algorithm sequence proposes, runs the experiments and reports the results | +1 and one +0 |
 | Infrastructure | Maintains the experiment platform and monitors the available resources | +1 and one +0 |
 | Quality | Designs the evaluation protocol, maintains the eval set and carries out the evaluation | +1 and one +0 |
-| PMO | Covers three duties: entry point for user interaction, task routing and task scribe.<br>These are, in turn: talking to the user and maintaining the user's decision queue (the entry, +1); deciding which work item a task belongs to and passing messages between the sequences (the router, +0); maintaining the task ledger (the scribe, +0) | Entry, router, scribe |
+| PMO | Covers three duties: entry point for user interaction, task routing and task scribe.<br>These are, in turn: talking to the user and maintaining the user's decision queue (the entry, +1); deciding which work item a task belongs to and passing messages between the sequences (the router); maintaining the task ledger (the scribe) | Entry, router, scribe |
 | Comms | Maintains the written material for the advisor or collaborators, and writes a cross-reference for each piece of the advisor's feedback | +1 |
 
 ## Installation
@@ -90,11 +89,11 @@ Responsibilities of the seven sequences
 
 | Software | Tested version | Responsibility |
 | --- | --- | --- |
-| Claude Desktop | 6.28899.6 | The user interface; maintains the task sessions |
+| Claude Desktop | 18.35363.2 | The user interface; maintains the task sessions |
 | Claude | 2.1.257 | The command line used to install the plugin |
 | Lark-cli & Feishu | 1.0.98 | Reads and writes Feishu Docs and Feishu Wiki |
 | Meegle-cli & Feishu Project/Meegle/Meego | 1.0.27 | Reads and writes Feishu Project |
-| Python | 3.12.13 | Runs the plugin. `python3.12` has to be on the PATH: the plugin's hooks and script commands use that name, not `python3` |
+| Python | 3.12.13 | Runs the plugin; the `python3.12` command has to be available |
 
 Download links:
 
@@ -110,7 +109,7 @@ claude plugin marketplace add https://github.com/Touricks/Solo-Lab.git
 claude plugin install solo-lab@solo-lab
 ```
 
-3. In Claude Desktop, select an empty directory as the task initialisation directory, open a new session, choose the fable model and the auto permission mode, and write:
+3. In Claude Desktop, select an empty directory as the task initialisation directory, open a new session, choose the fable model and the auto permission mode, and start the project initialisation:
 
 ```text
 用 solo-lab 初始化这个目录
@@ -118,16 +117,9 @@ claude plugin install solo-lab@solo-lab
 
 The phrase means "initialise this directory with solo-lab".
 
-- It is best to add the project name and a one-line description. The project name is also the name of the Feishu Project space and the Feishu Wiki, and the prefix of the session titles.
-- This session is called the initialisation session. When a command-line login has expired, it shows a QR code for the user to scan. It does everything else itself and hands over to the user at the end.
-- Once the project files are written, the initialisation session stops and asks the user to trust the directory: choose Trust workspace in the app and send one message, and it goes on. With hooks and permission rules now in the directory, the app starts sessions that other sessions open there only after the user has trusted it.
-- The default pool opens in one round and needs no further message. Only a pool made larger in the task file is opened in two rounds: the app lets a session open at most 10 further sessions after each message from the user, so the initialisation session then stops partway and waits for the user to send one more message before it goes on:
-
-```text
-继续开池
-```
-
-The phrase means "go on opening the pool".
+- It is best to add the project name and a one-line description. The project name is also the name of the Feishu Project space and the Feishu Wiki, and the prefix of the session titles
+- This session is called the initialisation session. If Lark has no signed-in session, it asks the user to scan a QR code to sign in; it does everything else itself
+- Once the project files are written, the initialisation session stops and asks the user to trust the directory: click Trust workspace
 
 ### Checklist
 
@@ -176,14 +168,15 @@ Take step 7, the engineering sequence running the offline evaluation:
 4. The official score has to come from the quality sequence. The engineering +1 sends the quality +1 a cross-sequence request package, and the quality sequence completes and delivers it in the same way.
 5. Once the evaluation has run and the run ID is filled in, the engineering +1 asks the scribe to confirm step 7, and the research task moves to step 8.
 
-A request that a +1 delegates to a +0 session of the same sequence and a cross-sequence request are each one work item in Feishu Project; a closed task has no work item. Every package is one document in Feishu Wiki. Product, algorithm and comms have only a +1 by default, and in these three sequences the +1 does the work itself.
+A request that a +1 delegates to a +0 session of the same sequence and a cross-sequence request are each one work item in Feishu Project; a closed task has no work item.
 
 ### A few tips
 
-- **Mention the work item ID when speaking,** so the router does not have to guess which research task the sentence belongs to.
 - **Give sign-offs and decisions in the entry session.** The project entry session consults the queue of decision work items in Feishu Project and passes the user whatever is waiting for a decision. A decision package is given as a link to a Feishu document, and the user can annotate the document directly.
+- **Documents drafted by sessions can be edited directly in Feishu.** The copy in Feishu is the authoritative one: before a session changes such a document again, it pulls back what the user edited on the web and carries on from there. Which documents this applies to is in the “看决策队列” section of the [user guide](docs/使用说明.md#看决策队列), in Chinese.
 - **To discuss an approach with the +1 of a sequence, go straight into its session.** The user can ask it to write the outcome up as a decision package and pass it to the PMO sequence.
 - **To find out what was decided before, ask the entry session.** It looks up the decisions the user has made and the conclusions already reached, and answers from the original text.
+- **Lessons worth reusing go into the lesson library.** When a decision, an estimate or a default assumption is overturned by facts backed by evidence, the session proposes it as a candidate for the lesson library; it goes in only when the user explicitly says “通过” (approved), and every sequence reads it before writing a plan. See the “经验库” section of the [user guide](docs/使用说明.md#经验库), in Chinese.
 - **To see task progress, go to Feishu Project.** Feishu Project serves as the task ledger.
 - **Going back to an earlier step is the user's decision.** If the user finds that a step was not carried out to standard, the task can be rolled back. Which step to go back to, and why, is written by the +1 session of the sequence whose task is being rolled back, as a decision package for approval. Once the user approves it, the scribe session rolls the node back in Feishu Project.
 - **Keep the initialisation session and do not archive it.** Signing in again, checking the deployment and upgrading the plugin are all done in it. It handles operations and maintenance for the whole plugin system
@@ -200,7 +193,7 @@ The full guide is [docs/使用说明.md](docs/使用说明.md), in Chinese.
 **A +1 that leads and +0 sessions that do the work: work that needs judgement starts with a plan**
 
 - Problem: if the +1 fixes the method before handing work to a +0, the +0 can only stop and ask when it meets something unexpected. If the +0 sets the method itself, the +1 learns only at delivery whether the work was done right.
-- Our approach: for work that needs judgement on the way, the +1 fixes only the goal, the acceptance criteria and the scope of authority. The +0 hands in a plan first and starts only after the +1 confirms it, and adjustments within the plan are the +0's to make. For a closed task whose method can be stated, the +1 writes the method down and assigns it directly, with no plan and no work item in Feishu Project. When it is unclear whether a task is closed: if the method cannot be written down concretely and still leaves choices open, the work is handled as a request that starts with a plan; and if a closed task is asked to change course a second time halfway, the +0 stops and reports to the session that assigned it, which turns it into a request that starts with a plan or takes the work back. By default only engineering, infrastructure and quality have +0 sessions; in product, algorithm and comms the +1 does the work itself.
+- Our approach: for work that needs judgement on the way, the +1 fixes only the goal, the acceptance criteria and the scope of authority. The +0 hands in a plan first and starts only after the +1 confirms it, and adjustments within the plan are the +0's to make. For a closed task whose method can be stated, the +1 writes the method down and assigns it directly, with no plan and no work item in Feishu Project. When it is unclear whether a task is closed: if the method cannot be written down concretely and still leaves choices open, the work is handled as a request that starts with a plan; and if a closed task is asked to change course a second time halfway, the +0 stops and reports to the session that assigned it, which turns it into a request that starts with a plan or takes the work back.
 
 **Only the scribe writes work items**
 
@@ -210,7 +203,7 @@ The full guide is [docs/使用说明.md](docs/使用说明.md), in Chinese.
 **Feishu Project is the reference for task progress**
 
 - Problem: if task progress is recorded only in agent sessions, a different session cannot pick it up.
-- Our approach: in Feishu Project, one task package corresponds to one work item. The step the work item has reached is the step the work has reached. What each step requires before it can move on is the set of required fields on the task node, so an agent knows what is still missing before it advances a task. The task flows and their forms live in the Feishu Project template. The plugin carries only a contract that names the types, fields and roles the scripts have to handle according to their meaning.
+- Our approach: in Feishu Project, one task package corresponds to one work item. The step the work item has reached is the step the work has reached. What each step requires before it can move on is the set of required fields on the task node, so an agent knows what is still missing before it advances a task. The task flows and their forms live in the Feishu Project template.
 
 **Deciding whether a task succeeded**
 
@@ -224,7 +217,7 @@ The full guide is [docs/使用说明.md](docs/使用说明.md), in Chinese.
 
 ## Upgrading
 
-After the plugin is updated, ask the initialisation session to run `init --apply` again, then quit and reopen Claude Desktop. Some versions also need changes to the task file or the Feishu space. What each version needs is in the “升级和检查” section of [docs/使用说明.md](docs/使用说明.md); what each version changed is in [CHANGELOG.md](CHANGELOG.md). Both are in Chinese.
+After the plugin is updated, ask the initialisation session to run `init --apply` again. Some versions also need changes to the task file or the Feishu space, or quitting and reopening Claude Desktop. What each version needs is in the “升级和检查” section of [docs/使用说明.md](docs/使用说明.md); what each version changed is in [CHANGELOG.md](CHANGELOG.md). Both are in Chinese.
 
 ## More documents
 
