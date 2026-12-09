@@ -230,4 +230,4 @@ claude plugin install solo-lab@solo-lab
 
 ## 插件版本
 
-v1.1.11
+v1.1.12

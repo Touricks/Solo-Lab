@@ -243,6 +243,7 @@ def moql_value(v):
 class Ledger:
     def __init__(self, root, mode):
         self.root, self.mode = root, mode          # mode: apply | preview | offline
+        self.tasks_due = None                      # 1.1.12: run sets False, a write of what waits for the researcher True (tasks_after)
         self.spec = orgspec.OrgSpec()
         self.contract = orgspec.Contract(self.spec)
         self.ids = load_json(os.path.join(root, project_paths.HOME, "feishu", "ids.json"), {}) or {}
@@ -1370,6 +1371,7 @@ def save_gates(lg, change, keep=None):
     path = gates_path(lg.root)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     save_json(path, gates)
+    tasks_after(lg)                                    # 1.1.12: the Feishu tasks of what waits for the researcher follow it
     return gates
 
 
@@ -1697,16 +1699,15 @@ def task_guid(link):
     return m.group(1) if m else ((link or "").strip() if re.fullmatch(r"[0-9A-Fa-f-]{8,}", (link or "").strip()) else None)
 
 
-def task_create(lg, item_id, summary, description, link=None):
-    """The Feishu task of a 研究员待办, assigned to the researcher, in the project's tasklist: (guid, link). The
-    idempotency token is the item's mark: a run that never got the answer makes no second task."""
+def task_create(lg, mark, summary, description, link=None, link_title=None):
+    """A Feishu task assigned to the researcher, in the project's tasklist: (guid, link). mark is its extra and its
+    idempotency token (todo_mark for a 研究员待办 and a decision, brief_mark for a 简版决策): a run that never got the
+    answer makes no second task. link, titled link_title, is where the task leads back to."""
     lark = lg.ids.get("lark") or {}
     body = {"summary": summary[:300], "description": description, "members": [{"id": lark.get("researcher_open_id"), "role": "assignee"}],
-            "tasklists": [{"tasklist_guid": (lark.get("todo_tasklist") or {}).get("guid")}],
-            "client_token": todo_mark(lg, item_id), "extra": todo_mark(lg, item_id)}
+            "tasklists": [{"tasklist_guid": tasklist_guid(lg)}], "client_token": task_token(mark), "extra": mark}
     if link:
-        body["origin"] = {"platform_i18n_name": {"zh_cn": "Solo-Lab", "en_us": "Solo-Lab"},
-                          "href": {"url": link, "title": "%s #%s" % (lg.spec.term("wi", TODO), item_id)}}
+        body["origin"] = {"platform_i18n_name": {"zh_cn": "Solo-Lab", "en_us": "Solo-Lab"}, "href": {"url": link, "title": link_title or link}}
     out = lg.lark("task", "tasks", "create", "--data", json.dumps(body, ensure_ascii=False), write=True)
     if out is None:
         return "<飞书任务的 guid>", "<飞书任务的链接>"
@@ -1743,6 +1744,274 @@ def tasks_ticked(lg):
     out = lg.lark("task", "tasklists", "tasks", "--tasklist-guid", guid, "--completed", "--page-all", "--page-limit", "0")
     items = ((out.get("data") or {}).get("items") or []) if isinstance(out, dict) else []
     return {t["guid"]: task_done_at(t) for t in items if isinstance(t, dict) and t.get("guid") and task_done_at(t)}
+
+
+def task_token(mark):
+    """The idempotency token of a task: its mark, or a digest of it when the mark (a 简版决策's file name) is longer
+    than the 100 bytes a token takes."""
+    return mark if len(mark.encode("utf-8")) <= 100 else "solo-lab:" + hashlib.sha1(mark.encode("utf-8")).hexdigest()
+
+
+def task_update(lg, guid, summary, description):
+    lg.lark("task", "tasks", "patch", "--task-guid", guid, "--data", json.dumps(
+        {"task": {"summary": summary[:300], "description": description}, "update_fields": ["summary", "description"]}, ensure_ascii=False), write=True)
+
+
+def task_why(e):
+    """What a reminder of the Feishu tasks says went wrong: for an answer that did not come, a fixed reason, not the
+    advice Ledger.run gives with it (check the web page, maybe run the command again: the next --apply checks)."""
+    if getattr(e, "unsent", False):
+        return str(e)
+    if isinstance(e, WriteMaybeDone):
+        return "飞书没答复，可能已经写上"
+    return (str(e).strip().splitlines() or [type(e).__name__])[-1]
+
+
+def task_gone(e):
+    """Does this LedgerError say Feishu no longer has the task (the researcher deleted it)? Only what lark-cli answered
+    is read (the lines after the command line, which carries the title); a call that got no answer or failed for
+    another reason says something else, and is tried again."""
+    if isinstance(e, WriteMaybeDone):
+        return False
+    answer = str(e).split("\n", 1)[1] if "\n" in str(e) else ""
+    return "1470404" in answer or bool(re.search(r"task\W*(?:is\s+)?(?:not found|deleted)", answer, re.I))
+
+
+# --------------------------------------- what waits for the researcher, as Feishu tasks (1.1.12)
+# Problem 58: outside Claude the researcher could not see what waited for him. Every decision of the queue that
+# 到期默认 cannot take (pool.takes_default false in the local decision state) and every 简版决策 not decided has a
+# Feishu task in the project's tasklist, next to the 研究员待办: the scripts make it, tick it once it is decided, open
+# it again when it waits again. Ticking it is no decision ("任务只当提醒", the researcher, 12-08): nothing reads that
+# tick, and the entry still asks him. What a task is recorded under: feishu_task, feishu_task_link, feishu_task_title
+# and feishu_task_closed in the decision's registration receipt or the 简版决策's receipt (the registration receipt's
+# task is its research task already).
+TASKLIST_NAME, TASKLIST_OLD = "%s 等研究员处理", " 研究员待办"
+WAITS_TICK = "打勾不算拍板：到入口会话说你的决定。"
+WAITS_TITLE = {"decision": "待你定：%s", "brief": "待你定（简版）：%s"}
+
+
+def tasklist_guid(lg):
+    """The guid of the project's tasklist, renamed once to “<空间名> 等研究员处理” while ids.json still has the name
+    binding gave it until 1.1.12 (“<空间名> 研究员待办”), or no name (a guid written in by hand): the list holds what
+    waits for the researcher, his to-dos among it. The new name goes back into ids.json. A rename is tried once a
+    run; one that fails is said, and tried again by the next run that makes a task."""
+    tl = (lg.ids.get("lark") or {}).get("todo_tasklist") or {}
+    guid, old = tl.get("guid"), tl.get("name") or ""
+    space = (lg.ids.get("meegle") or {}).get("space_name")
+    want = TASKLIST_NAME % old[:-len(TASKLIST_OLD)] if old.endswith(TASKLIST_OLD) else (TASKLIST_NAME % space if not old and space else None)
+    if guid and want and lg.mode == "apply" and not getattr(lg, "renamed_tasklist", False):
+        lg.renamed_tasklist = True
+        try:
+            lg.lark("task", "tasklists", "patch", "--tasklist-guid", guid, "--data",
+                    json.dumps({"tasklist": {"name": want}, "update_fields": ["name"]}, ensure_ascii=False), write=True)
+        except LedgerError as e:
+            print("提醒：飞书任务清单没改成“%s”（%s）；下次建飞书任务时再改。" % (want, task_why(e)))
+            if isinstance(e, WriteMaybeDone):              # no answer: the task would wait as long, and the round ends
+                stop = WriteMaybeDone("清单改名没答复，这一次没去建")
+                stop.unsent = True
+                raise stop
+        else:
+            def put():
+                path = os.path.join(lg.root, project_paths.HOME, "feishu", "ids.json")
+                ids = load_json(path, {}) or {}
+                ids.setdefault("lark", {}).setdefault("todo_tasklist", {})["name"] = want
+                save_json(path, ids)
+            outside_lock(lg, put)
+            lg.ids.setdefault("lark", {}).setdefault("todo_tasklist", {})["name"] = want
+            print("飞书任务清单改名为“%s”：等研究员定的决策和简版决策也建在里面。" % want)
+    return guid
+
+
+def outside_lock(lg, write):
+    """Run a local write: under the write lock when the Feishu tasks are brought in line after the command let it go
+    (finish_tasks), as it is otherwise (the command holds it, or a test calls the function directly)."""
+    if getattr(lg, "tasks_due", None) is None:
+        return write()
+    with write_lock(lg.root):
+        return write()
+
+
+def brief_mark(lg, rec):
+    """What the Feishu task of a 简版决策 carries: the space and its receipt's file name."""
+    return "solo-lab:%s:brief:%s" % (lg.key, os.path.basename(rec.get("_file") or ""))
+
+
+def decision_receipts(lg):
+    """The registration receipts in .solo-lab/packages/sent/ that carry a Feishu task of a decision, each with _file."""
+    d, out = sent_dir(lg), []
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if name.endswith(".json") and not name.startswith(OTHER_RECEIPTS):
+            rec = load_json(os.path.join(d, name), {})
+            if isinstance(rec, dict) and rec.get("feishu_task") and rec.get("work_item_id"):
+                rec["_file"] = ".solo-lab/packages/sent/%s" % name
+                out.append(rec)
+    return out
+
+
+def decision_task_text(lg, item_id, entry, rec):
+    """(title, description, link) of a waiting decision's Feishu task, from its entry in the local decision state."""
+    link = lg.item_url("decision", item_id)
+    lines = ["紧急程度：%s" % (entry.get("urgency") or rec.get("urgency") or "无"),
+             "回复期限：%s" % (entry.get("due") or rec.get("due") or "无"),
+             "执行方：%s" % (entry.get("executor") or rec.get("executor") or "无"),
+             "主文档：%s" % (rec.get("doc") or "无"), "工作项：%s" % (link or "#%s" % item_id), WAITS_TICK]
+    return WAITS_TITLE["decision"] % (entry.get("title") or rec.get("title") or "#%s" % item_id), "\n".join(lines), link
+
+
+def brief_task_text(rec):
+    lines = ["作者：%s" % (rec.get("by") or "无"), "文档：%s" % rec.get("doc"), WAITS_TICK]
+    return WAITS_TITLE["brief"] % (rec.get("heading") or os.path.basename(rec["_file"])), "\n".join(lines), rec.get("doc")
+
+
+def waiting_tasks(lg, gates=None, quiet=False):
+    """Bring the Feishu tasks of what waits for the researcher in line with the local state: make the task a waiting
+    decision or 简版决策 lacks, tick it once it no longer waits (decided, archived, terminated or decided on the web
+    page and pruned), open it again when it waits again (rolled back to 待决定), and rewrite its title and description
+    when what it says changed (a revision). Reads local receipts and the local decision state only, and calls Feishu
+    only for what is to be done, so every --apply command can end with it (finish_tasks): what a run could not write
+    the next one does. A write that fails is said in one line, and nothing here stops the command; an answer that did
+    not come (a timeout) ends the round, the rest is left to the next. A task the researcher deleted in Feishu is said
+    once and left alone. A decision 到期默认 may take gets no task; one that has a task keeps it until it is decided.
+    quiet: the command wrote nothing that waits, so a project without a tasklist is not told so again."""
+    if lg.mode != "apply":
+        return
+    work = []                                              # (how, kind, label, title, description, link, receipt)
+    pending = (gates or load_gates(lg.root))["pending"]
+    for item_id, entry in sorted(pending.items()):
+        path, rec = receipt_file_of(lg, item_id)
+        if not path or rec.get("feishu_task_gone"):
+            continue
+        rec["_file"] = os.path.relpath(path, lg.root)
+        title, text, link = decision_task_text(lg, item_id, entry, rec)
+        label = "决策 #%s" % item_id
+        if not rec.get("feishu_task"):
+            if not pool.takes_default(entry):
+                work.append(("make", "decision", label, title, text, link, rec))
+        elif rec.get("feishu_task_closed"):
+            work.append(("open", "decision", label, title, text, link, rec))
+        elif (rec.get("feishu_task_title"), rec.get("feishu_task_text")) != (title, text):
+            work.append(("update", "decision", label, title, text, link, rec))
+    for rec in decision_receipts(lg):
+        if str(rec["work_item_id"]) not in pending and not rec.get("feishu_task_closed"):
+            work.append(("tick", "decision", "决策 #%s" % rec["work_item_id"], rec.get("feishu_task_title"), None, None, rec))
+    for rec in brief_receipts(lg):
+        if rec.get("feishu_task_gone"):
+            continue
+        title, text, link = brief_task_text(rec)
+        label = "简版决策 %s" % os.path.basename(rec.get("draft") or rec["_file"])
+        if rec.get("status") == "decided":
+            if rec.get("feishu_task") and not rec.get("feishu_task_closed"):
+                work.append(("tick", "brief", label, rec.get("feishu_task_title") or title, None, None, rec))
+        elif not rec.get("feishu_task"):
+            work.append(("make", "brief", label, title, text, link, rec))
+        elif rec.get("feishu_task_closed"):
+            work.append(("open", "brief", label, title, text, link, rec))
+        elif (rec.get("feishu_task_title"), rec.get("feishu_task_text")) != (title, text):
+            work.append(("update", "brief", label, title, text, link, rec))
+    lark = lg.ids.get("lark") or {}
+    if any(w[0] == "make" for w in work) and not ((lark.get("todo_tasklist") or {}).get("guid") and lark.get("researcher_open_id")):
+        if not quiet:
+            print("提醒：.solo-lab/feishu/ids.json 里还没有飞书任务清单或研究员的 open_id，等研究员定的 %d 件没建飞书任务；"
+                  "绑定好以后（space.py feishu --live --apply），之后的 --apply 命令补建。" % sum(1 for w in work if w[0] == "make"))
+        work = [w for w in work if w[0] != "make"]
+    for n, (how, kind, label, title, text, link, rec) in enumerate(work):
+        values = {}
+        try:
+            if how == "make":
+                if kind == "decision":
+                    mark, back = todo_mark(lg, rec["work_item_id"]), "%s #%s" % (lg.spec.term("wi", "decision"), rec["work_item_id"])
+                else:
+                    mark, back = brief_mark(lg, rec), "简版决策"
+                guid, task_link = task_create(lg, mark, title, text, link, back)
+                values = {"feishu_task": guid, "feishu_task_link": task_link, "feishu_task_title": title, "feishu_task_text": text,
+                          "feishu_task_closed": False}
+                said = "飞书任务：建了“%s”（%s），在研究员的任务清单里。" % (title, label)
+            elif how == "tick":
+                task_set(lg, rec["feishu_task"], True)
+                values = {"feishu_task_closed": True}
+                said = "飞书任务：勾掉了“%s”（%s）。" % (title, label)
+            else:
+                if how == "open":
+                    task_set(lg, rec["feishu_task"], False)
+                    values["feishu_task_closed"] = False
+                if (rec.get("feishu_task_title"), rec.get("feishu_task_text")) != (title, text):
+                    task_update(lg, rec["feishu_task"], title, text)
+                    values.update(feishu_task_title=title, feishu_task_text=text)
+                said = ("飞书任务：重新打开了“%s”（%s），它又在等研究员定。" if how == "open" else "飞书任务：%s 的那一条改成了“%s”，描述跟着改。") % (
+                    (title, label) if how == "open" else (label, title))
+        except LedgerError as e:
+            why = task_why(e)
+            if how != "make" and task_gone(e):             # deleted in Feishu: said once, then left alone
+                values.update(feishu_task_gone=True, feishu_task_closed=True)
+                said = "飞书任务：%s 的那一条在飞书里已经没有了（多半是研究员删了），以后不再管它。" % label
+            else:
+                if values:                                 # opened, then the rename failed: keep what was done
+                    put_receipt(lg, rec, values)
+                print("提醒：%s 的飞书任务没%s（%s）；之后的 --apply 命令核对补上，这条命令照常做完，不用重跑。" % (
+                    label, {"make": "建上", "tick": "勾上", "open": "重新打开", "update": "改好"}[how], why))
+                if isinstance(e, WriteMaybeDone) and n + 1 < len(work):
+                    print("飞书任务这一轮先停下：还有 %d 件留到之后的 --apply 命令。" % (len(work) - n - 1))
+                    break
+                continue
+        put_receipt(lg, rec, values)
+        print(said)
+
+
+def put_receipt(lg, rec, values):
+    path = os.path.join(lg.root, rec["_file"])
+
+    def put():
+        disk = load_json(path, {}) or {}
+        disk.update(values)
+        save_json(path, disk)
+    outside_lock(lg, put)
+
+
+class LastLine:
+    """A stream that writes through to another and keeps the last line that was not blank."""
+
+    def __init__(self, out):
+        self.out, self.last, self.part = out, "", ""
+
+    def write(self, text):
+        if self.out is not None:                       # stdout closed: Python's print writes nothing, and so does this
+            self.out.write(text)
+        lines = (self.part + text).split("\n")
+        self.part = lines[-1]
+        done = [line for line in lines[:-1] if line.strip()]
+        if done:
+            self.last = done[-1]
+        return len(text)
+
+    def flush(self):
+        if self.out is not None:
+            self.out.flush()
+
+    def line(self):
+        return self.part if self.part.strip() else self.last
+
+
+def tasks_after(lg):
+    """After a write of the local decision state or of a 简版决策's receipt: the Feishu tasks follow once the command
+    is done and has let go of the write lock (finish_tasks), or at once when the command is called directly."""
+    if lg.mode != "apply":
+        return
+    if getattr(lg, "tasks_due", None) is None:
+        waiting_tasks(lg)
+    else:
+        lg.tasks_due = True
+
+
+def finish_tasks(lg):
+    """What run does after an --apply command, outside the write lock: the Feishu tasks brought in line with the local
+    state. Every --apply command does it, so a tick that failed when a decision was decided is tried again by the
+    archive that follows; nothing here changes how the command ended."""
+    if lg.mode != "apply" or getattr(lg, "tasks_due", None) is None:
+        return
+    try:
+        waiting_tasks(lg, quiet=not lg.tasks_due)
+    except (LedgerError, OSError) as e:
+        print("提醒：飞书任务这次没对上（%s）；之后的 --apply 命令再对，这条命令不用重跑。" % task_why(e))
 
 
 # ------------------------------------------------- tasks without a work item
@@ -2334,12 +2603,22 @@ def run(ap, argv, command):
               "再加 --apply；在这以前台账脚本不读也不写飞书。" % (moved, m["space_name"]))
         return 1
     lock = write_lock(lg.root) if mode == "apply" else contextlib.nullcontext()
+    said = LastLine(sys.stdout)
     try:
         with lock:
-            command(lg, args)
+            if mode == "apply":
+                lg.tasks_due = False                   # 1.1.12: the Feishu tasks follow once the command is done
+            with contextlib.redirect_stdout(said):
+                command(lg, args)
     except (LedgerError, orgspec.OrgSpecError, space.SpaceError, ET.ParseError, OSError) as e:
         print("出错：%s" % e)
+        finish_tasks(lg)                               # what the command wrote before it stopped (none without the lock)
         return 1
+    after = LastLine(sys.stdout)
+    with contextlib.redirect_stdout(after):
+        finish_tasks(lg)
+    if after.line() and said.line():                   # the command's last line stays the last line, as its readers expect
+        print(said.line())
     if mode == "preview" and lg.planned:
         print("这是预览，没有写飞书。核对后加 --apply 执行。")
     return 0

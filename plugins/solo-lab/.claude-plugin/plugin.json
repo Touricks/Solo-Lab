@@ -1,7 +1,7 @@
 {
   "name": "solo-lab",
   "description": "Solo-Lab：七个序列，每个序列一个带队的 +1，工程、基础设施、质量另有干活的 +0，每个角色一个 Claude 桌面会话；三种任务包，飞书项目记任务台账，飞书文档放内容，项目管理 +1 做入口。",
-  "version": "1.1.11",
+  "version": "1.1.12",
   "license": "MIT",
   "author": {
     "name": "Fanshi"

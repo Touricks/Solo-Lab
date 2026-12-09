@@ -251,7 +251,7 @@ def feishu_layer(target, m, live):
     problems = env_gaps(target)
     lark = (setup_core.load_json_file(os.path.join(target, project_paths.HOME, "feishu", "ids.json")) or {}).get("lark") or {}
     if not (lark.get("todo_tasklist") or {}).get("guid"):      # 1.1.6: without it a 研究员待办 stays a line in pool.json
-        problems.append("还没有研究员待办的飞书任务清单：运行 space.py feishu --target <项目目录> --live --apply，按“<空间名> 研究员待办”找，没有就新建；"
+        problems.append("还没有飞书任务清单：运行 space.py feishu --target <项目目录> --live --apply，按“<空间名> 等研究员处理”找，没有就新建；"
                         "建不出来多半是登录没带飞书任务的读写权限，看 check.py precheck 的“飞书任务权限”一行")
     notes = []
     if live:

@@ -134,7 +134,8 @@ def carry(root, policy, lg, n):
     if not e.get("task"):
         text = "为什么：%s\n做完怎么算数：%s\n背景文档：%s\n工作项：%s\n%s" % (
             e["why"].strip(), e["done_when"].strip(), e["doc"], lg.item_url(TODO, e["work_item"]) or "#%s" % e["work_item"], TICK)
-        guid, link = core.task_create(lg, e["work_item"], e["text"].strip(), text, lg.item_url(TODO, e["work_item"]))
+        guid, link = core.task_create(lg, core.todo_mark(lg, e["work_item"]), e["text"].strip(), text, lg.item_url(TODO, e["work_item"]),
+                                      "%s #%s" % (lg.spec.term("wi", TODO), e["work_item"]))
         e = save(root, n, task=guid, task_link=link)
     if not e.get("linked"):
         key = lg.field(TODO, "task_link")["field_key"]

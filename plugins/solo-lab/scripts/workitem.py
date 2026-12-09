@@ -1009,11 +1009,12 @@ def cross_answer(lg, item_id, it, by, reason=None):
             "%s：%s。%s" % (head, taken, "；".join(facts) or "%s见工作项" % "、".join(CROSS_TAKEN))]
 
 
-def decided_lines(lg, item_id, rec):
+def decided_lines(lg, item_id, rec, executor=None):
     """Lines for the scribe once 决定 is confirmed, from what the registration receipt keeps of the package: the
-    work items it names as affected, whose sessions the router tells; and, for a decision that signs, that the
-    fields its 待签版本 names are written by the scribe when asked. Both go into the receipt. Nothing for a
-    decision registered elsewhere, or one whose package names neither."""
+    work items it names as affected, whose sessions the router tells; for a decision that signs, that the
+    fields its 待签版本 names are written by the scribe when asked; and, when the researcher carries it out (1.1.12),
+    who writes the 研究员待办 of the step he takes, and when. All go into the receipt. Nothing for a decision
+    registered elsewhere whose package names none of these."""
     lines, notice = [], lg.spec.term("msg", "notice")
     affected = rec.get("affected") or []
     if affected:
@@ -1022,6 +1023,9 @@ def decided_lines(lg, item_id, rec):
     if rec.get("signing"):
         lines.append("这条决策用来签字。这一行写进回执：决策包“%s”写了签字后要更新的字段的，请求方发【%s】请书记员用 workitem.py update 写进去；"
                      "正式实验流程第 4 步签字以后冻结的字段不这样改。" % (orgspec.SIGNED, lg.spec.term("msg", "register_request")))
+    if executor == core.RESEARCHER:                   # A11: no to-do from the header; the session waiting on the step writes it
+        lines.append("执行方是研究员。要他动手的那一步写得出做什么、为什么、做完怎么算数时，由等着这一步结果的会话运行 todo.py add --for %s；"
+                     "现在就写得出的，现在建。这一行写进回执。" % item_id)
     return lines
 
 
@@ -1160,7 +1164,7 @@ def confirm_step(lg, item_id, by=None, pairs=None, node=None, decision=None, wid
             if unpicked:
                 print("提醒：这条决策有选项表（%s），这次没带 --option，没记下选的是哪个。请求里写了的，补一条评论："
                       "%sworkitem.py comment %s --text '研究员选的选项：<选项>' --apply。" % (unpicked, core.RUN, item_id))
-            for line in decided_lines(lg, item_id, rec):   # whom the router tells, and what a signature leaves to write
+            for line in decided_lines(lg, item_id, rec, who or core.carried_out_by(core.receipt_of(lg, item_id), lg.text_of(it, "sender"))):
                 print(line)
         if core.sign_slots(lg, wid, cur):              # the step is signed: holds of its returned signing decisions end
             core.release_returned(lg, item_id)

@@ -858,6 +858,7 @@ def brief_upload(lg, path, doc=None, replace=False):
         if renamed:
             retitle(lg, known, title)
         remember(status="uploaded", sha256=digest, title=title, **remote_state(lg, known))
+        core.tasks_after(lg)                             # 1.1.12: its Feishu task, renamed with it
         if not done["writes"] and not renamed:
             print("%s 和飞书上现在的内容一样，没有写：%s\n%s" % (rel, known, then))
             return known
@@ -875,6 +876,7 @@ def brief_upload(lg, path, doc=None, replace=False):
                                   "确认没建成的，运行 docs.py brief %s --doc new --apply" % (e, name, rel, rel))
     remember(status="uploaded", sha256=digest, title=title, parent=parent, type=BRIEF_NODE,
              **remote_state(lg, url))
+    core.tasks_after(lg)                                 # 1.1.12: a Feishu task for the researcher, in the project's tasklist
     print(("上传：简版决策建在“%s”节点下：%s\n%s" if lg.mode == "apply" else "预览：会把简版决策建在“%s”节点下（%s）。\n%s") % (name, url, then))
     return url
 
@@ -923,6 +925,7 @@ def brief_decide(lg, ref, words, promote=None):
                    promote=up, promote_why=why, title=DECIDED_MARK + title if title and not title.startswith(DECIDED_MARK) else title,
                    **remote_state(lg, url))
         core.save_json(rpath, rec)
+        core.tasks_after(lg)                             # 1.1.12: its Feishu task ticked
     author = rec.get("by") or core.RESEARCHER
     if up:
         then = ("这件升级成决策项（%s）：请作者 %s 运行 %sdocs.py brief %s --package --apply 生成决策包，照它打印的步骤上传、登记。"

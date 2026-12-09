@@ -114,9 +114,9 @@ def binding_doc(spec, contract, ids, snap, problems=None, notes=(), changes=(), 
     readback = [
         ["project_key", "有" if m.get("project_key") else "缺", "跑 `space.py feishu --live --apply`：按 `.solo-lab/task.json` 里的空间名精确查找"],
         ["simple_name", "有" if m.get("simple_name") else "缺", "同上；工作项链接要用它"],
-        ["研究员的 open_id", "有" if lark.get("researcher_open_id") else "缺", "同上：从 `lark-cli whoami` 读；没有它，研究员待办建不了飞书任务"],
+        ["研究员的 open_id", "有" if lark.get("researcher_open_id") else "缺", "同上：从 `lark-cli whoami` 读；没有它，研究员待办和等研究员定的事建不了飞书任务"],
         ["飞书任务清单", "有" if (lark.get("todo_tasklist") or {}).get("guid") else "缺",
-         "同上：按“<空间名> 研究员待办”找，没有就新建；登录要带飞书任务的读写权限，缺了重新登录"],
+         "同上：按“<空间名> 等研究员处理”找，没有就新建；登录要带飞书任务的读写权限，缺了重新登录"],
         ["知识空间 space_id", "有" if wiki.get("space_id") else "缺", "先在已有的知识空间里找（名字可能不一样），确认没有再建，再重跑 `space.py feishu --live --apply`"],
     ]
     lines += ["## 读回", "", orgspec.md_table(["项", "现状", "怎么补"], readback), ""]
@@ -253,10 +253,10 @@ def read_back(spec, contract, ids, task_feishu, maps, switch=None, old_snap=None
         if oid:
             lark["researcher_open_id"] = oid
         else:
-            print("提醒：lark-cli whoami 里没有用户身份的 open_id；研究员待办建不了飞书任务")
+            print("提醒：lark-cli whoami 里没有用户身份的 open_id；研究员待办和等研究员定的事建不了飞书任务")
     # 1.1.6: the Feishu tasklist the researcher's tasks go into, one for the project. Found by its name, made
     # when there is none; a run that made it without getting its guid back finds it the next time.
-    name = "%s 研究员待办" % (m.get("space_name") or wanted)
+    name = ledger_core.TASKLIST_NAME % (m.get("space_name") or wanted)   # 1.1.12: what waits for the researcher, his to-dos among it
     if not (lark.get("todo_tasklist") or {}).get("guid"):
         found = optional_read("飞书任务清单", lambda: cli_json(["lark-cli", "task", "+tasklist-search", "--query", name, "--page-all", "--as", "user"]))
         hits = list({d["guid"]: d for d in ledger_core._walk(found or {}) if d.get("guid") and d.get("name") == name}.values())
@@ -267,7 +267,7 @@ def read_back(spec, contract, ids, task_feishu, maps, switch=None, old_snap=None
             guid = ledger_core._find(made or {}, ("guid",))
             if guid:
                 lark["todo_tasklist"] = {"guid": guid, "name": name, "url": ledger_core._find(made, ("url",))}
-                print("飞书任务清单：没有叫“%s”的，已新建。研究员待办会建成里面的任务，负责人是研究员。" % name)
+                print("飞书任务清单：没有叫“%s”的，已新建。研究员待办和等研究员定的决策、简版决策会建成里面的任务，负责人是研究员。" % name)
             elif made is not None:
                 print("提醒：新建飞书任务清单没有拿到 guid。先在飞书任务里看“%s”建出来没有，再重跑这条命令：已经建出来的会被找到并沿用。" % name)
         elif found is not None and not hits:
