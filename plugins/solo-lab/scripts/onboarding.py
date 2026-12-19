@@ -29,8 +29,7 @@ BUDGET_SECONDS = 300
 CATEGORIES = (("feishu", "飞书操作"), ("claude", "Claude 平台"), ("local", "本机"), ("human", "等人"))
 STAGES = {
     "project_space": ("feishu", "项目空间查找与创建"), "wiki_space": ("feishu", "知识空间查找与新建"),
-    "binding": ("feishu", "结构绑定"), "nodes": ("feishu", "知识库节点"),
-    "first_task": ("feishu", "首条研究任务登记"), "readback": ("feishu", "最终飞书回读"),
+    "binding": ("feishu", "结构绑定"), "nodes": ("feishu", "知识库节点"), "readback": ("feishu", "最终飞书回读"),
     "sessions": ("claude", "开会话"), "claims": ("claude", "认领核对"), "detach": ("claude", "移到顶层"),
     "section": ("claude", "归入分区"), "prompts": ("claude", "目录信任和客户端确认"),
     "precheck": ("local", "前置检查"), "init": ("local", "生成项目文件"), "env": ("local", "写 .env"),

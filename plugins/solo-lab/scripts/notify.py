@@ -74,9 +74,9 @@ def settled_hint(spec, policy, me, name):
     if not me or me.get("name") != name or me.get("role") in (policy.get(k) for k in ("entry_role", "router_role", "scribe_role")):
         return ""
     if (policy["agents"].get(me.get("role")) or {}).get("rank") == 1:
-        return ("谈定的事写成决策包（渠道：%s），自己上传，请书记员登记、确认“决定”，再告诉路由；没写进台账的不算数。"
+        return ("谈定的事写成决策包（渠道：%s），自己上传，请书记员登记、确认“决定”，再告诉路由；没写进账本的不算数。"
                 % spec.term("channel", "researcher"))
-    return "谈定的事写进交付包，由本序列 +1 去办；没写进台账的不算数。"
+    return "谈定的事写进交付包，由本序列 +1 去办；没写进账本的不算数。"
 
 
 def pool_focus(spec, root, policy, action, target, topic):

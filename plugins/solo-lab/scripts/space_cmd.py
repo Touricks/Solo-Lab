@@ -14,7 +14,9 @@ name, and checks that the flows can be driven. It writes .solo-lab/feishu/ids.js
 .solo-lab/org/phases.md (the flows of the main-line type). It only reads Feishu; the ledger
 refuses to touch Feishu until a binding has been applied. When no type matches, it
 points to creating the space from the template, and --apply records the space without
-a binding time.
+a binding time. When there is no space of the name at all it points there too, and keeps the
+name in ids.json even in a preview (meegle.not_found, nothing bound): the binding that then
+finds a space of that name records it as one init made (meegle.created_by_init, 1.2.0).
 
 template runs the same contract check on any space, such as the one a template is
 published from (--space, or feishu.template_space in the task file). It only reads
@@ -64,63 +66,6 @@ def normalise_ids(raw):
         return raw, []
     notes = [".solo-lab/feishu/ids.json 不是这一版的格式，按没绑定处理：重新绑定，--apply 时覆盖它"] if raw else []
     return {"schema": space.IDS_SCHEMA, "lark": {}, "meegle": {}, "wiki": {}}, notes
-
-
-def binding_doc(spec, contract, ids, snap, problems=None, notes=(), changes=(), switch=None, seqs=None):
-    """.solo-lab/feishu/binding.md: which object of the space fills each slot of the contract, what is
-    missing, and the knowledge-base nodes and read-back values the project still needs."""
-    m = ids.get("meegle") or {}
-    lines = ["# 绑定与核对清单", "",
-             "> 由 `space.py feishu` 生成。插件按含义处理的类型、字段、角色和状态写在约定文件里（`.claude/solo-lab/orgspec/contract.json`）；"
-             "这里列每个槽位对到空间里的哪个对象。流程、节点和必填项不在这里：它们以空间为准，读出来的结构在 `.solo-lab/feishu/space.md`。", ""]
-    if switch:
-        lines += switch_md(switch)
-    lines += ["## 绑定结果", "", space.binding_md(contract, snap or {}, space.binding_of(ids)), ""]
-    lines += ["## 要处理的问题", ""]
-    if problems is None:
-        lines += ["还没读过空间，没法核对：先跑 `space.py feishu --live`。", ""]
-    else:
-        lines += [orgspec.md_table(["对象", "问题", "怎么办"], problems) if problems else "无。", ""]
-        if problems:
-            lines += ["空间由模板建出来，缺的东西要在模板里补：把上表报给模板维护者，模板更新后重建或补齐空间，再重跑 `space.py feishu --live`。"
-                      "空间里已经有、只是名字不同的，用 `--map <类型槽位>=<空间里的类型名>` 或 `--map <类型槽位>.<字段槽位>=<空间里的字段名>` 指认。", ""]
-    if notes or changes:
-        lines += ["## 提醒", "", setup_core.bullets(list(notes) + ["空间结构和上次读到的不一样：%s" % c for c in changes]), ""]
-    rows = []
-    nodes = (ids.get("wiki") or {}).get("nodes") or {}
-    renames = False
-    for key in spec.node_keys(seqs):
-        head, _, seq = key.partition("/")
-        title = spec.term("node", head) + ("/" + spec.term("seq", seq) if seq else "")
-        n = nodes.get(key)
-        if not n:
-            rows.append([title, "没有", "书记员建节点：`docs.py ensure-node %s`" % key])
-        elif seq and n.get("title", "").split("/")[-1] != spec.term("seq", seq):
-            renames = True
-            rows.append([title, "现名“%s”" % n.get("title"), "改名为“%s”" % spec.term("seq", seq)])
-        elif not seq and n.get("title", "").split("/")[0] != spec.term("node", head):
-            renames = True
-            rows.append([title, "现名“%s”" % n.get("title"), "改名为“%s”" % spec.term("node", head)])
-    lines += ["## 知识库节点", "", orgspec.md_table(["节点", "现状", "要做的"], rows) if rows else "无差异。", ""]
-    if any(r[1] == "没有" for r in rows):
-        lines += ["缺的节点可以一次建齐：`docs.py ensure-node all`，先预览，再加 `--apply`。它先建一级节点，再建各序列的节点；"
-                  "知识空间里已经有同名节点的直接用，不再建。要先有知识空间：`space.py feishu --live --apply` 找不到同名的知识空间就新建一个。", ""]
-    if renames:
-        lines += ["命令行没有给知识库节点改名的子命令；节点标题跟着节点文档的一级标题走。先读一遍节点文档：是空的，可以写入只有新标题的正文，这条命令记成研究员待办，由研究员在自己的会话里跑（哪个会话都不直接写文档）："
-                  "`lark-cli docs +update --doc <节点链接> --command overwrite --doc-format markdown --content '# <新标题>' --as user`；"
-                  "有内容的，请研究员在网页上改标题。", ""]
-    lark = ids.get("lark") or {}
-    wiki = ids.get("wiki") or {}
-    readback = [
-        ["project_key", "有" if m.get("project_key") else "缺", "跑 `space.py feishu --live --apply`：按 `.solo-lab/task.json` 里的空间名精确查找"],
-        ["simple_name", "有" if m.get("simple_name") else "缺", "同上；工作项链接要用它"],
-        ["研究员的 open_id", "有" if lark.get("researcher_open_id") else "缺", "同上：从 `lark-cli whoami` 读；没有它，研究员待办和等研究员定的事建不了飞书任务"],
-        ["飞书任务清单", "有" if (lark.get("todo_tasklist") or {}).get("guid") else "缺",
-         "同上：按“<空间名> 等研究员处理”找，没有就新建；登录要带飞书任务的读写权限，缺了重新登录"],
-        ["知识空间 space_id", "有" if wiki.get("space_id") else "缺", "先在已有的知识空间里找（名字可能不一样），确认没有再建，再重跑 `space.py feishu --live --apply`"],
-    ]
-    lines += ["## 读回", "", orgspec.md_table(["项", "现状", "怎么补"], readback), ""]
-    return "\n".join(lines)
 
 
 def cli_json(cmd, timeout=60):
@@ -216,7 +161,8 @@ def read_back(spec, contract, ids, task_feishu, maps, switch=None, old_snap=None
                                     "运行 init --task <改好的文件> --apply。再重跑这条命令")
     data = cli_json(["meegle", "project", "search", "--project-key", wanted, "--format", "json"])
     if not search_hits(data, wanted)[1] and not m.get("project_key"):
-        raise setup_core.SetupError("没有叫“%s”的飞书项目空间，什么都没写。用模板建一个：%s；建好以后重跑这条命令。" % (
+        m["not_found"] = wanted                    # 1.2.0: kept by feishu(), a preview too; see created_by_init below
+        raise setup_core.SetupError("没有叫“%s”的飞书项目空间，没有绑定。用模板建一个：%s；建好以后重跑这条命令。" % (
             wanted, template_hint(contract, task_feishu, wanted)))
     if not search_hits(data, wanted)[1] and m.get("project_key") and wanted == m.get("space_name"):
         print("提醒：按“%s”找不到空间，可能在飞书里改了名；接着用上次绑定的空间（simple_name %s，project_key %s）。"
@@ -235,8 +181,13 @@ def read_back(spec, contract, ids, task_feishu, maps, switch=None, old_snap=None
                            "new": {"project_key": hit.get("project_key"), "simple_name": hit.get("simple_name"),
                                    "space_name": hit.get("name")},
                            "bound_types": len(m.get("types") or {}), "held": held, "open": open_items, "unchecked": unchecked})
-        for k in ("types", "field_keys", "roles", "states", "bound_at", "contract_version"):
+        for k in ("types", "field_keys", "roles", "states", "bound_at", "contract_version", "created_by_init"):
             m.pop(k, None)
+    # 1.2.0 (problem 65): no read-only meegle command tells whether this account may edit a space (1.0.27). Init makes
+    # the space from the template when the name it looks for has none, its maker the admin: the first binding, which
+    # finds a space by that name, records it, and check.py says this account may write there.
+    if m.pop("not_found", None) == wanted and not m.get("project_key"):
+        m["created_by_init"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     m.update({"project_key": hit.get("project_key"), "simple_name": hit.get("simple_name"),
               "space_name": hit.get("name") or m.get("space_name")})
     snap, binding, problems, notes = setup_core.read_space(
@@ -337,7 +288,7 @@ def switch_md(switch):
              "任务文件指的空间和上次绑定的不是同一个，这次按新空间重新绑定，原来的绑定作废。知识库不跟着换。", "",
              orgspec.md_table(["", "空间名", "simple_name", "project_key"], rows), ""]
     if switch["held"]:
-        lines += ["旧空间里还有工作项：%s。插件搬不了工作项，它们留在旧空间当档案，台账以后不再读写；没办完的要不要在新空间重建，"
+        lines += ["旧空间里还有工作项：%s。插件搬不了工作项，它们留在旧空间当档案，账本以后不再读写；没办完的要不要在新空间重建，"
                   "由研究员逐条决定。研究员确认以后，写入时加 `--leave-old-items`。" % "、".join(switch["held"]), ""]
         if switch["open"]:
             lines += ["没办完的（每种类型最多列 20 条）：", "", setup_core.bullets(switch["open"]), ""]
@@ -346,7 +297,7 @@ def switch_md(switch):
                   % "、".join(switch["unchecked"]), ""]
     if not switch["held"] and not switch["unchecked"]:
         lines += ["旧空间里没有工作项，可以直接写入。" if switch["bound_types"] else
-                  "旧绑定一种类型都没绑上，台账没在旧空间里记过东西，可以直接写入。", ""]
+                  "旧绑定一种类型都没绑上，账本没在旧空间里记过东西，可以直接写入。", ""]
     lines += ["写入时 `.solo-lab/feishu/ids.json` 的 `previous_spaces` 记下旧空间和换出的时间，本地记录里旧的工作项 ID 还能查到属于哪个空间；"
               "会话池的认领表里旧空间的工作项同时移出，记在 `.claude/logs/dispatch.jsonl`。"
               "旧空间留不留由研究员决定，删空间只能研究员本人做。", ""]
@@ -373,19 +324,27 @@ def feishu(target, maps, live, apply, leave_old=False):
     ids_path = os.path.join(fd_dir, "ids.json")
     raw = setup_core.load_json_file(ids_path) or {}
     ids, notes = normalise_ids(raw)
+    if space.old_binding(ids, contract):           # 1.2.0: bound again, a project of 1.1.x would pass every command that stops on it
+        raise setup_core.SetupError(space.OLD_PROJECT)
     snap = setup_core.load_json_file(os.path.join(fd_dir, "space.json"))
     problems, space_notes, changes, switch = None, [], [], {}
     if live:
+        looked = (ids.get("meegle") or {}).get("not_found")
         try:
             snap, problems, space_notes, changes = read_back(spec, contract, ids, task, maps, switch, snap, create=apply)
         except setup_core.SetupError:
+            missing = ids["meegle"].get("not_found")
+            if missing and missing != looked:          # 1.2.0: the name with no space yet; nothing is bound
+                os.makedirs(fd_dir, exist_ok=True)
+                with open(ids_path, "w", encoding="utf-8") as fh:
+                    fh.write(setup_core.dump_json(ids))
             raise
         except Exception as e:                       # an output shape nobody expected
             raise setup_core.SetupError("读回时遇到没见过的输出（%s: %s）；什么都没写" % (type(e).__name__, e))
         if switch and apply and not leave_old and (switch["held"] or switch["unchecked"]):
             why = ("旧空间“%s”里还有工作项（%s）" % (switch["old"].get("space_name", ""), "、".join(switch["held"]))
                    if switch["held"] else "没查成旧空间里的%s有没有工作项" % "、".join(switch["unchecked"]))
-            raise setup_core.SetupError(why + "，什么都没写。插件搬不了工作项，换空间以后它们留在旧空间，台账不再读写。先去掉 --apply 预览，"
+            raise setup_core.SetupError(why + "，什么都没写。插件搬不了工作项，换空间以后它们留在旧空间，账本不再读写。先去掉 --apply 预览，"
                              "看 binding.md 的“换空间”一节；研究员确认这些工作项可以留在旧空间以后，再加 --leave-old-items 写入")
     else:
         moved = ledger_core.other_space({"feishu": task}, ids.get("meegle") or {})
@@ -422,12 +381,13 @@ def feishu(target, maps, live, apply, leave_old=False):
                                                     new.get("simple_name"), new.get("project_key")))
     binding_path = os.path.join(fd_dir, "binding.md")
     files = {ids_path: setup_core.dump_json(ids),
-             binding_path: binding_doc(spec, contract, ids, snap, problems, space_notes, changes, switch, setup_core.enabled_sequences(target))}
+             binding_path: space.binding_doc(spec, contract, ids, snap, problems, space_notes, changes,
+                                            switch_md(switch) if switch else (), setup_core.enabled_sequences(target))}
     if snap is not None:
         files[os.path.join(fd_dir, "space.json")] = space.dump_json(snap)
         files[os.path.join(fd_dir, "space.md")] = space.to_markdown(snap, contract, space.binding_of(ids)) + "\n"
         if not blank:
-            files[os.path.join(target, project_paths.HOME, "org", "phases.md")] = setup_core.phases_md(spec, snap, space.binding_of(ids))
+            files[os.path.join(target, project_paths.HOME, "org", "phases.md")] = space.phases_md(spec, snap, space.binding_of(ids))
     for p, content in files.items():
         current = setup_core.read_text(p) if os.path.isfile(p) else None
         state = "相同" if current == content else ("新建" if current is None else "更新")
@@ -445,7 +405,7 @@ def feishu(target, maps, live, apply, leave_old=False):
               "feishu.meegle_space 改成新空间的名字，运行 init --task <改好的文件> --apply，重跑这条命令。"
               "空间里其实有这些类型、只是名字不同的，用 --map 指认。" % (named, template_hint(contract, task, "<新空间的名字>")))
     if not apply:
-        print("这是预览。核对绑定结果后加 --apply 写入；台账脚本在绑定写入以后才能用。")
+        print("这是预览。核对绑定结果后加 --apply 写入；账本脚本在绑定写入以后才能用。")
         if not blank:                                # a blank space gets the hint, not the whole list
             print()
             print(files[binding_path])
@@ -459,10 +419,10 @@ def feishu(target, maps, live, apply, leave_old=False):
     if switch:
         left = old_owners_out(target)
         if left:
-            print("会话池的认领表里移出了旧空间的 %d 条工作项（%s）：它们留在旧空间，台账不再读写。" % (
+            print("会话池的认领表里移出了旧空间的 %d 条工作项（%s）：它们留在旧空间，账本不再读写。" % (
                 len(left), "、".join("#%s" % i for i in sorted(left))))
     if blank:
-        print("一种类型都没绑上：这次只记下空间和 open_id，没写绑定时间，台账脚本仍然不读写飞书。")
+        print("一种类型都没绑上：这次只记下空间和 open_id，没写绑定时间，账本脚本仍然不读写飞书。")
     return 1 if problems or blank else 0                 # a space that fails the contract check stops an initialisation
 
 
@@ -513,7 +473,7 @@ def main(argv=None):
     p.add_argument("--live", action="store_true")
     p.add_argument("--apply", action="store_true")
     p.add_argument("--leave-old-items", action="store_true",
-                   help="换空间时旧空间里还有工作项：研究员确认它们留在旧空间、台账以后不再读写，才加这个参数写入")
+                   help="换空间时旧空间里还有工作项：研究员确认它们留在旧空间、账本以后不再读写，才加这个参数写入")
     p = sub.add_parser("template")
     p.add_argument("--space", help="要核对的空间：名字、simple_name 或 project_key；不写就用任务文件的 feishu.template_space")
     p.add_argument("--target", help="项目目录：从它的 .solo-lab/task.json 读 feishu.template_space")
@@ -529,3 +489,9 @@ def main(argv=None):
         return 2
     ap.print_help()
     return 2
+
+
+if __name__ == "__main__":
+    # the commands are space.py's: run directly, this file did nothing and said nothing (运维, 2026-12-18)
+    print("space_cmd.py 不单独运行：用 python3.12 -I <插件目录>/scripts/space.py feishu|template …")
+    sys.exit(2)

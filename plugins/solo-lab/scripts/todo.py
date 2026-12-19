@@ -32,6 +32,7 @@ import orgspec  # noqa: E402
 import ledger_core as core  # noqa: E402
 import pool  # noqa: E402
 import project_paths  # noqa: E402
+import space  # noqa: E402
 
 RUN = core.RUN
 TODO = core.TODO
@@ -62,7 +63,7 @@ def ledger(root):
     try:
         lg = core.Ledger(root, "apply")
     except (core.LedgerError, orgspec.OrgSpecError, OSError, ValueError) as e:
-        return None, "台账读不出来（%s）" % str(e)[:200]
+        return None, "账本读不出来（%s）" % str(e)[:200]
     m = lg.ids.get("meegle") or {}
     if not (m.get("bound_at") and m.get("types")):
         return None, "这个项目还没绑定飞书空间"
@@ -127,7 +128,7 @@ def carry(root, policy, lg, n):
         url = lg.create_doc(parent, "研究员待办：%s" % short(e["text"]), background(e, title=False))
         e = save(root, n, doc=url)
     if not e.get("work_item"):
-        item = core.todo_create(lg, short(e["text"]), e["doc"], e["by"], e.get("item"))
+        item = core.todo_create(lg, short(e["text"]), e["doc"], e["sender"], e.get("item"))
         e = save(root, n, work_item=item)
         if core.todo_resolved(lg, lg.item(item) or {}):
             raise core.LedgerError("#%s 建好以后回读不是待处理：到网页上看这个类型的初始状态" % item)
@@ -166,6 +167,42 @@ def announce(root, policy, n):
     save(root, n, told=True)
 
 
+# 1.2.0: a caller whose 提出方 no sequence can be told for, and what to do instead
+NO_SEQUENCE = {"tombstone": "它的认领已经释放：重新认领会话（pool.py claim）再加，或者请入口代提",
+               "pool_unreadable": "认领表读不出来：请研究员用 pool.py show 核对",
+               "outside": "在本项目目录里开的会话或终端里运行"}
+
+
+def proposer(root, policy, me, origin):
+    """(the 提出方 a 研究员待办 gets for whoever runs todo.py add, None), or (None, why it has none). 1.2.0: the field
+    holds one of the seven sequences or 研究员. The researcher's own session and a terminal give 研究员; a claimed
+    session, one not through yet (a permit, pending) and a process that shares a claimed session's desktop ID give
+    the sequence of that role. A released claim, an unreadable claim table and a session of another directory
+    give none: the line in pool.json keeps the session, the field has no option for it."""
+    if me is None and origin == "researcher":
+        return core.RESEARCHER, None
+    role = (me or {}).get("role")
+    if not role and origin in ("permit", "pending", "desk_conflict"):
+        pl, _ = pool.load(root)
+        sid, desk = os.environ.get(pool.SESSION_ENV) or "", os.environ.get(pool.DESK_ENV) or ""
+        held = pool.claim_by_desk(pl, desk) if origin == "desk_conflict" else \
+            pool.permit_for(pl, sid, desk) or next(iter(pool.pending_for(pl, sid)), None)
+        role = (held or {}).get("role")
+    seq = (policy["agents"].get(role) or {}).get("sequence")
+    if seq:
+        return orgspec.OrgSpec().term("seq", seq), None
+    return None, NO_SEQUENCE.get(origin, "请研究员用 pool.py show 核对认领表")
+
+
+def asker(lg, line, side):
+    """Who hears that a 研究员待办 is settled: the session its line in pool.json names, else the +1 of the sequence its
+    提出方 names (side); nobody when that is 研究员, who hears of his own in the conversation."""
+    if side == core.RESEARCHER:
+        return None
+    by = (line or {}).get("by")
+    return by if core.SESSION_NAME.match(by or "") else core.lead_named(lg, side)
+
+
 def add(root, policy, text, why, done_when, item=None, body=None):
     lacking = [flag for flag, v in (("--text", text), ("--why", why), ("--done-when", done_when)) if not (v or "").strip()]
     if lacking:
@@ -182,6 +219,10 @@ def add(root, policy, text, why, done_when, item=None, body=None):
             more = f.read()
     me, origin = pool.caller(root, policy)
     by = pool.sender_label(me, origin)
+    side, why_not = proposer(root, policy, me, origin)
+    if not side:
+        print("出错：%s加不了研究员待办：“提出方”记的是序列或研究员，认不出它属于哪个序列。%s。" % (pool.ORIGIN_LABEL.get(origin, "未认领的会话"), why_not))
+        return 1
     item = str(item).strip().lstrip("#") if item else None
     with pool.locked(root) as pl:
         same = next((t for t in pool.open_todos(pl) if t.get("by") == by and (t.get("text") or "").strip() == text.strip()), None)
@@ -189,7 +230,7 @@ def add(root, policy, text, why, done_when, item=None, body=None):
             n = max([t["n"] for t in pool.open_todos(pl)] + [int(pl.get("todo_seq") or 0)]) + 1
             pl["todo_seq"] = n
             pl["todos"].append({"n": n, "text": text.strip(), "why": why.strip(), "done_when": done_when.strip(), "item": item,
-                                "more": more, "by": by, "at": pool.stamp()})
+                                "more": more, "by": by, "sender": side, "at": pool.stamp()})
     if same:
         print("这件事已经记过了（第 %d 条%s），没有再记。" % (same["n"], "，工作项 #%s" % same["work_item"] if same.get("work_item") else "，还没写上飞书"))
         return 0
@@ -250,19 +291,23 @@ def push(root, policy):
     return code
 
 
-def may(root, policy, proposer):
+def may(root, policy, proposer, side=None):
     """(None, who runs it) when the session may say a 研究员待办 is done or not: the entry, whoever asked for it,
-    and the researcher's own session. Else (why not, who)."""
+    and the researcher's own session. Else (why not, who). Whoever asked is the session its line in pool.json names
+    (proposer); once that line is gone (side: its 提出方, a sequence), every session of the sequence: the one that
+    asked is told to check and reopen it, and nothing else says which session that was."""
     me, origin = pool.caller(root, policy)
     by = pool.sender_label(me, origin)
     if me is None:
         if origin == "outside":
             return "%s不能改研究员待办的状态：%s" % (pool.ORIGIN_LABEL[origin], pool.RESEARCHER_HERE), by
         return (None, by) if origin in (None, "researcher") else ("%s不能改研究员待办的状态：先认领会话（pool.py claim）" % pool.ORIGIN_LABEL.get(origin, "未认领的会话"), by)
-    if me.get("role") == policy.get("entry_role") or core.same_session(me.get("name"), proposer or ""):
+    seq = (policy["agents"].get(me.get("role")) or {}).get("sequence")
+    if me.get("role") == policy.get("entry_role") or core.same_session(me.get("name"), proposer or "") or \
+            side and seq and orgspec.OrgSpec().term("seq", seq) == side:
         return None, by
     return "（%s）不能改这条研究员待办的状态：只由入口、提出方%s和研究员自己的会话来做。听到研究员说做完了，告诉入口" % (
-        me.get("name"), "（%s）" % proposer if proposer else ""), by
+        me.get("name"), "（%s）的会话" % side if side else "（%s）" % proposer if proposer else ""), by
 
 
 def found(root, ref):
@@ -306,8 +351,9 @@ def settle(root, policy, ref, note, resolve):
         if it is None or it.get("type") != TODO:
             print("出错：#%s 不是研究员待办%s。" % (item, "，是%s" % lg.spec.term("wi", it["type"]) if it and it.get("type") else ""))
             return 1
-        proposer = (e or {}).get("by") or lg.text_of(it, "sender")
-        no, by = may(root, policy, proposer)
+        side = lg.text_of(it, "sender")
+        proposer = asker(lg, e, side)
+        no, by = may(root, policy, proposer, None if e or side == core.RESEARCHER else side)
         if no:
             print("出错：%s。" % no)
             return 1
@@ -351,7 +397,7 @@ def settle(root, policy, ref, note, resolve):
         if not entry_of(pl, item):
             n = max([t["n"] for t in pool.open_todos(pl)] + [int(pl.get("todo_seq") or 0)]) + 1
             pl["todo_seq"] = n
-            pl["todos"].append({"n": n, "text": name, "by": proposer or by, "at": pool.stamp(), "work_item": str(item), "task": guid,
+            pl["todos"].append({"n": n, "text": name, "by": proposer or side or by, "at": pool.stamp(), "work_item": str(item), "task": guid,
                                 "task_link": lg.text_of(it, "task_link"), "linked": True, "told": True})
     print("研究员待办 #%s 重开了：工作项回到待处理%s。" % (item, "，飞书任务重新打开，研究员会在清单里再看到它" if guid else ""))
     tell(root, policy, entry_session(policy), "研究员待办 #%s“%s”重开了：%s。再跟研究员说一声。" % (item, short(name, 40), note), item)
@@ -388,7 +434,7 @@ def sync(root, policy):
                 lg.meegle("comment", "add", "--work-item-id", row["id"], "--content",
                           "%s 研究员在飞书任务里标了完成（%s）" % (lg.tag, ticked[guid]), write=True)
                 core.todo_move(lg, row["id"], True)
-                done.append((row["id"], row["name"], row.get("by"), "在飞书任务里完成于 %s" % ticked[guid]))
+                done.append((row["id"], row["name"], row.get("by"), "在飞书任务里完成于 %s" % ticked[guid]))   # by: its 提出方
             for item, line in lines.items():           # resolved some other way (on the web page): the task follows
                 if item in {r["id"] for r in waiting}:
                     continue
@@ -398,19 +444,24 @@ def sync(root, policy):
                 guid = line.get("task") or core.task_guid(lg.text_of(it, "task_link"))
                 if guid and guid not in ticked:
                     core.task_set(lg, guid, True)
-                done.append((item, it.get("name"), line.get("by"), "工作项在别处已经转成已解决"))
+                done.append((item, it.get("name"), lg.text_of(it, "sender"), "工作项在别处已经转成已解决"))
     except (core.LedgerError, orgspec.OrgSpecError, OSError) as err:
         failed = str(err).strip()
-    for item, name, by, how in done:                   # what was resolved is resolved, whatever stopped the rest
-        if str(item) in lines:
-            strike(root, lines[str(item)]["n"])
-        tell(root, policy, by, "你提的研究员待办 #%s“%s”解决了（%s）。照“做完怎么算数”核对一下；没做成，运行 %stodo.py reopen %s --note '<差什么>'。" % (
-            item, short(name, 40), how, RUN, item), item)
+    said = []
+    for item, name, side, how in done:                 # what was resolved is resolved, whatever stopped the rest
+        line = lines.get(str(item))
+        if line:
+            strike(root, line["n"])
+        who = asker(lg, line, side)
+        if who:
+            tell(root, policy, who, "你提的研究员待办 #%s“%s”解决了（%s）。照“做完怎么算数”核对一下；没做成，运行 %stodo.py reopen %s --note '<差什么>'。" % (
+                item, short(name, 40), how, RUN, item), item)
+        said.append((item, name, (line or {}).get("by") or side, how))
     if failed:
         print("出错：%s\n已经更新的 %d 条不受影响；修好后重跑 todo.py sync。" % (failed, len(done)))
     if done:
         print("对账：更新了 %d 条研究员待办，报给研究员：" % len(done))
-        for item, name, by, how in done:
+        for item, name, by, how in said:
             print("- #%s %s（%s%s）" % (item, short(name), how, "，%s 提" % by if by else ""))
     else:
         print("对账：没有要更新的，研究员在飞书任务里打过勾的都已经记上了。")
@@ -439,6 +490,10 @@ def main(argv=None):
         ap.print_help()
         return 2
     root = core.project_root()
+    ids = core.load_json(os.path.join(root, project_paths.HOME, "feishu", "ids.json"), {}) or {}
+    if space.old_binding(ids, orgspec.Contract(orgspec.OrgSpec())):    # 1.2.0: before pool.json has a line and the entry is told
+        print("出错：%s" % space.OLD_PROJECT)
+        return 1
     policy = pool.need_pool(root)
     if args.cmd == "add":
         return add(root, policy, args.text, args.why, args.done_when, args.item, args.body)

@@ -2,15 +2,14 @@
 """Read the task ledger (Feishu Project). For every session; nothing here writes.
 
     ledger.py get <ID> [--raw]              type, state, flow, name and the fields that have a value
-    ledger.py next <ID>                     the step the item is at: who is responsible, what is still to fill in
-    ledger.py query <name> [--sequence s]   queue | blocked | verifying | open | cross | tasks | recent | feedback |
-                                            source:<ID>; feedback: every 反馈, the archived ones too;
+    ledger.py next <ID>                     the step the item is at: its 验收方, what is still to fill in
+    ledger.py query <name> [--sequence s]   queue | verifying | open | cross | tasks | recent | source:<ID>;
                                             queue: the decisions waiting on the researcher, each with its stage
                                             (待决定, or 待执行 while the researcher, its 执行方, has still to
-                                            carry it out) and 紧急程度; blocked with 阻塞原因; both with the
-                                            main document, and a decision's 回复期限, 执行方 and 研究员要做的事,
-                                            kept in the registration receipt
-                                            open, cross and tasks with each item's 截止时间, 已过 once it passed
+                                            carry it out) and 紧急程度, with the main document, 回复期限, 执行方
+                                            and 研究员要做的事 kept in the registration receipt;
+                                            open and cross with each item's 截止时间, 已过 once it passed;
+                                            tasks with the 验收方 of the step each task is at
     ledger.py took <type>                   the last ten items of a type (研究任务, 同序列需求, 跨序列需求, 决策) that
                                             ended, each from its registration to its end, and the shortest, median
                                             and longest of them: what a session looks at before it writes a deadline
@@ -47,7 +46,7 @@ def step_lines(lg, wid, it, node, nodes, item_id="<任务 ID>"):
     field says the two ways such a field is filled, the document its +1 wrote and the delivery of what it handed
     down, and names the section of the role file that has the rest: the role text no longer carries them."""
     label, _ = core.responsible(lg, wid, it, node)
-    lines = ["  这一步：%s（%s），负责方：%s" % (node["name"], node["key"], label)]
+    lines = ["  这一步：%s（%s），验收方：%s" % (node["name"], node["key"], label)]
     links = []
     for r in node["required"]:
         filled = core.plain(it["fields"].get(r["field_key"])) is not None or r.get("value") not in (None, "", [])
@@ -90,96 +89,77 @@ def next_step(lg, item_id):
         lines += step_lines(lg, wid, it, node, nodes, item_id)
         cmd = "archive %s" % item_id if core.is_last(node) else "confirm %s --by <会话名>" % item_id
         lines.append("  书记员推进：workitem.py %s" % cmd)
-    reason = lg.text_of(it, "blocked_reason") if "blocked_reason" in lg.contract.slots(wid, "fields") else None
-    if reason:
-        lines.append("  阻塞中（%s 起）：%s" % ((lg.text_of(it, "blocked_since") or "?")[:10], reason))
     return "\n".join(lines)
 SHOWN = (("urgency", "紧急程度"), ("due", "回复期限"), ("deadline", "截止时间"), ("executor", orgspec.EXECUTOR),
-         ("researcher_action", orgspec.RESEARCHER_ACTION), ("blocked_reason", "阻塞原因"),
-         ("sender", "发出方"), ("category", "类别"), ("handling", "处理说明"), ("doc", "主文档"))
-# 1.1.8, query feedback: every 反馈, the archived ones too, each with who said it (导师 or 研究员), its 类别 and
-# 处理说明 once it is resolved, and its main document, which holds the words as they were said. The entry writes a
-# commitment to the advisor into 处理说明 as a line of its own, so the list is where 运营 finds the earlier ones.
-# The three fields are read by name where the contract has no slot for them (core.QUERY_FIELDS, in this order);
-# the document's link comes from the registration receipt, as it does for queue and blocked.
-FEEDBACK_CELLS = ("sender", "category", "handling")
+         ("researcher_action", orgspec.RESEARCHER_ACTION), ("doc", "主文档"))
 # A decision goes through three stages (the researcher, 2026-11-16): 待决定; 待执行 (the scribe confirms 决定 as soon as the researcher decides and tells
 # the 执行方, so every session knows the choice); 归档, which means it was carried out. The package header's
 # 执行方 carries it out: the researcher, or a session, which asks the scribe to archive it as soon as it is
 # done. query queue shows the stage in place of the state: every decision 待决定, and a decided one only
-# while the researcher has still to carry it out.
+# while the researcher has still to carry it out. 1.2.0 (D1): no decision expires; the queue lists those that jump
+# it (插队) first, then the rest by when they were registered, the oldest first.
 STAGES = {"pending": "待决定", "decided": "待执行"}
-PAST_DUE = "待决定（已到期，继续等研究员）"     # past its expiry time and no 到期默认 for it: first in the list
 
 
-def past_due_waiting(lg):
-    """IDs of the pending decisions past their expiry time (their registration plus the expiry time in
-    .solo-lab/org/decisions.md, as the inbox hook works it out) that keep waiting for the researcher: irreversible,
-    carried out by the researcher, or decided once and rolled back to 待决定."""
-    at, hours, out = core.now_at(), core.expiry_hours(lg.root)[0], set()
-    for item_id, entry in core.load_gates(lg.root)["pending"].items():
-        due = pool.expires_at(entry, hours)
-        if due and at >= due and not pool.takes_default(entry):
-            out.add(str(item_id))
-    return out
+def acceptor(lg, wid, item_id):
+    """The 验收方 of the step an item is at, in the words `next` uses; None when no step is in progress. Every session
+    shares the researcher's Feishu account, so the people on a node do not say which sequence it is (1.2.0). The item
+    itself is read only for a role a field of it names (the 探索's 发出方): a call each for the other tasks."""
+    try:
+        doing = [n for n in lg.flow_nodes(item_id) or [] if n["status"] == "doing"]
+        if not doing:
+            return None
+        field = lg.contract.role(core.role_slot(lg, wid, doing[0]))["who"] == "field"
+        it = lg.item(item_id) if field else None
+        return core.responsible(lg, wid, it, doing[0])[0]
+    except core.LedgerError:
+        return None
 
 
 def shown_fields(lg, name, rows):
-    """Rows of the named queries queue and blocked, with their extra cells under the slot's name and
-    what the registration receipt kept: the main document's link, and a decision's 回复期限; queue
-    also a decision's 执行方 (carried_out_by: on a receipt older than that line, 研究员 when the
-    researcher has something to do, nothing otherwise), its 研究员要做的事 (无 when the receipt says
-    null, nothing on an older receipt) and its stage (STAGES). A decided one that a session carries out
-    is left out of queue; one past its expiry time that keeps waiting for the researcher comes first, its stage
-    PAST_DUE. Rows of feedback carry their extra cells under FEEDBACK_CELLS."""
-    if name == "feedback":
-        cells = dict(zip((lg.key_of("feedback", ref) for ref in core.QUERY_FIELDS["feedback"]), FEEDBACK_CELLS))
-        rows = [{cells.get(key, key): value for key, value in r.items()} for r in rows]
-        for r in rows:
-            doc = core.receipt_of(lg, r.get("work_item_id")).get("doc")
-            if doc:
-                r["doc"] = doc
-        return rows
-    if name in ("open", "cross", "tasks"):              # 1.1.9: the 截止时间, and whether it passed
+    """Rows of a named query with their extra cells: open and cross the 截止时间; tasks the 验收方 (acceptor);
+    queue 紧急程度 under the slot's name and what the registration receipt kept: the main document's link, a
+    decision's 回复期限, its 执行方 (carried_out_by: on a receipt older than that line, 研究员 when the researcher
+    has something to do, nothing otherwise), its 研究员要做的事 (无 when the receipt says null, nothing on an older
+    receipt) and its stage (STAGES). A decided one that a session carries out is left out of queue. The space gives
+    the rows the oldest first (core.OLDEST_FIRST); those that jump the queue are put first, the order kept within."""
+    if name in ("open", "cross"):                       # 1.1.9: the 截止时间, and whether it passed
         key = lg.key_of(core.QUERIES[name][0], "due")
         for r in rows:
             day = day_of(r.pop(key, None)) if key else None
             if day:
                 r["deadline"] = day.isoformat() + ("（已过）" if day < datetime.date.today() else "")
         return rows
-    if name not in ("queue", "blocked"):
+    if name == "tasks":                                 # 1.2.0: who signs off the step each task is at
+        for r in rows:
+            who = acceptor(lg, core.QUERIES[name][0], r.get("work_item_id"))
+            if who:
+                r["acceptor"] = who
         return rows
-    slots = {}
-    for wid in lg.types:
-        for slot in ("urgency", "blocked_reason"):
-            key = lg.key_of(wid, slot)
-            if key:
-                slots[key] = slot
-    decided = lg.state("decision", "decided") if name == "queue" else None
-    late = past_due_waiting(lg) if name == "queue" else set()
+    if name != "queue":
+        return rows
+    urgency = lg.key_of("decision", "urgency")
+    decided = lg.state("decision", "decided")
     out = []
     for r in rows:
-        for key in [k for k in r if k in slots]:
-            r[slots[key]] = r.pop(key)
+        if urgency in r:
+            r["urgency"] = r.pop(urgency)
         rec = core.receipt_of(lg, r.get("work_item_id"))
         for key in ("due", "doc"):
             if rec.get(key) and key not in r:
                 r[key] = rec[key]
-        if name == "queue":
-            who = core.carried_out_by(rec)
-            if r.get("work_item_status") == decided and who != core.RESEARCHER:
-                continue
-            r["stage"] = STAGES["decided" if r.get("work_item_status") == decided else "pending"]
-            if r["stage"] == STAGES["pending"] and str(r.get("work_item_id")) in late:
-                r["stage"] = PAST_DUE
-            if rec.get("version"):                         # a revision is not pushed: the list shows its number
-                r["version"] = rec["version"]
-            if who:
-                r["executor"] = who
-            if "researcher_action" in rec:
-                r["researcher_action"] = rec["researcher_action"] or orgspec.NOTHING
+        who = core.carried_out_by(rec)
+        if r.get("work_item_status") == decided and who != core.RESEARCHER:
+            continue
+        r["stage"] = STAGES["decided" if r.get("work_item_status") == decided else "pending"]
+        if rec.get("version"):                             # a revision is not pushed: the list shows its number
+            r["version"] = rec["version"]
+        if who:
+            r["executor"] = who
+        if "researcher_action" in rec:
+            r["researcher_action"] = rec["researcher_action"] or orgspec.NOTHING
         out.append(r)
-    return sorted(out, key=lambda r: r.get("stage") != PAST_DUE)          # stable: the space's order otherwise
+    return sorted(out, key=lambda r: core.plain(r.get("urgency")) != core.URGENT)       # stable: the oldest first within
 
 
 def brief_lines(lg, pending=False):
@@ -252,7 +232,8 @@ def query(lg, name, sequence=None, as_json=False):
             extra = "  版本：第 %s 版" % r["version"] if r.get("version") else ""
             extra += "".join("  %s：%s" % (label, core.one_line(r[key] if isinstance(r[key], str) else core.plain(r[key])))
                              for key, label in SHOWN if r.get(key) not in (None, "", [], {}))    # an item a line, whatever a text field holds
-            print("#%s  %s  %s%s" % (r.get("work_item_id"), r.get("stage") or r.get("work_item_status", ""), r.get("name", ""), extra))
+            print("#%s  %s%s  %s%s" % (r.get("work_item_id"), r.get("stage") or r.get("work_item_status", ""),
+                                       "  验收方：%s" % r["acceptor"] if r.get("acceptor") else "", r.get("name", ""), extra))
         if lg.mode != "offline":
             print("共 %d 项。" % len(rows))
         waiting = brief_lines(lg, pending=True) if name == "queue" else []
@@ -282,7 +263,9 @@ def day_of(value):
 # 1.1.9, problem 40: a deadline is written from what the project's items of the kind took, not from a figure in an
 # example (the researcher, 2026-11-30: guide the model, do not fix what it expects). `took` lists facts and works
 # nothing out: the ten items of a type that ended last, each from its registration (the receipt's registered_at)
-# to the last node finished in the space, a decision to the time the researcher decided (decided_at).
+# to the last node finished in the space, a decision to the time the researcher decided (decided_at). Which ten
+# ended last goes by updated_at, the time the space last changed an item, and the space sorts by it: a query shows
+# only the day of it, and work item IDs do not grow with time (template space, 2026-12-18).
 TOOK = {"research_task": ("archived",), "same_seq": ("accepted", "archived"), "cross_request": ("accepted", "archived"),
         "decision": ("decided", "archived")}
 TOOK_SHOWN = 10
@@ -297,9 +280,10 @@ def took_type(lg, kind):
 
 
 def ended_at(lg, wid, item_id, rec):
-    """When an item ended: a decision when the researcher decided, a node flow when its last node was finished."""
+    """When an item ended: a decision when the researcher decided, a node flow when its last node was finished. None
+    for a decision its registration decided (1.2.0): nobody took any time over it."""
     if wid == "decision":
-        return aware(pool.parse_time(rec.get("decided_at")))
+        return None if rec.get("decided_by") == core.AT_REGISTRATION else aware(pool.parse_time(rec.get("decided_at")))
     try:
         nodes = lg.flow_nodes(item_id) or []
     except core.LedgerError:
@@ -326,15 +310,13 @@ def took(lg, kind):
     cn = lg.spec.term("wi", wid)
     due = lg.key_of(wid, "due")
     states = [lg.state(wid, s) for s in TOOK[wid]]
-    mql = core._select(lg, wid, "`work_item_status` IN (%s)" % ", ".join("'%s'" % s for s in states), [k for k in (due, "updated_at") if k])
+    mql = core._select(lg, wid, "`work_item_status` IN (%s)" % ", ".join("'%s'" % s for s in states), [due] if due else [])
+    mql += " ORDER BY `updated_at` DESC"
     if lg.mode == "offline":
         print(mql)
         return []
-    rows = core.query_all(lg, mql)
-    rows.sort(key=lambda r: (int(str(r.get("updated_at") or 0)) if str(r.get("updated_at") or 0).isdigit() else 0,
-                             int(r.get("work_item_id") or 0)), reverse=True)
     out = []
-    for r in rows:
+    for r in core.query_all(lg, mql):
         if len(out) >= TOOK_SHOWN:
             break
         rec = core.receipt_of(lg, r.get("work_item_id"))
@@ -366,7 +348,6 @@ def digest(lg, item_id):
     it = lg.item(item_id)
     if it is None:
         return None
-    lg.people(it, item_id)
     wid = it["type"]
     flows = lg.space_type(wid).get("flows") or {} if wid else {}
     lines = ["#%s  %s%s  %s  %s" % (item_id, lg.spec.term("wi", wid) if wid else "?",
@@ -395,11 +376,6 @@ def trace(lg, item_id):
     cur = str(item_id)
     while cur and cur not in seen and len(seen) < 20:
         seen.append(cur)
-        if core.is_local(cur):                         # a task without a work item: its receipt names the item above it
-            rec = core.local_task(lg, cur)[1]
-            print("#%s  没建工作项的任务  %s  %s" % (cur, rec.get("state") or core.LOCAL_OPEN, rec.get("title") or ""))
-            cur = str(rec.get("source") or "") or None
-            continue
         it = lg.item(cur)
         if it is None:
             print("#%s（离线，无法回溯）" % cur)
@@ -432,12 +408,11 @@ def status(lg, item_id):
 # every settled decision and concluded research task of a range, from the work items' fields; it is for picking, and
 # says nothing more. A card, for the few picked (CARDS_MAX at a time): a decision's 认知层 and 背景 as its package
 # wrote them, its 决定内容 as the work item holds it, the options that were not taken, what came after; a research
-# task's fields, the 结论 section of its 结论文档 and what the researcher decided at its last step. The document:
-# the link every card ends with. Nothing here says what a settled thing means for the question at hand: the
-# session that reads it does.
+# task's fields and the 结论 section of its 结论文档. The document: the link every card ends with. Nothing here says
+# what a settled thing means for the question at hand: the session that reads it does.
 SETTLED_MAX, CARDS_MAX, CUT = 60, 5, orgspec.BACKGROUND_MAX
 SUPERSEDED_BY = re.compile(r"被 #(\d+) 取代")
-TASK_FACTS = ("探索问题", "成功标准", "评测集版本", "规格版本", "总预算", "已用预算", "波动估计", "候选假设")
+TASK_FACTS = ("探索问题", "成功标准", "评测集版本", "规格版本", "总预算", "波动估计", "候选假设")
 DECIDED, CARRIED_OUT = STAGES["decided"], "已执行"
 
 
@@ -447,10 +422,12 @@ def cut(text, limit):
 
 
 def settled_rows(lg, task=None, sequence=None, keyword=None):
-    """What is settled, the newest work item first: [{id, kind (decision or task), state, name, gist, text,
-    date, superseded_by}]. A decision's text is its 决定内容, its gist the first line of it, its date the day it
-    was decided (from its receipt, '' when this project has none); a research task's gist is its 结论 or 去向.
-    keyword keeps the rows whose name or text has it, case aside."""
+    """What is settled, the newest first: [{id, kind (decision or task), state, name, gist, text, date, made,
+    superseded_by}]. A decision's text is its 决定内容, its gist the first line of it, its date the day it was
+    decided (from its receipt, '' when this project has none); a research task's gist is its 结论 or 去向. made
+    is the day the work item was made, all a query shows of the time: each query comes sorted by the full time,
+    and the rows of the queries are put together by the day, keeping that order within a day. Not by ID: IDs do
+    not grow with the time an item was made. keyword keeps the rows whose name or text has it, case aside."""
     decided = lg.state("decision", "decided") if "decision" in lg.types else None
     rows = {}
     for kind, mql, cols in core.settled_mql(lg, task, sequence):
@@ -458,7 +435,8 @@ def settled_rows(lg, task=None, sequence=None, keyword=None):
             item_id = str(r.get("work_item_id"))
             got = {what: r.get(key) for key, what in cols.items()}
             got = {k: v if isinstance(v, str) else core.plain(v) for k, v in got.items()}
-            row = rows.setdefault(item_id, {"id": item_id, "kind": kind, "name": r.get("name") or "", "text": "", "date": ""})
+            row = rows.setdefault(item_id, {"id": item_id, "kind": kind, "name": r.get("name") or "", "text": "", "date": "",
+                                            "made": str(r.get("start_time") or "")})
             if kind == "decision":
                 text = (got.get("text") or "").strip()
                 gone = SUPERSEDED_BY.search(text)
@@ -472,7 +450,7 @@ def settled_rows(lg, task=None, sequence=None, keyword=None):
     out = [r for r in rows.values() if not (task and r["kind"] == "task" and r["id"] != str(task))]
     if keyword:
         out = [r for r in out if keyword.lower() in ("%s\n%s\n%s" % (r["name"], r["text"], r.get("gist") or "")).lower()]
-    return sorted(out, key=lambda r: -int(r["id"]))
+    return sorted(out, key=lambda r: r["made"], reverse=True)              # stable: a day keeps the queries' order
 
 
 def index_line(lg, row):
@@ -565,8 +543,10 @@ def decision_card(lg, item_id, it):
     except core.LedgerError as e:                      # said in the card, not left out: without it the decision has no premise
         parts = {orgspec.BACKGROUND: "主文档读不到（%s），这条决定的前提看原文" % " ".join(str(e).split())[:120]}
     text = (lg.text_of(it, core.DECIDED_TEXT) or "").strip()
+    who = rec.get("decided_by") or ""
     how = "；".join(filter(None, [DECIDED if it["state"] == decided else CARRIED_OUT,
-                                 "%s %s定" % ((rec.get("decided_at") or "")[:10], rec.get("decided_by") or "") if rec.get("decided_at") else ""]))
+                                 "%s %s" % ((rec.get("decided_at") or "")[:10], who if who == core.AT_REGISTRATION else who + "定")
+                                 if rec.get("decided_at") else ""]))
     lines = ["### #%s %s（%s）" % (item_id, it["name"], how), ""]
     if parts.get("认知层"):
         lines += [card_line("要定的事", cut(parts["认知层"], 200)), ""]
@@ -610,12 +590,6 @@ def task_card(lg, item_id, it):
         summary = None
     if summary:
         lines += ["", card_line("结论", cut(summary, CUT))]
-    signed = (lg.text_of(it, "next_step_signoff") or "").strip().lstrip("#") if lg.key_of(wid, "next_step_signoff") else ""
-    if signed.isdigit():
-        choice = lg.item(signed)
-        text = lg.text_of(choice, core.DECIDED_TEXT) if choice else None
-        if text:
-            lines += ["", card_line("下一步（决策 #%s）" % signed, cut(text, CUT))]
     lines += ["", "原文：%s" % "；".join("%s %s" % pair for pair in links if pair[1])]
     return "\n".join(lines)
 
@@ -684,7 +658,7 @@ def settled(lg, task=None, sequence=None, keyword=None, cards=None, into=None, e
 
 
 def main(argv=None):
-    ap, sub = core.parser("读智能体组织的台账")
+    ap, sub = core.parser("读智能体组织的账本")
     p = sub.add_parser("get"); p.add_argument("id"); p.add_argument("--raw", action="store_true")
     p = sub.add_parser("next"); p.add_argument("id")
     p = sub.add_parser("query"); p.add_argument("name"); p.add_argument("--sequence"); p.add_argument("--json", action="store_true")
@@ -703,17 +677,7 @@ def main(argv=None):
 
 
 def run_command(lg, args):
-    if args.cmd in ("get", "next", "status") and core.is_local(args.id):
-        rec = core.local_task(lg, core.item_id_of(args.id))[1]     # a closed task (执行): no work item, a local receipt
-        print(core.local_summary(rec))
-        if args.cmd == "next":
-            ref, by = rec["work_item_id"], rec.get("by") or "派活的会话"
-            print({core.LOCAL_OPEN: "下一步：承接的会话交付，运行 docs.py upload <交付包草稿>（包头“关联工作项”写 #%s），再给 %s 发【交付 #%s】。" % (ref, by, ref),
-                   core.LOCAL_DELIVERED: "下一步：%s 验收，运行 docs.py accept %s --result 通过|不通过 --note '<一句话>'。" % (by, ref),
-                   core.LOCAL_ACCEPTED: "这件活已经验收，了结了。"}.get(rec.get("state") or core.LOCAL_OPEN, ""))
-        elif args.cmd == "status":
-            print("没建工作项的任务没有自己的状态包：看它上级工作项的，ledger.py status %s" % rec.get("source"))
-    elif args.cmd == "get":
+    if args.cmd == "get":
         if args.raw:
             print(json.dumps(lg.get(args.id, ["_all"]), ensure_ascii=False, indent=2))
         else:

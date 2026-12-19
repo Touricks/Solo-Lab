@@ -55,9 +55,7 @@ QUERIES = {
     "cross": ("cross_request", None, ["accepted", "archived"], None, "进行中的跨序列需求"),
     "tasks": ("research_task", None, ["archived"], None, "没归档的研究任务"),
     "recent": ("same_seq", None, [], "RELATIVE_DATETIME_BETWEEN(`updated_at`, 'past', '7d')", "近 7 天更新过的同序列需求"),
-    "feedback": ("feedback", None, [], None, "全部反馈，含已归档的"),
 }
-QUERY_NAMES = ["queue", "blocked", "verifying", "open", "cross", "tasks", "recent", "feedback"]
 READ_COMMANDS = ("get", "next", "query", "mql", "trace", "status", "settled", "took")
 TRUE_WORDS = {"是", "true", "True", "1", "yes", "要"}
 FALSE_WORDS = {"否", "false", "False", "0", "no", "不要"}
@@ -68,15 +66,11 @@ RUN = "python3.12 -I .claude/solo-lab/bin/"         # how a message names one of
 # 1.1.8: the role text injected into a session only names it; `ledger.py next` and the scribe's confirmation say
 # where to read at the moment the step is the session's.
 STEP_SECTION = "推进研究任务的一步"
-FIRST_TASK = ".solo-lab/packages/drafts/pmo/研究任务单-首条.md"    # the sheet init writes; the scribe registers it while the pool opens
-# Alg-p1, PMO-p0-router; a +0's slot and its work names: Alg-p0-01, Alg-p0-2101, Alg-p0-2101-3; and the names of
+# Alg-p1, PMO-p0-router; a +0's slot and its work name: Alg-p0-01, Alg-p0-2101; and the names of
 # before 1.1.0 (Alg-p2-01), which pool.current_name reads as they are called now
 SESSION_NAME = re.compile(r"^%s$" % pool.NAME_IN_TEXT)
-# 1.1.0: a closed task handed to a +0 (a 需求包 in the 执行 relation) has no work item. It goes by a number of its own,
-# <the work item it belongs to>-<a running number>, 2101-3: in the message headers, in the +0's work name, in the
-# receipts .solo-lab/packages/sent/2101-3.json. Its documents hang under the main document of #2101; its state is local.
-LOCAL_REF = re.compile(r"^(\d{3,})-(\d{1,2})$")
-ITEM_REF = r"\d+(?:-\d{1,2}(?!\d))?"                # a work item ID or such a number, inside a longer text
+# 1.2.0: every task has a work item; the numbers <ID>-<n> of the tasks that had none (执行, 1.1.0) are gone with them
+ITEM_REF = r"\d+"                                   # a work item ID, inside a longer text
 
 
 class LedgerError(Exception):
@@ -127,7 +121,7 @@ def write_lock(root, wait=None):
                 if time.monotonic() >= deadline:
                     f.seek(0)
                     holder = f.read().strip() or "未知"
-                    raise LedgerError("台账正在被别的写入占用（%s），等了 %d 秒还没放开；等它写完再试，不要删锁文件" % (holder, wait))
+                    raise LedgerError("账本正在被别的写入占用（%s），等了 %d 秒还没放开；等它写完再试，不要删锁文件" % (holder, wait))
                 time.sleep(0.5)
         try:
             f.seek(0)
@@ -164,17 +158,11 @@ def utc_noon_ms(text):
 
 
 def item_id_of(value):
-    """A work item id given as 2003 or #2003, or the number of a task without a work item (2101-3);
-    LedgerError for anything else."""
+    """A work item id given as 2003 or #2003; LedgerError for anything else."""
     text = str(value or "").strip().lstrip("#")
-    if not (text.isdigit() or LOCAL_REF.match(text)):
+    if not text.isdigit():
         raise LedgerError("工作项 ID 要写成数字，比如 2003 或 #2003：%r" % value)
     return text
-
-
-def is_local(item_id):
-    """Is this the number of a task that has no work item (2101-3)?"""
-    return bool(LOCAL_REF.match(str(item_id or "").strip().lstrip("#")))
 
 
 def system_states(spec):
@@ -215,21 +203,22 @@ def plain(value):
     return str(value)
 
 
-def moql_value(v):
-    """One cell of `workitem query` output: data.<group>[].moql_field_list[].value.
+def holds(it, f, raw):
+    """Does the work item hold this value in this field already? raw is the value as a session gives it (an
+    option by its name, a date YYYY-MM-DD, a link); compared as the text `workitem get` shows, a date by its day."""
+    current = it.get("name") if f["field_key"] == "name" else (it.get("fields") or {}).get(f["field_key"])
+    if f.get("field_type") == "date" and isinstance(current, dict) and current.get("timestamp") is not None:
+        return str(current["timestamp"]) == str(utc_noon_ms(str(raw)))
+    return (plain(current) or "") == str(raw).strip()
 
-    A person comes back as user_value {name_cn, name_en, user_key, email}; only the
-    name is kept, so a query never prints e-mail addresses.
-    """
+
+def moql_value(v):
+    """One cell of `workitem query` output: data.<group>[].moql_field_list[].value."""
     if not isinstance(v, dict):
         return v
     for k in ("long_value", "string_value", "double_value", "bool_value"):
         if k in v:
             return v[k]
-    if "user_value" in v:
-        users = v["user_value"] if isinstance(v["user_value"], list) else [v["user_value"]]
-        names = [u.get("name_cn") or u.get("name_en") or u.get("user_key") for u in users if isinstance(u, dict)]
-        return "、".join(n for n in names if n) or None
     labels = v.get("key_label_value_list")
     if labels:
         return "、".join(str(x.get("label") or x.get("key")) for x in labels)
@@ -247,6 +236,8 @@ class Ledger:
         self.spec = orgspec.OrgSpec()
         self.contract = orgspec.Contract(self.spec)
         self.ids = load_json(os.path.join(root, project_paths.HOME, "feishu", "ids.json"), {}) or {}
+        if space.old_binding(self.ids, self.contract):    # 1.2.0: a project of 1.1.x, in every mode, before anything is read
+            raise LedgerError(space.OLD_PROJECT)
         self.snap = load_json(os.path.join(root, project_paths.HOME, "feishu", "space.json"), {}) or {}
         m = self.ids.get("meegle") or {}
         self.key = m.get("project_key") or "<project_key>"
@@ -369,13 +360,6 @@ class Ledger:
             if raw in FALSE_WORDS:
                 return "false"
             raise LedgerError("%s 要写“是”或“否”：%s" % (name, raw))
-        if kind == "user":
-            # every agent runs as the researcher's account, and only the researcher decides
-            if raw in (RESEARCHER, "我", "me") or (self.mode != "offline" and raw == self.me()):
-                return self.me()
-            if self.mode == "offline":
-                return raw
-            raise LedgerError("%s 只能填“研究员”（或研究员的 user_key）：%s" % (name, raw))
         if kind in ("select", "radio", "multi_select", "multi-select", "checkbox", "_work_item_template"):
             options = f.get("options") or []
             hit = next((o.get("id") for o in options if raw in (o.get("name"), o.get("id"))), None)
@@ -444,10 +428,6 @@ class Ledger:
 
     # reads
     def get(self, item_id, field_keys=None):
-        if is_local(item_id):
-            raise LedgerError("#%s 没有工作项：派给 +0 的封闭任务（执行关系）从 1.1.0 起不建工作项，它的需求包、交付和验收都在知识库和本地回执里。"
-                              "看它用 ledger.py get %s；交付用 docs.py upload <交付包>，验收用 docs.py accept %s" % (
-                                  str(item_id).lstrip("#"), str(item_id).lstrip("#"), str(item_id).lstrip("#")))
         args = ["workitem", "get", "--work-item-id", str(item_id)]
         if field_keys:
             args += ["--fields", json.dumps(field_keys)]
@@ -533,47 +513,11 @@ class Ledger:
                 return out
         raise LedgerError("#%s 的操作记录翻了 60 页还没读完" % item_id)
 
-    def people(self, it, item_id, keys=None):
-        """Fill in the person fields `workitem get` leaves empty (决定人 reads back as null).
-
-        MQL has them as user_value; one query reads the empty ones and puts the names
-        into it["fields"]. keys: the field_keys to read, by default every person field
-        of the item's type. Only a non-empty name counts as filled in: an empty cell
-        ({}, [], null) stays empty, and so does a shape moql_value cannot read, with a
-        reminder that leaves the value out (it may hold e-mail addresses). When the
-        query fails they stay empty, with a reminder.
-        """
-        wid = it.get("type") if it else None
-        if not wid:
-            return
-        if keys is None:
-            keys = [f["field_key"] for f in self.space_type(wid).get("fields") or []
-                    if f.get("field_type") == "user" and str(f.get("field_key")).startswith("field_")]
-        keys = [k for k in dict.fromkeys(keys) if k and plain(it["fields"].get(k)) is None]
-        num = str(item_id).strip().lstrip("#")
-        if not keys or not num.isdigit():
-            return
-        try:
-            mql = "SELECT `work_item_id`, %s FROM `%s`.`%s` WHERE `work_item_id` = %s" % (
-                ", ".join("`%s`" % k for k in keys), self.key, self.type_ref(wid), num)
-            data = self.run(["meegle", "workitem", "query", "--project-key", self.key, "--mql", mql, "--format", "json"], False)
-            rows = query_rows(data) if data is not None else []
-        except LedgerError as e:
-            print("提醒：人员字段读不出来，按空的处理：%s" % e)
-            return
-        row = rows[0] if rows else {}
-        for k in keys:
-            v = row.get(k)
-            if isinstance(v, str) and v.strip():
-                it["fields"][k] = v
-            elif v not in (None, "", {}, []):
-                print("提醒：人员字段 %s 的 MQL 输出读不懂，按空的处理" % k)
-
     def text_of(self, it, ref):
         """Plain text of a field on a work item read with item(); None if empty or absent.
 
-        When the item's type cannot be read, shared fields (main_doc, sequence,
-        sender ...) are still found through any type that has them.
+        When the item's type cannot be read, shared fields (main_doc, sender,
+        source_item ...) are still found through any type that has them.
         """
         if not it:
             return None
@@ -609,8 +553,10 @@ class Ledger:
         return _find(data, ("node_token",))
 
     def remember_tenant(self, link):
-        """Keep the tenant domain of the first document link in ids.json (wiki.tenant_domain):
-        a later --resume that only has a document_id needs it to build the /wiki/ link."""
+        """Keep the tenant domain of a link in ids.json (wiki.tenant_domain): the knowledge space's link in .env is
+        made of it, and a --resume that only has a document_id needs it to build the /wiki/ link. 1.2.0: kept while
+        the scribe builds the knowledge-base nodes (docs.keep_tenant); until then from the first document, which was
+        the research task init registered."""
         m = re.match(r"https?://([^/\s]+)/", link or "")
         if not m or self.tenant:
             return
@@ -651,7 +597,6 @@ class Ledger:
             return "<新文档的知识库链接>"
         docx = _find(out, ("url",))
         doc_id = _find(out, ("document_id", "obj_token"))
-        self.remember_tenant(docx)
         if not (docx or doc_id):
             raise WriteMaybeDone("docs +create 的返回里没有文档链接和 document_id：%s\n文档可能已经建好了" % (
                 json.dumps(out, ensure_ascii=False)[:300]))
@@ -713,8 +658,12 @@ def scoped_markdown(data):
 
 # --------------------------------------------------------------- drafts
 HEADER = re.compile(r"^- ([^：:]+)[：:]\s*(.*)$")
-SHEETS = {"研究任务单": "research_task", "反馈": "feedback"}
-SHEET_KEYS = {"research_task": ["流程", "发出方", "关联工作项"], "feedback": ["发出方", "关联工作项"]}
+SHEETS = {"研究任务单": "research_task"}
+SHEET_KEYS = {"research_task": ["流程", "发出方", "关联工作项"]}
+# 1.2.0 (problem 65): a 正式实验 says what is measured by what, each line naming its part of the 规格, the 评测集 and
+# the 评测协议; checked on upload, revision and registration. An 探索 is not asked for it.
+FORMAL_FLOW, CROSSWALK = "正式实验", "对照表"
+CROSSWALK_ROWS = (("被测对象", "规格里的哪部分"), ("尺子", "评测集"), ("判尺子的办法", "评测协议"))
 LINK_LINE = re.compile(r"^(- 关联工作项[：:][ \t]*)([^；;\n]*)(.*)$", re.M)
 PLACEHOLDERS = {"", "待建", "待登记", "空", "无", "-", "—"}
 NOTED_PLACEHOLDER = re.compile(r"(待建|待登记)\s*[（(〔\[].*[）)〕\]]")
@@ -811,13 +760,13 @@ def write_back(path, read_text, item_id):
 
 
 class Draft:
-    """A package draft: 需求包, 交付包 or 决策包."""
+    """A package draft: 需求包, 交付包 or 决策包. `notices`: what the package check says of it that stops nothing."""
 
     def __init__(self, spec, path):
         self.path = path
         with open(path, encoding="utf-8") as f:
             self.text = f.read()
-        errors, _ = orgspec.lint_text(spec, self.text)
+        errors, self.notices = orgspec.lint_text(spec, self.text)
         if errors:
             raise LedgerError("草稿没通过检查，先改好：\n" + "\n".join(errors))
         self.header = header_of(self.text)
@@ -840,8 +789,11 @@ class Draft:
         self.linked = re.findall(r"#(%s)" % ITEM_REF, link)
         src = re.search(r"来源工作项[：:\s]*#?(\d+)", self.text)
         self.source = src.group(1) if src else None
-        ref = re.search(r"#?(\d{3,})", self.header.get("所属研究任务", ""))
-        self.task_ref = ref.group(1) if ref else None
+        # 所属研究任务: 无 when it hangs under no research task (1.2.0), read first: a remark after it may name an ID;
+        # else an ID; None when the line is not there. 暂无, 没有 and the like the package check sends back
+        said = self.header.get("所属研究任务", "").strip()
+        ref = re.search(r"#?(\d{3,})", said)
+        self.task_ref = orgspec.NOTHING if orgspec.SAYS_NOTHING.match(said) else ref.group(1) if ref else None
         self.flow = None
         self.version = orgspec.version_of(self.header.get(orgspec.VERSION))
         self.terms = orgspec.decision_parts(spec, self.text, self.header)[0] if self.pid == "decision" else None
@@ -862,14 +814,14 @@ class Draft:
 
 
 def sheet_kind(path):
-    """research_task or feedback when the file is a 研究任务单 or a 反馈; None for a package draft."""
+    """research_task when the file is a 研究任务单; None for a package draft."""
     with open(path, encoding="utf-8") as f:
         title = title_of(f.read())
     return next((kind for word, kind in SHEETS.items() if re.match(r"%s\s*[：:]" % word, title)), None)
 
 
 class Sheet(Draft):
-    """A 研究任务单 or a 反馈: `# 研究任务单：<任务名>`, header lines, then sections. Not a
+    """A 研究任务单: `# 研究任务单：<任务名>`, header lines, then sections. Not a
     package: nobody receives it; it becomes the main document of a work item of its own."""
 
     def __init__(self, spec, path, kind):
@@ -890,13 +842,25 @@ class Sheet(Draft):
         if re.search(r"[<>]", self.task + sender + self.header.get("流程", "")):
             raise LedgerError("%s的标题或开头几行还是模板里的占位（<…>），先填好再登记" % word)
         m = re.search(r"（(%s)）" % pool.NAME_IN_TEXT, sender)
-        self.author = m.group(1) if m else (sender or None)        # a session, or 研究员, 导师 ...
+        self.author = m.group(1) if m else (sender or None)        # a session, or 研究员
         self.sender_seq = sequence_named(spec, sender)
         src = re.search(r"来源工作项[：:\s]*#?(\d+)", self.text)
         self.source = src.group(1) if src else None
-        ref = re.search(r"#?(\d{3,})", self.header.get("所属研究任务", ""))
-        self.task_ref = ref.group(1) if ref else None
         self.flow = self.header.get("流程", "").strip() or None
+        if self.flow == FORMAL_FLOW:
+            self.check_crosswalk()
+
+    def check_crosswalk(self):
+        whole = "正式实验的研究任务单要有“%s”一节，三行：%s" % (CROSSWALK, "、".join("- %s：…（%s）" % r for r in CROSSWALK_ROWS))
+        if not re.search(r"\n## %s\n" % CROSSWALK, self.text):
+            raise LedgerError(whole)
+        lines = header_of("\n" + self.section(CROSSWALK))
+        missing = [name for name, _ in CROSSWALK_ROWS if not (lines.get(name) or "").strip()]
+        if missing:
+            raise LedgerError("“%s”缺这几行：%s。%s" % (CROSSWALK, "、".join("“- %s：…”" % n for n in missing), whole))
+        hollow = [name for name, _ in CROSSWALK_ROWS if re.search(r"[<>]", lines[name])]
+        if hollow:
+            raise LedgerError("“%s”的“%s”还是模板里的占位（<…>），先填好" % (CROSSWALK, "”“".join(hollow)))
 
 
 # ------------------------------------------------------------- receipts
@@ -1004,6 +968,7 @@ def receipt_path(lg, path, item_id):
 
 
 URGENT = "插队"              # the 紧急程度 of a decision that jumps the queue
+AT_REGISTRATION = pool.AT_REGISTRATION   # 1.2.0 (D1): who decided a decision its 默认动作 settled as it was registered
 
 
 def researcher_action(d):
@@ -1041,7 +1006,8 @@ def receipt_kind(spec, wid, d, pairs=None):
     its header line 取代的决策 names ([] without the line); confirming 决定 marks them (workitem.mark_superseded).
     cards: the IDs its section 已有的决定和结论 gives a card for, counted by `route.py audit`. From 1.1.8 also
     signing (待签版本 names what is signed) and affected (the IDs of its line 受影响的工作项): confirming 决定 says
-    what follows from each, so that the router's role text need not carry it."""
+    what follows from each, so that the router's role text need not carry it. From 1.2.0 also rollback, its 回退
+    section ({to, why, keep}, null when it sends no research task back): `workitem.py rollback` goes by it."""
     version = getattr(d, "version", None)
     if wid != "decision":
         return dict({"type": wid, "queue": False, "urgent": False}, **({"version": version} if version else {}))
@@ -1056,7 +1022,8 @@ def receipt_kind(spec, wid, d, pairs=None):
             "default_option": terms.get("default_option"), "options": terms.get("options"), "frozen": terms.get("frozen") or [],
             "supersedes": orgspec.read_superseded(d.header.get(orgspec.SUPERSEDES))[0] or [],
             "cards": orgspec.CARD_HEAD.findall(orgspec.section_of(getattr(d, "text", "") or "", orgspec.SETTLED) or ""),
-            "signing": bool(terms.get("signing")), "affected": affected_items(getattr(d, "text", "") or "")}
+            "signing": bool(terms.get("signing")), "affected": affected_items(getattr(d, "text", "") or ""),
+            "rollback": terms.get("rollback")}
 
 
 AFFECTED = "受影响的工作项"
@@ -1103,14 +1070,14 @@ def executor_fields(lg, wid, executor, action, given=()):
     return out
 
 
-def carried_out_by(rec, sender=None):
+def carried_out_by(rec):
     """Who carries out the decision a registration receipt is for: the executor it keeps (研究员 or a
-    session's name). A receipt older than the 执行方 line goes by researcher_action: something for the
-    researcher to do by hand makes it 研究员; otherwise the sender carries it out, as it did before
-    (sender: the work item's 发出方, when known)."""
+    session's name; the package check holds every decision package to its 执行方 line). A receipt without it
+    goes by researcher_action: something for the researcher to do by hand makes it 研究员; otherwise None, a
+    decision registered elsewhere."""
     if rec.get("executor"):
         return rec["executor"]
-    return RESEARCHER if rec.get("researcher_action") else sender
+    return RESEARCHER if rec.get("researcher_action") else None
 
 
 def save_receipt(lg, path, item_id, status, kind=None, **extra):
@@ -1164,29 +1131,26 @@ def update_receipt(lg, item_id, **values):
 # write lock); the inbox hook only reads it, the guard hook not at all. Shape (GATES_VERSION 3, from 1.1.5):
 #   {"version": 3, "updated_at": ISO,
 #    "pending": {"<ID>": {
-#        "id", "title" (事项), "urgency" (紧急程度), "registered_at" (ISO, the registration; a revision keeps it,
-#        and the expiry counts from it), "rolled_back_at" (ISO, only on a decision the researcher decided once
-#        and that was rolled back to 待决定: it never takes 到期默认), "version" (int),
-#        "reversible" (true/false/null), "criteria" [int], "default" (到期默认动作 as written),
-#        "default_option" (the option it names, null unless reversible), "default_applies" (true when
-#        confirm --by 到期默认 may take it once expired: reversible, a session carries it out, nothing by hand,
-#        never rolled back), "executor" (研究员 or a session), "researcher_action" (null for 无),
-#        "due" (回复期限, reference only), "sender",
+#        "id", "title" (事项), "urgency" (紧急程度), "registered_at" (ISO, the registration; a revision keeps it),
+#        "rolled_back_at" (ISO, only on a decision that was decided and rolled back to 待决定), "version" (int),
+#        "reversible" (true/false/null), "criteria" [int], "default" (默认动作 as written),
+#        "default_option" (the option it names, null unless reversible), "executor" (研究员 or a session),
+#        "researcher_action" (null for 无), "due" (回复期限, reference only), "sender",
 #        "options" [{"name", "approach", "irreversible": [{"category" (id in orgspec/irreversible.json), "name",
 #                    "qualifier" (the note after the category, "" when none), "text"}]}],
 #        "frozen" [{"kind": "category", "category", "name", "qualifier", "text"} | {"kind": "text", "text"}]}},
 #    "returned": {"<ID>": {"id", "title", "task" (所属研究任务 ID), "returned_at" (ISO), "frozen" (as above)}}}
-# pending: decisions from the decision queue while 待决定. Written when one is registered (from the moment
-# its work item exists) and revised; removed when 决定 is confirmed (by the researcher or by 到期默认), when
-# it is archived or found terminated, and when another write finds it no longer waiting in the space; put back,
-# marked rolled_back_at, when a decided one is rolled back to 待决定.
+# pending: decisions from the decision queue while they wait for the researcher. Written when one is registered
+# (from the moment its work item exists) and revised; removed when 决定 is confirmed, when it is archived or found
+# terminated, and when another write finds it no longer waiting in the space; put back, marked rolled_back_at,
+# when a decided one is rolled back to 待决定. One whose 默认动作 names an option is decided as it is registered
+# (1.2.0, workitem.decide_at_registration) and is never written here, unless that confirmation fails.
 # returned: signing decisions decided 退回 (1.1.5), each keeping what it froze: 退回 is no approval. A hold ends
 # when a signing decision of its research task is approved (here, on the web page, or with the step it signs),
 # when the task is archived, terminated or deleted, and when the returned decision is rolled back to 待决定. A
 # file without it (1.1.4) is read with none.
-# Nothing else is kept. Not the expiry time: pool.expiry_hours reads .solo-lab/org/decisions.md whenever it is needed,
-# here and in the inbox hook, so the two cannot disagree. And nothing is released: no hook reads this file to
-# let a command pass. Whatever else the file holds is gone the next time it is written.
+# Nothing else is kept, and nothing is released: no hook reads this file to let a command pass. Whatever else the
+# file holds is gone the next time it is written.
 GATES_VERSION = 3
 PRUNE_AFTER = datetime.timedelta(minutes=10)
 
@@ -1214,12 +1178,6 @@ def load_gates(root):
     return {"version": GATES_VERSION, "updated_at": data.get("updated_at"), "pending": pending, "returned": returned}
 
 
-def expiry_hours(root):
-    """(hours, where from, reminder or None): how long a reversible decision waits before 到期默认 may take
-    it. pool.expiry_hours, which the inbox hook uses too."""
-    return pool.expiry_hours(root)
-
-
 def now_at():
     return datetime.datetime.now().astimezone()
 
@@ -1234,13 +1192,10 @@ def parse_stamp(text):
 
 def pending_entry(item_id, kinds, registered_at, rolled_back_at=None):
     """The local decision state's record of a decision waiting for the researcher, from its receipt kinds.
-    rolled_back_at: when the researcher had decided it and it was rolled back to 待决定; such a decision
-    takes no default."""
-    default_applies = (kinds.get("reversible") is True and bool(kinds.get("default_option")) and not rolled_back_at
-                       and kinds.get("executor") not in (None, RESEARCHER) and not kinds.get("researcher_action"))
+    rolled_back_at: when it was decided and then rolled back to 待决定."""
     entry = {"id": str(item_id), "title": kinds.get("title"), "urgency": kinds.get("urgency"), "registered_at": registered_at,
              "version": kinds.get("version"), "reversible": kinds.get("reversible"), "criteria": kinds.get("criteria") or [],
-             "default": kinds.get("default"), "default_option": kinds.get("default_option"), "default_applies": default_applies,
+             "default": kinds.get("default"), "default_option": kinds.get("default_option"),
              "executor": kinds.get("executor"), "researcher_action": kinds.get("researcher_action"), "due": kinds.get("due"),
              "sender": kinds.get("sender"),
              "options": [dict(o, irreversible=orgspec.option_actions(o)) for o in kinds.get("options") or []],
@@ -1356,17 +1311,13 @@ def release_returned(lg, task):
 
 def save_gates(lg, change, keep=None):
     """Apply change(gates) to the local decision state and write it: only with --apply, which only the
-    scribe can run. While a decision waits that 到期默认 may take, an expiry time in .solo-lab/org/decisions.md that
-    cannot be read is said."""
+    scribe can run."""
     if lg.mode != "apply":
         return None
     gates = load_gates(lg.root)
     prune_pending(lg, gates, keep)                     # first: what was decided on the web page came before this write
     prune_returned(lg, gates)
     change(gates)
-    note = expiry_hours(lg.root)[2]
-    if note and any(pool.takes_default(e) for e in gates["pending"].values()):
-        print(note)
     gates["updated_at"] = now()
     path = gates_path(lg.root)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1510,14 +1461,7 @@ def main_document(lg, rec, doc, where, create, remember, expect=None):
     return url
 
 
-def parent_node(lg, wid, seq, rel, source):
-    if wid == "same_seq" and rel == "execute":
-        if not source:
-            raise LedgerError("执行关系的需求包要写来源工作项（它所属的下发需求包）：--source <ID>")
-        node = lg.node_of(lg.doc_url(source))
-        if not node:
-            raise LedgerError("来源工作项 #%s 的主文档不是知识库文档，没法把执行需求包挂在它下面" % source)
-        return node
+def parent_node(lg, wid, seq):
     key = "same_seq/%s" % seq if wid == "same_seq" else wid
     n = lg.nodes.get(key)
     if not n or not n.get("node_token"):
@@ -1660,7 +1604,8 @@ def todo_move(lg, item_id, resolve=True):
 
 
 def todo_create(lg, title, doc, sender, source=None):
-    """Create a 研究员待办 with its three fields, the researcher in its roles; return its ID."""
+    """Create a 研究员待办 with its three fields, the researcher in its roles; return its ID. sender is the option its
+    提出方 takes (1.2.0): a sequence's name, or 研究员."""
     tid, _ = space.flow_of(lg.snap, lg.bound_type(TODO)["type_key"])
     fields = [{"field_key": "name", "field_value": title}] + ([{"field_key": "template", "field_value": str(tid)}] if tid else [])
     fields += [lg.entry(TODO, "sender", sender), lg.entry(TODO, "main_doc", doc)]
@@ -1679,7 +1624,8 @@ def todo_create(lg, title, doc, sender, source=None):
 
 
 def todo_rows(lg):
-    """The 研究员待办 of the space that still wait, as [{id, name, state, by, doc, source, task}]."""
+    """The 研究员待办 of the space that still wait, as [{id, name, state, by, doc, source, task}]; by is its 提出方, a
+    sequence's name or 研究员."""
     keys = lg.field_keys.get(TODO) or {}
     states = {s.get("name"): s.get("id") for s in lg.space_type(TODO).get("states") or []}
     sf = lg.contract.state_flow(TODO)
@@ -1779,7 +1725,7 @@ def task_gone(e):
 
 # --------------------------------------- what waits for the researcher, as Feishu tasks (1.1.12)
 # Problem 58: outside Claude the researcher could not see what waited for him. Every decision of the queue that
-# 到期默认 cannot take (pool.takes_default false in the local decision state) and every 简版决策 not decided has a
+# waits for him (each one in the local decision state's pending) and every 简版决策 not decided has a
 # Feishu task in the project's tasklist, next to the 研究员待办: the scripts make it, tick it once it is decided, open
 # it again when it waits again. Ticking it is no decision ("任务只当提醒", the researcher, 12-08): nothing reads that
 # tick, and the entry still asks him. What a task is recorded under: feishu_task, feishu_task_link, feishu_task_title
@@ -1871,7 +1817,7 @@ def waiting_tasks(lg, gates=None, quiet=False):
     only for what is to be done, so every --apply command can end with it (finish_tasks): what a run could not write
     the next one does. A write that fails is said in one line, and nothing here stops the command; an answer that did
     not come (a timeout) ends the round, the rest is left to the next. A task the researcher deleted in Feishu is said
-    once and left alone. A decision 到期默认 may take gets no task; one that has a task keeps it until it is decided.
+    once and left alone. A decision decided as it is registered never waits, and gets none (1.2.0).
     quiet: the command wrote nothing that waits, so a project without a tasklist is not told so again."""
     if lg.mode != "apply":
         return
@@ -1885,8 +1831,7 @@ def waiting_tasks(lg, gates=None, quiet=False):
         title, text, link = decision_task_text(lg, item_id, entry, rec)
         label = "决策 #%s" % item_id
         if not rec.get("feishu_task"):
-            if not pool.takes_default(entry):
-                work.append(("make", "decision", label, title, text, link, rec))
+            work.append(("make", "decision", label, title, text, link, rec))
         elif rec.get("feishu_task_closed"):
             work.append(("open", "decision", label, title, text, link, rec))
         elif (rec.get("feishu_task_title"), rec.get("feishu_task_text")) != (title, text):
@@ -2014,90 +1959,57 @@ def finish_tasks(lg):
         print("提醒：飞书任务这次没对上（%s）；之后的 --apply 命令再对，这条命令不用重跑。" % task_why(e))
 
 
-# ------------------------------------------------- tasks without a work item
-LOCAL_OPEN, LOCAL_DELIVERED, LOCAL_ACCEPTED = "执行中", "待验收", "已验收"
-
-
-def local_task(lg, ref):
-    """(path, receipt) of a task without a work item, .solo-lab/packages/sent/<ref>.json; LedgerError when there is none."""
-    ref = str(ref).strip().lstrip("#")
-    path = os.path.join(sent_dir(lg), "%s.json" % ref)
-    rec = load_json(path, {}) if os.path.exists(path) else {}
-    if not (isinstance(rec, dict) and rec.get("local") and str(rec.get("work_item_id")) == ref):
-        raise LedgerError(".solo-lab/packages/sent/ 里没有 #%s 的回执：这个编号的任务没有上传过。派活的会话先运行 docs.py upload <需求包草稿> --source %s --apply" % (
-            ref, ref.split("-")[0]))
-    return path, rec
-
-
-def next_local_ref(lg, source):
-    """The number the next task under a work item takes: <source>-<n>, n one more than the highest in
-    .solo-lab/packages/sent/ (unfinished uploads count: their documents may exist)."""
-    taken = [0]
-    for path in glob.glob(os.path.join(glob.escape(sent_dir(lg)), "%s-*.json" % source)):
-        m = LOCAL_REF.match(os.path.basename(path)[:-5])
-        if m and m.group(1) == str(source):
-            taken.append(int(m.group(2)))
-    if max(taken) >= 99:
-        raise LedgerError("#%s 下面已经派了 99 件活，编号用完了：把剩下的并进新的下发需求包" % source)
-    return "%s-%d" % (source, max(taken) + 1)
-
-
-def local_summary(rec):
-    """One line and what follows it for `ledger.py get` of a task without a work item."""
-    ref = rec.get("work_item_id")
-    lines = ["#%s  没建工作项的任务（%s 派给 +0）  %s  %s" % (ref, rec.get("by") or "?", rec.get("state") or LOCAL_OPEN, rec.get("title") or ""),
-             "  上级工作项：#%s" % rec.get("source"), "  需求包：%s" % rec.get("doc")]
-    if rec.get("receiver"):
-        lines.append("  承接会话：%s" % rec["receiver"])
-    for d in rec.get("deliveries") or []:
-        lines.append("  交付包第 %s 版（%s，%s）：%s" % (d.get("version"), d.get("by") or "?", d.get("at", "")[:10], d.get("doc")))
-    for a in rec.get("acceptances") or []:
-        lines.append("  验收（%s，%s）：%s%s" % (a.get("by") or "?", a.get("at", "")[:10], a.get("result"), "。" + a["note"] if a.get("note") else ""))
-    return "\n".join(lines)
-
-
 def check_new(d, kind):
-    """A draft of a new work item: its sender is a session (a sheet's may be 研究员, 导师) and a package is
-    its first version."""
+    """A draft of a new work item: its sender is a session (a sheet's names at least its sequence) and a package
+    is its first version."""
     if not d.author:
         raise LedgerError("发出方要带会话名，比如“算法 +1（Alg-p1）”")
+    if kind:
+        sheet_sequence(d)
     if not kind and d.version != 1:
         raise LedgerError("登记的是新工作项，包头“版本”写第 1 版，现在是第 %s 版：已经登记过的包改了内容，用 docs.py revise <工作项 ID> <新草稿> 换主文档" % d.version)
 
 
+def sheet_sequence(d):
+    """The sequence a 研究任务单's 发出方 names, which the task's 发出方 field takes. 1.2.0 (problem 65): the +1 who
+    writes a sheet names itself, a task the researcher proposed among them. Until then init wrote one whose 发出方 was
+    研究员 and the task went to 项目管理; init writes none now, and a sheet that names no sequence is refused."""
+    if not d.sender_seq:
+        raise LedgerError("研究任务单的发出方“%s”认不出序列：写这份任务单的 +1 写自己，比如“产品 +1（Product-p1）”；"
+                          "研究员提出的任务也这样写，在“已知的上下文”里写明“研究员提出”" % (d.header.get("发出方") or "").strip())
+    return d.sender_seq
+
+
 def new_item_sequence(lg, d, kind, wid):
-    """The sequence a new work item belongs to; a 同序列需求's relation goes with its sender's rank and a
+    """The sequence of a new work item's 发出方, a 跨序列需求's 发起序列 (until 1.2.0 its 承接序列, for the field
+    序列, which is gone); a 同序列需求's main document hangs under its node. A 同序列需求 is a +1's (下发) and a
     跨序列需求 names both sequences."""
     spec = lg.spec
-    # a sheet the researcher or the mentor is the sender of belongs to the entry's sequence
-    seq = d.receiver_seq if wid == "cross_request" else d.sender_seq or ("pmo" if kind else None)
+    seq = d.sender_seq
     if not seq:
-        raise LedgerError("从发出方、接收方认不出序列：写成“<序列名> +<职级>（<会话名>）”")
+        raise LedgerError("从发出方认不出序列：写成“<序列名> +<职级>（<会话名>）”")
     if wid == "same_seq":
         if not d.rel:
-            raise LedgerError("同序列需求要写关系：下发或执行")
+            raise LedgerError("同序列需求要写关系：下发")
         named = pool.parse_name(d.author or "")
-        # 1.1.0: a sequence has two ranks. 下发 is a +1's (the +0 hands in a plan first); 执行, a closed task, is a +1's
-        # too, and a +0's that holds a 下发 request and hands its closed parts to other +0s of its sequence
-        expected = {1: ("assign", "execute"), 0: ("execute",)}.get(named[1], ()) if named else ()
-        if d.rel not in expected:
-            raise LedgerError("关系“%s”和发出方 %s 的职级对不上：下发的需求只由 +1 发；执行的任务由 +1 发，手上有下发需求的 +0 也可以把封闭的子任务派给本序列别的 +0；退回作者改包头" % (
-                spec.term("rel", d.rel), d.author))
+        # 1.1.0: a sequence has two ranks; 下发 is a +1's, the +0 hands in a plan first. 1.2.0: it is the only relation
+        # of a 同序列需求
+        if d.rel != "assign" or not named or named[1] != 1:
+            raise LedgerError("关系“%s”和发出方 %s 的职级对不上：下发的需求只由 +1 发；退回作者改包头" % (spec.term("rel", d.rel), d.author))
     if wid == "cross_request" and not (d.sender_seq and d.receiver_seq):
         raise LedgerError("跨序列需求要认得出发起序列和承接序列")
     return seq
 
 
-ITEM_IN_TITLE = re.compile(r"^工作项\s*(?:<工作项 ID>|#?\d+(?:-\d{1,2})?)\s*｜\s*")
+ITEM_IN_TITLE = re.compile(r"^工作项\s*(?:<工作项 ID>|#?\d+)\s*｜\s*")
 
 
 def new_document(spec, d, kind):
     """(title, body) of the document a draft of a new work item becomes: the title without the item's ID,
     which `docs.py relink` puts in front once the item exists; the draft without its title line, with 状态包
-    and 交接记录 at its end (a 反馈 has neither)."""
+    and 交接记录 at its end."""
     title = ITEM_IN_TITLE.sub("", naming(spec, d, kind)[1])
-    body = d.body_without_title()
-    return title, body if kind == "feedback" else with_status_sections(body)
+    return title, with_status_sections(d.body_without_title())
 
 
 def without_title_line(text):
@@ -2175,16 +2087,15 @@ def who(root):
 
 
 def doc_owner(lg, it=None, d=None):
-    """Who writes an item's main document: (session names, sequence, words). The session its 发出方 names; when
-    that is no session (研究员, 导师), the +1 of the item's sequence, 项目管理 where the item has none. Before
-    the item exists, or offline, the draft says both."""
-    sender = (lg.text_of(it, "sender") if it else None) or (getattr(d, "author", None) if d else None) or ""
-    if SESSION_NAME.match(sender.strip()):
-        return [sender.strip()], None, sender.strip()
+    """Who writes an item's main document: (session names, sequence, words). 1.2.0: the +1 of the sequence its
+    发出方 names (a 跨序列需求's 发起序列), 项目管理's being the entry; 项目管理 where it names none (研究员).
+    Before the item exists, or offline, the draft's sender says it."""
     by_cn = {cn: s for s, cn, _ in lg.spec.sequences()}
-    seq = by_cn.get((lg.text_of(it, "sequence") or "").strip()) if it else None
+    ref = "from_sequence" if (it or {}).get("type") == "cross_request" else "sender"
+    seq = by_cn.get((lg.text_of(it, ref) or "").strip()) if it else None
     seq = seq or (getattr(d, "sender_seq", None) if d else None) or "pmo"
-    return [], seq, "%s +1" % lg.spec.term("seq", seq)
+    lead = lead_named(lg, lg.spec.term("seq", seq))
+    return [lead], seq, lead
 
 
 def must_be(lg, what, names=(), roles=(), seq=None, why="", any_claim=False):
@@ -2209,12 +2120,12 @@ def must_be(lg, what, names=(), roles=(), seq=None, why="", any_claim=False):
 
 # [Alg+1], [Alg+0]; the PMO's fixed members: [PMO-router], [PMO-ledger]; the researcher's own session: [研究员]
 SESSION_TAG = r"\[(?:[A-Za-z]+(?:\+[0-2]|-(?:router|ledger))|研究员)\]"
-P0_WORK_NAME = re.compile(r"^([a-z]+)-p0-(?:\d{3,}(?:-\d{1,2})?|\d+-\d{1,2})$")
+P0_WORK_NAME = re.compile(r"^([a-z]+)-p0-\d{3,}$")
 
 
 def same_session(mine, name):
     """Is the session `mine` (a claim's name) the one a package or a field names? A +0 goes by two names: its
-    pool slot (Alg-p0-01) in the claims, and in a package a work name after the task (Alg-p0-2101, Alg-p0-2101-3).
+    pool slot (Alg-p0-01) in the claims, and in a package a work name after the work item (Alg-p0-2101).
     Which +0 holds a task is in no table, so a work name stands for the +0s of its sequence, as it does where a
     step's owner is checked (responsible)."""
     mine, name = (mine or "").lower(), pool.current_name(name).lower()
@@ -2222,17 +2133,6 @@ def same_session(mine, name):
         return True
     m = P0_WORK_NAME.match(name)
     return bool(m) and mine.startswith(m.group(1) + "-p0-") and not mine.endswith(tuple("-" + w for w in pool.FIXED_WORDS))
-
-
-def assignee_test(lg, wid, it):
-    """test(by) -> bool for the session a work item is handed to (同序列需求的负责会话); None where the item
-    names no session there. That session uploads what the item asks of it, whoever confirms the step: the plan
-    of a 下发 request is its +0's, and the +1 that sent the request confirms it (1.1.0)."""
-    field = (lg.contract.role("assignee").get("field") or {}).get(wid)
-    value = (lg.text_of(it, field) or "").strip() if field and it else ""
-    if not SESSION_NAME.match(value):
-        return None
-    return lambda by: same_session(by, value)
 
 
 def seq_of_session(lg, name):
@@ -2259,7 +2159,7 @@ def role_slot(lg, wid, node):
     slots = {rid: slot for slot, rid in (lg.roles.get(wid) or {}).items()}
     slot = slots.get(node["roles"][0]) if len(node["roles"]) == 1 else None
     if not slot:
-        raise LedgerError("节点“%s”的负责角色（%s）不在约定里，判断不了谁能推进这一步：先跑 space.py check" % (
+        raise LedgerError("节点“%s”的验收方（%s）不在约定里，判断不了谁能推进这一步：先跑 space.py check" % (
             node["name"], "、".join(node["roles"]) or "无"))
     return slot
 
@@ -2336,6 +2236,38 @@ def sign_slots(lg, wid, node):
     return [(s, keys[s]) for s in lg.contract.signatures() if keys.get(s) in required]
 
 
+# 1.2.0: what the signature freezes is the contract's list (flow.freeze.fields), the five things of the requirement:
+# 成功标准, 评测集版本, 评测协议, 假设和阈值 (规格, 规格版本, 波动估计), 总预算. Once the task's sealed_by field holds a
+# value, the scribe's update and confirm --set and the author's docs.py attach refuse a change to one of them, and to
+# the sealed_by field itself, which only a roll-back empties. Until 1.2.0 every field the steps up to the signature
+# required was frozen and nothing stopped a write: only the check before the conclusion saw it, and a decision could
+# accept it there.
+FROZEN_CHANGE = "改冻结的几样要走回退：先写决策包请研究员批准，再用 workitem.py rollback --decision"
+
+
+def sealed(lg, wid, it):
+    """Has the research task been signed? The contract's sealed_by field then names the signing decision; a
+    roll-back past the signing step empties it."""
+    slot = (lg.contract.flow.get("freeze") or {}).get("sealed_by")
+    return bool(slot and it and slot in lg.contract.slots(wid, "fields") and (lg.text_of(it, slot) or "").strip())
+
+
+def frozen_keys(lg, wid):
+    """{field_key: name} of the fields the signature freezes, in the contract's order, and last the sealed_by field
+    itself: emptied, the task would take writes to the others again, so only a roll-back empties it. Empty on
+    another type."""
+    keys, freeze = lg.field_keys.get(wid) or {}, lg.contract.flow.get("freeze") or {}
+    return {keys[s]: lg.label(wid, keys[s]) for s in (freeze.get("fields") or []) + [freeze.get("sealed_by")] if keys.get(s)}
+
+
+def refuse_frozen(lg, item_id, wid, it, keys):
+    """Stop a write that changes a frozen field of a signed task, its signature among them; keys are the field_keys
+    it changes."""
+    hit = [name for key, name in frozen_keys(lg, wid).items() if key in set(keys)]
+    if hit and sealed(lg, wid, it):
+        raise LedgerError("#%s 签过字，%s冻结了。%s" % (item_id, "、".join("“%s”" % n for n in hit), FROZEN_CHANGE))
+
+
 HEADING = re.compile(r'<h([1-9])\b[^>]*?\bid="([^"]+)"[^>]*>(.*?)</h\1>', re.S)
 
 
@@ -2352,9 +2284,6 @@ def naming(spec, d, kind):
     or a sheet of the given kind."""
     if kind == "research_task":
         return d.task, spec.rules["naming"]["task_doc"].replace("<任务名>", d.task)
-    if kind == "feedback":
-        name = "%s：%s" % (next(w for w, k in SHEETS.items() if k == kind), d.task)
-        return name, "工作项 <工作项 ID>｜%s" % name
     pkg, rules = spec.pkg(d.pid), spec.rules["naming"]
     fill = lambda rule: rule.replace("<包名>", pkg).replace("<作者会话名>", d.author or "").replace("<任务名>", d.task)
     return fill(rules["work_item"]), fill(rules["main_doc"])
@@ -2370,26 +2299,14 @@ def mql_text(lg, name, sequence=None):
     views hide terminated items by default, MQL does not."""
     terminated = system_states(lg.spec)
     sequence = sequence_id(lg, sequence)
-
-    def of_sequence(wid):
-        return _of_sequence(lg, wid, sequence)
-
     if name.startswith("source:"):
         src = item_id_of(name.split(":", 1)[1])
         if sequence:
             raise LedgerError("source:<ID> 查的是由某个工作项引出的所有工作项，不按序列筛；去掉 --sequence")
         return [_select(lg, w, "`%s` = '%s' AND %s" % (lg.field(w, "source_item")["field_key"], src, _not_in(terminated)))
                 for w in lg.contract.types_with("fields", "source_item") if w in lg.types]
-    if name == "blocked":                               # blocked is two fields on an item, not a state
-        out = []
-        for w in lg.contract.types_with("fields", "blocked_reason"):
-            if w in lg.types:
-                reason = lg.field(w, "blocked_reason")["field_key"]
-                parts = ["`%s` IS NOT NULL" % reason, _not_in([lg.state(w, "archived")] + terminated)]
-                out.append(_select(lg, w, " AND ".join(parts + ([of_sequence(w)] if sequence else [])), [reason]))
-        return out
     if name not in QUERIES:
-        raise LedgerError("没有查询 %s；可选：%s、source:<ID>" % (name, "、".join(QUERY_NAMES)))
+        raise LedgerError("没有查询 %s；可选：%s、source:<ID>" % (name, "、".join(QUERIES)))
     wid, keep, leave, cond, _ = QUERIES[name]
     parts = [cond] if cond else []
     if keep:
@@ -2398,8 +2315,9 @@ def mql_text(lg, name, sequence=None):
     else:
         parts.append(_not_in([lg.state(wid, s) for s in leave] + terminated))
     if sequence:
-        parts.append(of_sequence(wid))
-    return [_select(lg, wid, " AND ".join(parts), [k for k in [lg.key_of(wid, s) for s in QUERY_FIELDS.get(name, ())] if k])]
+        parts.append(_of_sequence(lg, wid, sequence))
+    return [_select(lg, wid, " AND ".join(parts), [k for k in [lg.key_of(wid, s) for s in QUERY_FIELDS.get(name, ())] if k])
+            + (OLDEST_FIRST if name == "queue" else "")]
 
 
 def sequence_id(lg, sequence):
@@ -2414,19 +2332,26 @@ def sequence_id(lg, sequence):
 
 
 def _of_sequence(lg, wid, sequence):
-    return "`%s` = '%s'" % (lg.field(wid, "sequence")["field_key"], lg.spec.term("seq", sequence))
+    """What --sequence matches, 1.2.0: the 发出方 (the field 序列 is gone); a 跨序列需求 has none and matches by its
+    承接序列, the sequence that has it to take on, as 序列 had it."""
+    ref = "to_sequence" if wid == "cross_request" else "sender"
+    return "`%s` = '%s'" % (lg.field(wid, ref)["field_key"], lg.spec.term("seq", sequence))
 
 
 # What is settled (结论清单, 1.1.0): the decisions the researcher made, 待执行 and 归档, and the research tasks that
 # have a conclusion, 结论 of the 正式实验 flow or 去向 of the 探索 flow. Two fields outside the contract are found
 # by their names in the space, like every such field: 决定内容 (workitem.py confirm writes it by that name) and 去向.
+# Each query is sorted by start_time, the time an item was made (创建时间), the newest first: the space shows only
+# the day of it but sorts by the full time, and work item IDs do not grow with it (template space, 2026-12-18).
 DECIDED_TEXT, WHERE_NEXT = "决定内容", "去向"
+NEWEST_FIRST = " ORDER BY `start_time` DESC"
+OLDEST_FIRST = " ORDER BY `start_time` ASC"         # query queue (1.2.0): the oldest registration first
 
 
 def settled_mql(lg, task=None, sequence=None):
     """[(kind, MQL, {column: what it is})] of what is settled: kind is decision or task. task: only the
     decisions of that research task (the task itself is picked out of the rows afterwards); sequence: only
-    that sequence's."""
+    that sequence's. Every query also reads start_time and is sorted by it, the newest first."""
     sequence = sequence_id(lg, sequence)
     out = []
     d, r = "decision", "research_task"
@@ -2437,7 +2362,7 @@ def settled_mql(lg, task=None, sequence=None):
             parts.append("`%s` = '%s'" % (lg.field(d, "task_ref")["field_key"], task))
         if sequence:
             parts.append(_of_sequence(lg, d, sequence))
-        out.append((d, _select(lg, d, " AND ".join(parts), list(cols)), cols))
+        out.append((d, _select(lg, d, " AND ".join(parts), list(cols) + ["start_time"]) + NEWEST_FIRST, cols))
     if r in lg.types:
         for ref, what in (("conclusion", "conclusion"), (WHERE_NEXT, "where_next")):
             key = lg.key_of(r, ref)
@@ -2445,7 +2370,7 @@ def settled_mql(lg, task=None, sequence=None):
                 parts = ["`%s` IS NOT NULL" % key, _not_in(system_states(lg.spec))]
                 if sequence:
                     parts.append(_of_sequence(lg, r, sequence))
-                out.append(("task", _select(lg, r, " AND ".join(parts), [key]), {key: what}))
+                out.append(("task", _select(lg, r, " AND ".join(parts), [key, "start_time"]) + NEWEST_FIRST, {key: what}))
     return out
 
 
@@ -2454,13 +2379,11 @@ def _select(lg, wid, cond, extra=()):
         "".join(", `%s`" % k for k in extra), lg.key, lg.type_ref(wid), cond)
 
 
-# Fields a named query shows besides ID, state and name (blocked shows blocked_reason), and how they are
-# labelled. The entry lists query queue when the researcher comes back, each decision with who carries
-# it out and what the researcher must do by hand. feedback (1.1.8) shows who said it and how it was resolved:
-# 类别 and 处理说明 are no contract slots and are found by name, like every field outside the contract.
-# open, cross and tasks (1.1.9, problem 43) show the 截止时间 of the types that have one, so that a deadline that
-# passed is seen where the router and the +1s look.
-QUERY_FIELDS = {"queue": ("urgency",), "feedback": ("sender", "类别", "处理说明"), "open": ("due",), "cross": ("due",), "tasks": ("due",)}
+# Fields a named query shows besides ID, state and name, and how they are labelled. The entry lists query queue
+# when the researcher comes back, each decision with who carries it out and what the researcher must do by hand.
+# open and cross (1.1.9, problem 43) show the 截止时间 of the two requests, so that a deadline that passed is seen
+# where the router and the +1s look. A research task has none (1.2.0).
+QUERY_FIELDS = {"queue": ("urgency",), "open": ("due",), "cross": ("due",)}
 
 
 def receipt_of(lg, item_id):
@@ -2559,17 +2482,24 @@ def query_all(lg, mql):
     return rows
 
 
-def also_to_router(lg, item_id):
+def also_to_router(lg, item_id, delivery=False):
     """One more line for the scribe once it has written on a 跨序列需求: the receipt goes to the router too. From
     1.0.12 the two +1 of such a request talk to each other and ask the scribe themselves, the entry is not in
     between; the router keeps the record of who waits for whom, and a receipt is what wakes it. The type is
-    read from the registration receipt (.solo-lab/packages/sent/<ID>.json): nothing more is asked of the space."""
-    kind = receipt_of(lg, str(item_id).lstrip("#")).get("type") if lg.mode == "apply" and item_id else None
+    read from the registration receipt (.solo-lab/packages/sent/<ID>.json): nothing more is asked of the space.
+    `delivery`: the write was a `reply`; from 1.2.0 the router reads every delivery, of a 同序列需求 too."""
+    rec = receipt_of(lg, str(item_id).lstrip("#")) if lg.mode == "apply" and item_id else {}
+    kind = rec.get("type")
     router = lg.spec.rules["naming"]["fixed_sessions"]["pmo-router"]
     if kind == "cross_request":
         print("跨序列需求：这条回执另发一份给路由 %s（请求方就是它的不用再发）。" % router)
     elif kind == "research_task":                     # 1.1.0: the router keeps the task's 状态包 and tells the entry the milestones
         print("研究任务：这条回执另发一份给路由 %s，它改状态包、把里程碑告诉入口（请求方就是它的不用再发）。" % router)
+    elif kind == "same_seq" and delivery and rec.get("task") == orgspec.NOTHING:   # under no research task (算法 12-17)
+        print("交付包：这条回执另发一份给路由 %s。这条需求没挂研究任务，“授权内已做的决定”不并进状态包，"
+              "超过门槛或者写“估不准”的照样报给入口。" % router)
+    elif kind == "same_seq" and delivery:             # 1.2.0 (problem 65): what the sequence decided within its authority
+        print("交付包：这条回执另发一份给路由 %s，它把“授权内已做的决定”并进研究任务的状态包。" % router)
 
 
 def parser(description):
@@ -2587,11 +2517,15 @@ def run(ap, argv, command):
         ap.print_help()
         return 2
     mode = "offline" if args.offline else ("apply" if getattr(args, "apply", False) else "preview")
-    lg = Ledger(project_root(), mode)
+    try:
+        lg = Ledger(project_root(), mode)
+    except LedgerError as e:
+        print("出错：%s" % e)
+        return 1
     m = lg.ids.get("meegle") or {}
     if mode != "offline" and not (m.get("bound_at") and m.get("types")):  # a binding time with no type is no binding
         print("出错：这个项目还没绑定飞书空间。先跑 space.py feishu --target <项目目录> --live 看绑定结果，核对后加 --apply；"
-              "绑定以前台账脚本不读也不写飞书。")
+              "绑定以前账本脚本不读也不写飞书。")
         return 1
     if mode != "offline" and lg.ids.get("schema") != space.IDS_SCHEMA:
         print("出错：.solo-lab/feishu/ids.json 是旧版的绑定（%s）。这一版只认用节点流程的空间：照 setup 技能用模板建空间，"
@@ -2600,7 +2534,7 @@ def run(ap, argv, command):
     moved = other_space(load_json(os.path.join(lg.root, project_paths.HOME, "task.json"), {}), m)
     if mode != "offline" and moved:
         print("出错：.solo-lab/task.json 里的飞书项目空间是“%s”，绑定的是“%s”。重跑 space.py feishu --target <项目目录> --live 核对，"
-              "再加 --apply；在这以前台账脚本不读也不写飞书。" % (moved, m["space_name"]))
+              "再加 --apply；在这以前账本脚本不读也不写飞书。" % (moved, m["space_name"]))
         return 1
     lock = write_lock(lg.root) if mode == "apply" else contextlib.nullcontext()
     said = LastLine(sys.stdout)

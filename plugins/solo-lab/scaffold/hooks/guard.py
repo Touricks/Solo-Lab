@@ -61,7 +61,7 @@ import pool  # noqa: E402
 import project_paths  # noqa: E402
 
 TMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
-POLICY_VERSION = 15
+POLICY_VERSION = 16
 
 
 def glob_regex(pattern):
@@ -473,9 +473,9 @@ def check_meegle(inv, c, who, policy, data, soft, rewritable):
 LEDGER_READS = {"", "get", "next", "query", "mql", "trace", "status", "settled", "took", "-h", "--help"}
 # The subcommands of docs.py and of workitem.py, every one a write (each takes --apply); a test holds both sets
 # to the scripts' own argparse subcommands, so a new command cannot be left out of the hook again.
-LEDGER_DOC_WORDS = {"upload", "accept", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief", "lesson",
+LEDGER_DOC_WORDS = {"upload", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief", "lesson",
                     "pull"}
-WORKITEM_WORDS = {"register", "reply", "confirm", "rollback", "update", "comment", "archive"}
+WORKITEM_WORDS = {"register", "reply", "confirm", "rollback", "forward", "update", "comment", "archive"}
 LEDGER_WRITE_WORDS = LEDGER_DOC_WORDS | WORKITEM_WORDS
 _WORDS = "|".join(re.escape(w) for w in sorted(LEDGER_WRITE_WORDS, key=len, reverse=True))
 # ledger.py was one script until 1.1.0. Its write commands are in docs.py and workitem.py now, over ledger_core.py,
@@ -1312,9 +1312,10 @@ def check_pool_command(data, who, policy, root, command):
 
 
 # The scripts of an initialisation, and which of their subcommands are the researcher's session's alone (None: all).
-# Until 1.1.0 these were setup.py's subcommands, and space.py export.
+# Until 1.1.0 these were setup.py's subcommands, and space.py export. pool.py trust (1.2.0) records the trust that
+# lets the pool open without a probe; pool.py failed (1.2.0) the sessions it opened that did not start.
 SETUP_SCRIPTS = {"setup.py": None, "check.py": ("precheck", "check"), "space.py": ("export", "feishu", "template"),
-                 "pool.py": ("open",)}
+                 "pool.py": ("open", "trust", "failed")}
 
 
 def setup_sub(argv):
@@ -1435,7 +1436,7 @@ def check_identity_vars(data, who, command, root):
     if any(identity_text(t) for t in unread) or any(identity_change(w, command) for w in simple) \
             or ((any(not_read(w) for w in simple) or STARTUP_FILE.search(command)) and identity_text(command)):
         return refuse(who, data, "不要改或清掉 CLAUDE_CODE_SESSION_ID、CLAUDE_CODE_HOST_SESSION_ID（unset、env -u、env -i、exec -c、"
-                                 "export -n 都算）：认领和台账写权按它们认会话。")     # the researcher's own session: asked, as the other hard rules
+                                 "export -n 都算）：认领和账本写权按它们认会话。")     # the researcher's own session: asked, as the other hard rules
     return None
 
 
@@ -1522,11 +1523,11 @@ def check_ledger(data, who, policy, root, sub, scribes=None):
     fixed = (policy["agents"].get(scribe) or {}).get("fixed_session") or scribe
     pl, ok = pool.load(root)
     if not ok or len(pool.claims_of(pl, scribe)) > 1:
-        return Verdict("deny", "认领表读不出来，或者书记员的认领不止一条：为免两处同时写台账，所有会话都先停写。"
+        return Verdict("deny", "认领表读不出来，或者书记员的认领不止一条：为免两处同时写账本，所有会话都先停写。"
                                "请研究员用 pool.py show 核对，release 多余的认领。")
     if who.origin == "claim" and who.role == scribe:
         if pool.scribe_ok(pl, policy, who.claim):
-            return Verdict("allow", "唯一认领的书记员 %s 写台账" % who.name)
+            return Verdict("allow", "唯一认领的书记员 %s 写账本" % who.name)
         return Verdict("deny", "这条书记员认领已经失效；请研究员用 pool.py show 核对。")
     if who.origin == "claim" and not scribes:
         return Verdict("allow", "%s 运行 docs.py %s：建文档谁都能做，回执记下作者，该谁做的由脚本核对" % (who.name, sub))
@@ -1536,13 +1537,13 @@ def check_ledger(data, who, policy, root, sub, scribes=None):
         return refuse(who, data, "（%s）要运行 docs.py %s，请照原样写：python3.12 -I .claude/solo-lab/bin/docs.py %s …。"
                                  "别的写法（脚本的副本、import、让别的程序代跑）hook 认不出是项目自己的文档脚本；"
                                  "照原样写还被拒绝，是项目里的 docs.py 被改过，请研究员重跑 init --apply。" % (who.label, word, word))
-    script = "workitem.py " if word in LEDGER_WRITE_WORDS else "台账脚本"
+    script = "workitem.py " if word in LEDGER_WRITE_WORDS else "账本脚本"
     return refuse(who, data, "（%s）不能运行 %s%s：工作项、字段和状态只由书记员 %s 写，%s"
                              "文档归你自己写：上传用 docs.py upload，修订用 docs.py revise。" % (
                                  who.label, script, word, fixed, to_the_scribe(who, policy, "给它发【%s】，写上这条命令。" % request)))
 
 
-NOT_WHOLE = "命令里除了飞书和台账调用还有别的，hook 不替整条命令答允许，权限照 Claude Code 自己的检查（其中的飞书或台账调用：%s）"
+NOT_WHOLE = "命令里除了飞书和账本调用还有别的，hook 不替整条命令答允许，权限照 Claude Code 自己的检查（其中的飞书或账本调用：%s）"
 
 
 def whole(verdict, parsed):

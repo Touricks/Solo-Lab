@@ -26,9 +26,9 @@ started a turn) and ask_ok (the decision the entry may ask the researcher about 
 turn); the guard hook reads them.
 
 setup.py copies this file to .claude/hooks/ (for the hooks) and .claude/solo-lab/bin/
-(for the scripts). Being the one module both sides load, it also holds what
-ledger.py and the inbox hook must agree on about decisions that wait for the researcher:
-the expiry time read from .solo-lab/org/decisions.md, and which decisions 到期默认 may take.
+(for the scripts). Being the one module both sides load, it also holds the word a
+decision's registration receipt records when the registration decided it
+(AT_REGISTRATION): ledger.py writes it, the inbox hook reads it.
 
     .claude/state/pool.json            claims, permits, pending, tombstones, work item
                                        owners, refill requests, focus flags, re-attach notes,
@@ -56,20 +56,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))      # python -I 
 import project_paths  # noqa: E402
 
 # Session names, from 1.1.0. A sequence's lead (+1) is named without a number, Alg-p1: there is one. Its members
-# (+0) are pool slots, Alg-p0-01; on a package or a work item a member goes by a work name after the task,
-# Alg-p0-2101 or Alg-p0-2101-3. The PMO's lead is the entry, PMO-p1, and its two fixed members are
+# (+0) are pool slots, Alg-p0-01; on a package or a work item a member goes by a work name after the work item,
+# Alg-p0-2101. The PMO's lead is the entry, PMO-p1, and its two fixed members are
 # PMO-p0-router and PMO-p0-ledger (the scribe).
 # A name from before 1.1.0 is read where an old message, package or work item still carries one (current_name).
 OPENING_RE = re.compile(r"^\s*认领\s*([a-z]+-p1)\s*[（(]\s*会话名\s*[：:]?\s*([A-Za-z]+-[pP][0-2][\w-]*)\s*[)）]")
 # 1.1.9: the researcher takes a claim back into the session he types in, the whole message this one line.
 TAKE_BACK_RE = re.compile(r"^\s*接回\s*[：:]?\s*([A-Za-z]+-[pP][0-2][\w-]*)\s*[。.]?\s*$")
 FIXED_WORDS = ("router", "ledger")
-NAME_RE = re.compile(r"^([A-Za-z]+)-[pP](?:(1)|(0)-(router|ledger|\d+(?:-\d{1,2})?))$")
-NAME_IN_TEXT = r"[A-Za-z]+-[pP](?:1(?![\w-])|0-(?:router|ledger)(?![\w-])|[0-2]-\d+(?:-\d{1,2}(?!\d))?)"
+NAME_RE = re.compile(r"^([A-Za-z]+)-[pP](?:(1)|(0)-(router|ledger|\d+))$")
+NAME_IN_TEXT = r"[A-Za-z]+-[pP](?:1(?![\w-])|0-(?:router|ledger)(?![\w-])|[0-2]-\d+)"
 FORMER_NAME = re.compile(r"^([A-Za-z]+)-[pP]([12])-(\d+)$")
-# A work item ID, or the number of a task without a work item (1.1.0: a closed task, 执行), <ID>-<n>.
-ITEM_IN_TEXT = r"\d{3,}(?:-\d{1,2}(?![\d-]))?"
+# A work item ID (1.2.0: every task has one; the numbers <ID>-<n> of the tasks without one are gone)
+ITEM_IN_TEXT = r"\d{3,}"
 HEADER_LINES = 5                      # a message header starts one of the first non-empty lines
+# 1.2.0: the 【委托】 with which the router hands 运营 +1 the advisor's words names no work item; its text says this
+CROSSREF = "导师意见对照"
 STALE_BUSY = datetime.timedelta(minutes=15)
 FOCUS_IDLE = datetime.timedelta(minutes=30)
 OFFLINE_LONG = datetime.timedelta(hours=24)
@@ -189,12 +191,38 @@ def save_json(path, obj):
 # he can: on a message he sends in a session there, the app asks "Trust this workspace?". Whether he has is not
 # read from Claude's files (they could say trusted while sessions still failed to start, 11-30): `init --apply`
 # records "pending" when it writes the plugin's hooks into a directory for the first time, with the session that
-# runs it (the initialising session stops once, after that run), and the first desktop session that then starts
-# in the project from scratch (SessionStart, source startup, a desktop session ID: a terminal's claude goes by a
-# trust of its own)
+# runs it. 1.2.0: that session goes on with the space and the binding and stops once, before it opens the pool
+# (setup.py trust-wait). The first desktop session that then starts in the project from scratch (SessionStart,
+# source startup, a desktop session ID: a terminal's claude goes by a trust of its own)
 # shows that the app let it in: its hook turns the record into "trusted". The initialising session's own
 # compaction or resumption starts nothing new, so it counts for nothing, and neither does its own ID.
+# 1.2.0: the app's own log says it first. pool.py trust (pool_open.py) finds the line the app writes when it saves
+# his trust of the directory, later than the last write of the settings (or than the directory going back to waiting
+# for it, when a session opened later failed for want of trust), and records it here (note_saved_trust); the pool is
+# then opened with no session opened first to probe. The session start counts when the log cannot tell.
 TRUST_PENDING, TRUST_DONE = "pending", "trusted"
+# 1.2.0 (problem 61): the app keeps its answer to "is this directory trusted?" 5 minutes, in its main process and in
+# its window each, and writing the settings clears neither (运维 12-17): a message the researcher sends meanwhile may go
+# out on the trust from before the hooks went in, with no dialog (12-06, 12-16; 12-17 on 19.28495.1: none 47 s after
+# the write, the dialog each of three times 7 to 9 minutes after). Both times below count from settings_written;
+# pool.py trust's from the directory going back to waiting, when a session opened later failed for want of trust: from
+# that session's pre-registration (pool_open.trust_lost).
+# TRUST_WAIT: setup.py trust-wait gives the guidance message no sooner, one cache's 5 minutes and a minute to spare.
+# TRUST_STALE: both caches have surely run out, the window's taken from the main process's at its last moment lasting
+# some 10 minutes from the write at worst (运维's inference), and a minute to spare (算法 12-17). Till then pool.py trust
+# takes a log with neither a save nor a check that found no trust for an app not refreshed yet, and asks for no click.
+TRUST_WAIT, TRUST_STALE = 360, 11 * 60
+
+
+def settings_written(root):
+    """When the project's .claude/settings.json was last written (epoch seconds), None when it has none: the later of
+    its modification and status-change times. A settings.json.new merged with mv keeps the time the .new was written,
+    while the hooks are in force from the merge."""
+    try:
+        st = os.stat(os.path.join(root, ".claude", "settings.json"))
+    except OSError:
+        return None
+    return max(st.st_mtime, st.st_ctime)
 
 
 def trust_path(root):
@@ -226,25 +254,15 @@ def trust_locked(root):
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def await_trust(root, session=None, desk=None):
+def await_trust(root, session=None, desk=None, since=None):
     """init: the plugin's hooks go into this directory for the first time; no session opens here until a
-    session started in it shows that the researcher trusted it. Recorded before the files are written."""
+    session started in it shows that the researcher trusted it. Recorded before the files are written. Recorded again
+    when a session opened here failed for want of trust (1.2.0, pool.py failed), waiting since that session's
+    pre-registration (since, a datetime; now when not given)."""
     with trust_locked(root) as rec:
         rec.clear()
-        rec.update({"state": TRUST_PENDING, "since": stamp(), "initializer": session or None,
-                    "initializer_desk": desk or None, "written": False})
-
-
-def first_write_done(root):
-    """init, after its files are written: True when this run finished the first write of the hooks, the one
-    the initialising session stops after (a run that failed halfway leaves it to the next). Later runs, the one
-    after the binding among them, say nothing more: the session that opens the pool learns from the entry it
-    opens first whether the directory is trusted."""
-    with trust_locked(root) as rec:
-        if rec.get("state") != TRUST_PENDING or rec.get("written") is not False:
-            return False
-        rec.update(written=True, written_at=stamp())
-    return True
+        rec.update({"state": TRUST_PENDING, "since": stamp(since), "initializer": session or None,
+                    "initializer_desk": desk or None})
 
 
 def note_trusted(root, sid, source, desk=None):
@@ -258,6 +276,83 @@ def note_trusted(root, sid, source, desk=None):
         rec.update(state=TRUST_DONE, trusted_at=stamp(), session_id=sid, desk=desk)
     log_event(root, {"event": "trusted", "session_id": sid, "desk": desk})
     return True
+
+
+def note_saved_trust(root, at, log, settings_at):
+    """pool.py trust: the app's log (log, a file) has the trust of the project saved at at, after its settings were
+    last written at settings_at. Recorded whatever the record said before."""
+    with trust_locked(root) as rec:
+        for key in ("session_id", "desk"):                    # a session start's, recorded before: this one is the log's
+            rec.pop(key, None)
+        rec.update(state=TRUST_DONE, trusted_at=stamp(at), log=log, settings_at=stamp(settings_at))
+    log_event(root, {"event": "trusted", "log": log, "at": stamp(at)})
+
+
+# ---------------------------------------------------------------- failed starts (1.2.0)
+# The tool that opens a session reports it opened even when the app could not start it (trust_required, say): the
+# session stays in the sidebar, marked failed, and holds no claim. The session that initialises looks at the ones it
+# opened with get_session, records each that failed (pool.py failed --add, pool_open.py), opens one of the same name in
+# its place (for want of trust, once the trust is confirmed), and at hand-over asks the researcher once whether to
+# archive them (the researcher 12-17: 交接时问一次); archive_session is called on his yes alone, each one archived is
+# marked (--done), and once he has answered the rest are marked asked (--asked): neither comes up again. Only that
+# session writes the file, one command at a time: no lock.
+def failed_path(root):
+    return os.path.join(state_dir(root), "failed-sessions.json")
+
+
+def failed_starts(root):
+    """The sessions recorded as failed to start, in the order recorded: {id, name, reason, at}, and archived_at once
+    archived, asked_at once the researcher was asked about them."""
+    rows = load_json(failed_path(root), [])
+    return [r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)] if isinstance(rows, list) else []
+
+
+def failed_unasked(root):
+    """The failed starts the hand-over is to ask the researcher about: neither archived nor asked about."""
+    return [r for r in failed_starts(root) if not r.get("archived_at") and not r.get("asked_at")]
+
+
+def failed_names(root, pl):
+    """{name: its row} of the names in the claims table pl whose pre-registration waits for a session recorded as
+    failed to start: the last one opened under the name did not start, and none was opened in its place since."""
+    by_id = {r["id"]: r for r in failed_starts(root)}
+    return {p["name"]: by_id[p["desk"]] for p in pl["permits"] if p.get("desk") in by_id}
+
+
+def note_failed_start(root, sid, name, reason=None):
+    """Record the session sid (its desktop ID), opened as name, as failed to start: (its row, whether it is new). A
+    session recorded before is not recorded again."""
+    rows = failed_starts(root)
+    row = next((r for r in rows if r["id"] == sid), None)
+    if row:
+        return row, False
+    row = {"id": sid, "name": name, "reason": reason or None, "at": stamp()}
+    save_json(failed_path(root), rows + [row])
+    return row, True
+
+
+def note_archived(root, sid):
+    """The failed start sid was archived: (its row, whether this marked it), (None, False) when it is not recorded."""
+    rows = failed_starts(root)
+    row = next((r for r in rows if r["id"] == sid), None)
+    if not row or row.get("archived_at"):
+        return row, False
+    row["archived_at"] = stamp()
+    save_json(failed_path(root), rows)
+    return row, True
+
+
+def note_asked(root):
+    """The researcher answered the question at hand-over: every failed start he was asked about (failed_unasked) is
+    marked asked, and the hand-over and the check bring it up no more. The rows marked."""
+    rows = failed_starts(root)
+    marked = [r for r in rows if not r.get("archived_at") and not r.get("asked_at")]
+    if marked:
+        at = stamp()
+        for r in marked:
+            r["asked_at"] = at
+        save_json(failed_path(root), rows)
+    return marked
 
 
 ENTRY_FIELDS = ("name", "role", "session_id", "desk")
@@ -401,87 +496,6 @@ def manifest_version(root):
             return json.load(f).get("plugin_version")
     except (OSError, ValueError, AttributeError):
         return None
-
-
-# ---------------------------------------------------- decisions waiting
-# How long a reversible decision waits before 到期默认 may take it, and which waiting decisions may take it.
-# ledger.py (confirm --by 到期默认, query queue) and the inbox hook (the entry's lines about decisions past
-# their expiry) both work it out here, each time they need it, from .solo-lab/org/decisions.md and the decision's
-# registration time: the local decision state keeps no expiry time of its own (1.0.6), so the two never disagree.
-EXPIRY_HOURS = 24
-EXPIRY_KEY = "可逆决策的到期时长"
-DURATION = r"(\d+(?:\.\d+)?)\s*(小时|天)"
-EXPIRY_FALLBACK = re.compile(r"读不到时?按\s*\d+(?:\.\d+)?\s*(?:小时|天)算")        # the tail of the plugin's own line
-EXPIRY_CHANGE = "改成|改为|改到|延长到|延长为|延长至|缩短到|缩短为|缩短至|调整为|调整到|调成|调到|变成|变为"
-EXPIRY_CHANGED = re.compile(r"(?:%s)[^0-9\n，,。；;]{0,8}?%s" % (EXPIRY_CHANGE, DURATION))
-# What follows the key when a line states a time, readable or not: a colon or an equals sign, 是 / 为 / 定为 with a
-# number after it, or a number straight away (：48h, ：一周, 是 2d, 72). A line that only mentions the key does not.
-EXPIRY_STATED = re.compile(r"\s*(?:[:：=＝]|(?:是|为|定为|定成|设为|设成)\s*(?:登记后\s*)?[0-9一二两三四五六七八九十半]|[0-9])")
-EXPIRY_UNREADABLE = ("提醒：.solo-lab/org/decisions.md 里“%s”一行读不出时长（写成“登记后 24 小时”或“登记后 2 天”；改时长的写成“改成登记后 36 小时”），"
-                     "按 %d 小时算" % (EXPIRY_KEY, EXPIRY_HOURS))
-
-
-def read_expiry(line):
-    """(hours, says nothing) for a line of .solo-lab/org/decisions.md that names the expiry time. hours when the line
-    states one time (登记后 24 小时, 登记后 2 天) or says what the time becomes (从 24 小时改成 36 小时 is 36);
-    None otherwise: (None, True) for a line that only mentions the key (先不动，下个月再看), which settles
-    nothing; (None, False) for one that states a time and cannot be read without guessing: several times and
-    no word for which one holds, a time that is no number (改成两天), another unit or none (：48h, ：一周, ：72)."""
-    rest = EXPIRY_FALLBACK.sub("", line.split(EXPIRY_KEY, 1)[1])
-    if re.search(EXPIRY_CHANGE, rest):
-        hits = EXPIRY_CHANGED.findall(rest)
-    else:
-        hits = re.findall(DURATION, rest)
-        if not hits and not re.search("小时|天", rest) and not EXPIRY_STATED.match(rest):
-            return None, True
-        if len(hits) != 1:
-            return None, False
-    if not hits:
-        return None, False
-    n, unit = hits[-1]
-    hours = float(n) * (24 if unit == "天" else 1)
-    return (hours, False) if hours > 0 else (None, False)
-
-
-def expiry_hours(root):
-    """(hours, where from, reminder or None): how long a reversible decision waits before 到期默认 may take
-    it, counted from its registration. The last line of .solo-lab/org/decisions.md that states the time decides, so what
-    the researcher wrote under 补充决定 wins over the plugin's own line; without one, 24 hours. A line that
-    cannot be read without guessing is not guessed at: 24 hours, with a reminder."""
-    try:
-        with open(os.path.join(root, project_paths.HOME, "org", "decisions.md"), encoding="utf-8") as f:
-            lines = [line for line in f.read().splitlines() if EXPIRY_KEY in line]
-    except (OSError, UnicodeDecodeError):
-        return EXPIRY_HOURS, "默认", None
-    for line in reversed(lines):
-        hours, nothing = read_expiry(line)
-        if hours:
-            return hours, ".solo-lab/org/decisions.md", None
-        if not nothing:
-            break
-    return EXPIRY_HOURS, "默认", EXPIRY_UNREADABLE if lines else None
-
-
-def rolled_back(entry):
-    """When a waiting decision was rolled back to 待决定 after the researcher had decided it: rolled_back_at.
-    None when it never was."""
-    return entry.get("rolled_back_at") or None
-
-
-def takes_default(entry):
-    """May 到期默认 take this waiting decision once it has expired? Only a reversible one that a session
-    carries out with nothing for the researcher to do by hand (default_applies, worked out when it was
-    registered), and never one the researcher decided once and rolled back: that one waits for the researcher."""
-    return entry.get("default_applies") is True and not rolled_back(entry)
-
-
-def expires_at(entry, hours):
-    """When a waiting decision expires: its registration plus the expiry time. None when the registration
-    time cannot be read."""
-    since = parse_time(entry.get("registered_at"))
-    if since is None:
-        return None
-    return (since if since.tzinfo else since.astimezone()) + datetime.timedelta(hours=hours)
 
 
 # ------------------------------------------------------- session status
@@ -646,20 +660,18 @@ def role_of(policy, name):
 
 def is_slot(name):
     """A lead's name, the router's and the scribe's are pool slots; a +0 name is a slot with two digits
-    (Alg-p0-01) and a work name with three or more (Alg-p0-2101, after the work item ID; Alg-p0-2101-3, after
-    the number of a task without a work item)."""
+    (Alg-p0-01) and a work name with three or more (Alg-p0-2101, after the work item ID)."""
     parsed = parse_name(name)
     if not parsed:
         return False
     _, rank, rest = parsed
-    return rank == 1 or rest in FIXED_WORDS or ("-" not in rest and len(rest) == 2)
+    return rank == 1 or rest in FIXED_WORDS or len(rest) == 2
 
 
 def work_item_of(name):
-    """The work item ID in a +0 work name (Alg-p0-2101 → 2101), or the task number (Alg-p0-2101-3 → 2101-3);
-    None for any other name."""
+    """The work item ID in a +0 work name (Alg-p0-2101 → 2101); None for any other name."""
     parsed = parse_name(name)
-    if parsed and parsed[1] == 0 and parsed[2] not in FIXED_WORDS and ("-" in parsed[2] or len(parsed[2]) >= 3):
+    if parsed and parsed[1] == 0 and parsed[2] not in FIXED_WORDS and len(parsed[2]) >= 3:
         return parsed[2]
     return None
 
@@ -744,21 +756,6 @@ def pending_for(pool, sid):
 def tombstoned(pool, sid, desk):
     return any((sid and t.get("session_id") == sid) or (desk and t.get("desk") == desk)
                for t in pool["tombstones"])
-
-
-def first_writes_due(root):
-    """The scribe's two first writes (the knowledge nodes, the first research task) are still to
-    do: nothing has been registered from this directory yet."""
-    sent = os.path.join(root, project_paths.HOME, "packages", "sent")
-    for name in os.listdir(sent) if os.path.isdir(sent) else []:
-        if name.endswith(".json") and not name.startswith("reply-"):
-            try:
-                with open(os.path.join(sent, name), encoding="utf-8") as f:
-                    if (json.load(f) or {}).get("status") == "registered":
-                        return False
-            except (OSError, ValueError, AttributeError):
-                pass
-    return True
 
 
 def single_roles(policy):
@@ -1061,7 +1058,7 @@ def header_re(policy):
 def parse_message(policy, text):
     """The message header that starts one of the first non-empty lines: kind, work item ID, sender,
     receiver. A header quoted inside a sentence is not a message. None if there is none. id is the first
-    work item the header names and ids all of them."""
+    work item the header names and ids all of them; crossref: the text says CROSSREF."""
     if not text or not policy.get("msg"):
         return None
     kinds = {v: k for k, v in policy["msg"].items()}
@@ -1075,7 +1072,7 @@ def parse_message(policy, text):
         named = re.search(r"【%s[^】]*】" % re.escape(m.group(1)), line)       # 【登记回执 #2140 / #2141】: one answer for several items
         return {"kind": kinds[m.group(1)], "id": m.group(2), "ids": re.findall(r"#(%s)" % ITEM_IN_TEXT, named.group(0)) if named else [],
                 "from": canonical(policy, m.group(3)) or m.group(3), "to": canonical(policy, m.group(4)) or m.group(4),
-                "p0_name": canonical(policy, p0.group(1)) if p0 else None, "line": line.strip()[:200]}
+                "p0_name": canonical(policy, p0.group(1)) if p0 else None, "line": line.strip()[:200], "crossref": CROSSREF in text}
     return None
 
 
@@ -1221,13 +1218,16 @@ def receive_checks(policy, root, pool, msg, me):
     elif sender_claim and not kind_allowed(policy, kind, sender_claim["role"], me["role"]):
         out.append("派发图里 %s（%s）不给 %s（%s）发【%s】；照规范该走本序列 +1，跨序列的该由两边的 +1 往来，接不接先和发出方确认" % (
             sender, sender_claim["role"], me["name"], me["role"], names.get(kind, kind)))
-    routing = sender_claim and sender_claim["role"] == policy.get("entry_role") and me["role"] == policy.get("router_role")
-    if kind == "assign" and item and not receipt_exists(root, item):
-        out.append(("#%s 在 .solo-lab/packages/sent/ 里没有回执；这是没建工作项的任务，派活的会话要先运行 docs.py upload 取得编号，先跟委托方确认" if "-" in item else
-                    "#%s 在 .solo-lab/packages/sent/ 里没有登记回执；委托要先登记，先跟委托方确认") % item)
-    if kind == "assign" and not item and not routing:
-        out.append("委托消息没写工作项 ID；先跟委托方确认是否已登记")
     mine = policy["agents"].get(me["role"]) or {}
+    routing = sender_claim and sender_claim["role"] == policy.get("entry_role") and me["role"] == policy.get("router_role")
+    # 1.2.0: the router hands 运营 +1 the advisor's words for its 导师意见对照. No work item is that lead's to own: with
+    # the research task's ID the hook would make it the task's owner
+    crossref = (msg.get("crossref") and sender_claim and sender_claim["role"] == hub
+                and mine.get("sequence") == "comms" and mine.get("rank") == 1)
+    if kind == "assign" and item and not receipt_exists(root, item):
+        out.append("#%s 在 .solo-lab/packages/sent/ 里没有登记回执；委托要先登记，先跟委托方确认" % item)
+    if kind == "assign" and not item and not routing and not crossref:
+        out.append("委托消息没写工作项 ID；先跟委托方确认是否已登记")
     if kind == "assign" and mine.get("rank") == 0 and not mine.get("fixed_session") and not msg.get("p0_name"):
         out.append("委托 +0 的消息要单独写一行“会话名：<简写>-p0-<工作项 ID>”；先按需求包里的工作项 ID 定会话名")
     if kind == "report" and item:
@@ -1308,6 +1308,10 @@ NOTHING_HELD = ("上下文刚压缩过。派发记录里本会话没有未了的
                 "有的，照角色说明里“压缩上下文以后”那一条找到它所属的研究任务，先运行 %s 读状态包。" % (STATUS_CMD % "<研究任务 ID>"))
 TASK_UNKNOWN = ("%s 在本地回执里查不到所属研究任务：用 ledger.py get <工作项 ID> 看“所属研究任务”字段，"
                 "没有就用 ledger.py trace <工作项 ID> 沿“来源工作项”往上找，找到了%s；找不到就说一句“跳过”再继续")
+# 1.2.0 (算法 12-17): a request may hang under no research task; its receipt says 无 (workitem.register)
+NO_TASK = "无"
+REQUEST_TYPES = ("same_seq", "cross_request")    # the types whose receipt may say 无
+UNDER_NO_TASK = ("%s：这件活没挂研究任务，读它自己的需求包", "%s：这几件活没挂研究任务，各读自己的需求包")
 EACH_TASK = "逐条运行 %s" % (STATUS_CMD % "<研究任务 ID>")
 # The router keeps the 状态包 of every research task that is not archived and the entry answers the researcher from
 # them (1.1.0; until then the entry kept them), so both read them all, whatever they hold.
@@ -1317,8 +1321,8 @@ ENTRY_NOTHING = ENTRY_COMPACTED + "用 ledger.py query tasks 列出没归档的�
 HINT_FAILED = "上下文刚压缩过。没能从本地回执查出手上工作项所属的研究任务（%s）：照角色说明里“压缩上下文以后”那一条自己找，找不到就说一句“跳过”再继续。"
 
 
-# <ID>.json, <ID>-<draft file>.json; <ID>-<n>.json is a task without a work item (its own number); not reply-<ID>-….json
-RECEIPT_NAME = re.compile(r"(\d+(?:-\d{1,2})?)(?:-.*)?\.json$")
+# <ID>.json, <ID>-<draft file>.json; not reply-<ID>-….json
+RECEIPT_NAME = re.compile(r"(\d+)(?:-.*)?\.json$")
 
 
 def receipt_files(root):
@@ -1334,6 +1338,9 @@ def receipt_files(root):
         if m:
             out.setdefault(m.group(1), []).append(os.path.join(sent, name))
     return out
+
+
+AT_REGISTRATION = "登记即执行"   # 1.2.0 (D1): decided_by of a decision its 默认动作 settled as it was registered
 
 
 def registration_receipt(root, item_id, files=None, seen=None):
@@ -1361,11 +1368,13 @@ def registration_receipt(root, item_id, files=None, seen=None):
 def research_task_of(root, item_id, files=None, seen=None):
     """The ID of the research task a work item belongs to, by the registration receipts alone: the item
     itself when it is a research task, else the task its receipt names (所属研究任务), else the same for the
-    item it came from (来源工作项), TASK_HOPS items up at most. None when the receipts do not say."""
+    item it came from (来源工作项), TASK_HOPS items up at most. NO_TASK when the item is a request whose receipt
+    says it hangs under none; None when the receipts do not say, and when 无 is reached by 来源工作项 (a decision
+    on what such a request turned up has no 需求包 of its own to read)."""
     item, walked = str(item_id or "").lstrip("#"), set()
     files = receipt_files(root) if files is None else files
-    for _ in range(TASK_HOPS):
-        if not re.fullmatch(r"\d+(?:-\d{1,2})?", item) or item in walked:      # an ID, or the number of a task without a work item
+    for hop in range(TASK_HOPS):
+        if not re.fullmatch(r"\d+", item) or item in walked:
             return None
         walked.add(item)
         rec = registration_receipt(root, item, files, seen)
@@ -1374,6 +1383,8 @@ def research_task_of(root, item_id, files=None, seen=None):
         task = str(rec.get("task") or "").lstrip("#")
         if task.isdigit():
             return task
+        if task == NO_TASK:
+            return NO_TASK if not hop and rec.get("type") in REQUEST_TYPES else None
         item = str(rec.get("source") or "").lstrip("#")
     return None
 
@@ -1388,20 +1399,23 @@ def status_hint(root, items, entry=False):
     """What a session is told once its context was compacted: the research tasks of the work items it holds
     (items: their IDs, the ones it is working on first) and the command that prints a task's 状态包, written
     once: with the task's ID when there is one task, with a placeholder when there are several. For an item
-    whose research task the receipts do not give, how to find it and that it may be skipped; with no item,
-    that there is nothing to read. The entry (entry) keeps the 状态包 of every research task that is not
-    archived: it is told to list those and read each, whatever it holds, and its own items are named by their
-    tasks alone (the open items above the line have the IDs). One paragraph; never raises."""
+    whose research task the receipts do not give, how to find it and that it may be skipped; for one under no
+    research task, that it reads its own request; with no item, that there is nothing to read. The entry (entry)
+    keeps the 状态包 of every research task that is not archived: it is told to list those and read each, whatever
+    it holds, and its own items are named by their tasks alone (the open items above the line have the IDs). One
+    paragraph; never raises."""
     try:
         ids = []
         for i in items or []:
             i = str(i or "").lstrip("#")
-            if re.fullmatch(r"\d+(?:-\d{1,2})?", i) and i not in ids:      # an ID, or the number of a task without a work item
+            if re.fullmatch(r"\d+", i) and i not in ids:
                 ids.append(i)
-        tasks, unknown, files, seen = {}, [], receipt_files(root) if ids else {}, {}       # the folder is listed once
+        tasks, unknown, alone, files, seen = {}, [], [], receipt_files(root) if ids else {}, {}   # the folder is listed once
         for i in ids:
             task = research_task_of(root, i, files, seen)
-            if task:
+            if task == NO_TASK:
+                alone.append(i)
+            elif task:
                 tasks.setdefault(task, []).append(i)
             else:
                 unknown.append(i)
@@ -1423,7 +1437,9 @@ def status_hint(root, items, entry=False):
         if unknown:
             parts.append(TASK_UNKNOWN % (listed(unknown, TASK_ITEMS_SHOWN),
                                          "运行 %s" % (STATUS_CMD % "<研究任务 ID>") if one or not tasks else "照上面的命令读"))
-        return COMPACTED + "；".join(parts) + "。"
+        if alone:
+            parts.append(UNDER_NO_TASK[len(alone) > 1] % listed(alone, TASK_ITEMS_SHOWN))
+        return (COMPACTED if tasks or unknown else "上下文刚压缩过。") + "；".join(parts) + "。"
     except Exception as e:                           # a hint, never a reason to fail the hook
         return HINT_FAILED % (str(e)[:120] or type(e).__name__)
 
@@ -1503,7 +1519,7 @@ def injection(root, policy, claim, reason="", limit=INJECT_LIMIT, owners=None, c
     if owed:
         items.append("还欠交付：" + items_text(owed, "%s（交付给 %s）", "另有 %d 条"))
     head = "%s本会话是 %s。下面的角色说明就是本会话的工作说明。" % (reason, describe(policy, claim))
-    tail = "未了事项：%s。台账和状态包是正本：开工前用 ledger.py get 读工作项，找人用 pool.py show。完整说明在 .claude/agents/%s.md，角色说明里点了名的小节，做那件事之前到这个文件里读。" % (
+    tail = "未了事项：%s。账本和状态包是正本：开工前用 ledger.py get 读工作项，找人用 pool.py show。完整说明在 .claude/agents/%s.md，角色说明里点了名的小节，做那件事之前到这个文件里读。" % (
         "；".join(items) or "无", role)
     if compacted:
         tail += "\n\n" + status_hint(root, held_items(sent, owed, current), entry=reads_every_task(policy, role))

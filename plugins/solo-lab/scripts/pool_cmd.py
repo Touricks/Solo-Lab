@@ -12,6 +12,13 @@ load that file on every tool call and must not pay for what the commands import.
     pool.py refill <role> [--count N]         ask for more sessions of a role: a refill request in pool.json and the entry's
                                               inbox; --count 0 withdraws the role's requests
     pool.py open --target DIR [...]           the sessions an initialisation opens (pool_open.py, where the plugin is installed)
+    pool.py trust --target DIR                has the app saved the researcher's trust of DIR since its settings were written,
+                                              or since a session that failed for want of trust put it back to waiting?
+                                              read from the app's log (pool_open.py, where the plugin is installed)
+    pool.py failed --target DIR [--add ID --name NAME [--reason R] | --done ID | --asked]
+                                              the sessions an initialisation opened that did not start: record one, mark
+                                              one archived, mark the rest asked once the researcher answered, or list
+                                              what the hand-over asks about (pool_open.py, likewise)
 
 Standard library only.
 """
@@ -444,19 +451,6 @@ def queue_rows(root, policy, me, seq):
     return rows
 
 
-def local_waiting(root, pl, me):
-    """The tasks without a work item this claim handed out that nobody holds yet (1.1.0: closed tasks, 执行),
-    from the receipts .solo-lab/packages/sent/<ID>-<n>.json and the dispatch log alone: nothing here asks Feishu."""
-    held = set(pl.get("owners") or {}) | set(pool.all_open_items(root, pl.get("owners")).get(me["name"], ({}, {}))[0])
-    out = []
-    for path in pool.files_in(os.path.join(root, project_paths.HOME, "packages", "sent"), "*.json"):
-        rec = pool.load_json(path, {}) or {}
-        if isinstance(rec, dict) and rec.get("local") and rec.get("status") == "registered" and rec.get("by") == me["name"] \
-                and rec.get("state") == ledger_core.LOCAL_OPEN and str(rec.get("work_item_id")) not in held:
-            out.append(rec)
-    return out
-
-
 def queue_cmd(root, policy, name, offline=False):
     pl, _ = pool.load(root)
     me = pl["claims"].get(pool.canonical(policy, name) or name)
@@ -468,21 +462,17 @@ def queue_cmd(root, policy, name, offline=False):
     free = [r["name"] for r in rows if r["status"] in ("idle", "idle_bg") and not r["focus"] and r["name"] != me["name"]
             and pool.kind_allowed(policy, "assign", me["role"], r["role"])]
     print("能委托的空闲会话：%s" % ("、".join(free) or "无"))
-    handed = local_waiting(root, pl, me)
-    for rec in handed:
-        print("- 还没派出去 #%s %s（没建工作项的任务：直接给 +0 发【%s #%s】）" % (
-            rec.get("work_item_id"), rec.get("title") or "", (policy.get("msg") or {}).get("assign", "委托"), rec.get("work_item_id")))
     if offline:
-        print("（离线，没查台账里待开工的工作项）")
+        print("（离线，没查账本里待开工的工作项）")
         return 0
     try:
         items = queue_rows(root, policy, me, seq)
     except ledger_core.LedgerError as e:
-        print("台账没读到：%s" % str(e)[:120])
+        print("账本没读到：%s" % str(e)[:120])
         return 1
     for row in items:
         print("- %s #%s %s" % (row.get("work_item_status"), row.get("work_item_id"), row.get("name", "")))
-    if not items and not handed:
+    if not items:
         print("没有等你委托的工作项。没事就一句话结束本轮。")
     elif free:
         print("有等你委托的事、又有空闲会话：委托出去。下发的需求，承接的 +0 先交方案，你确认了它才动手；跨序列需求是请对方 +1 接单。")
@@ -495,8 +485,8 @@ RECOVER_BEFORE = ("busy", "uncertain", "waiting_researcher")
 def recover_receipts(root):
     """(the authors' steps, the registrations the scribe finishes with --resume, the deliveries whose field is still
     empty) left halfway, from the receipts in .solo-lab/packages/sent/ alone. Only a registration (<ID>.json and its like, not
-    ledger_core.OTHER_RECEIPTS, not a task without a work item) is the scribe's. A 简版决策 is no work item: what is
-    left of it is its author's, and nothing once its 决策包 is uploaded (that upload's own line) or registered. A link
+    ledger_core.OTHER_RECEIPTS) is the scribe's. A 简版决策 is no work item: what is left of it is its author's, and
+    nothing once its 决策包 is uploaded (that upload's own line) or registered. A link
     field's document (attach-) is not listed: the scribe's --set <字段>=@<文件> stops with the command to run, and
     neither is a document under 经验库 (lesson-, 1.1.11): docs.py lesson writes those itself, nobody registers them.
     A process document (page-) left halfway is the step of whoever ran it."""
@@ -529,8 +519,6 @@ def recover_receipts(root):
                 authors.append("%s（交付包没传完，作者 %s 重跑 docs.py upload <草稿>）" % (draft, by))
             else:
                 replies.append("%s（答复 #%s，%s）" % (draft, rec.get("parent"), status))
-        elif rec.get("local"):                         # a task without a work item: its author uploads it, nobody registers it
-            authors.append("%s（#%s 的需求包没传完，派活的 %s 重跑 docs.py upload <草稿>）" % (draft, rec.get("work_item_id"), by))
         else:
             unfinished.append("%s（#%s，%s）" % (draft, rec.get("work_item_id"), status))
     return authors, unfinished, replies
@@ -610,12 +598,6 @@ def item_end(lg, item):
     """What became of a work item: (state name, its name) when it is archived or terminated, ("已删除", "") when
     the space no longer has it, None while it is open. A ledger that cannot be read is LedgerError: an item
     that is gone and a ledger that does not answer are told apart by what the space says (WorkItemNotFound)."""
-    if ledger_core.is_local(item):                    # a task without a work item: over once it is accepted
-        try:
-            rec = ledger_core.local_task(lg, item)[1]
-        except ledger_core.LedgerError:
-            return "已删除", ""
-        return (rec.get("state"), rec.get("title") or "") if rec.get("state") == ledger_core.LOCAL_ACCEPTED else None
     try:
         it = lg.item(item)
     except ledger_core.LedgerError as e:
@@ -689,7 +671,7 @@ def prune_cmd(root, apply=False):
         lg = ledger_core.Ledger(root, "preview")
         ends = {item: item_end(lg, item) for item in sorted(owners)}
     except (ledger_core.LedgerError, orgspec.OrgSpecError) as e:
-        print("出错：台账读不到，认领表没有动：%s" % str(e)[:300])
+        print("出错：账本读不到，认领表没有动：%s" % str(e)[:300])
         return 1
     for item, name in sorted(owners.items()):
         if ends[item]:
@@ -749,7 +731,7 @@ def main(argv=None):
     p.add_argument("--recover", action="store_true")
     p.add_argument("--watch", action="store_true")
     p.add_argument("--once", action="store_true")
-    p.add_argument("--prune", action="store_true", help="对照台账，把已归档和已终止的工作项移出认领表；不加 --apply 只预览")
+    p.add_argument("--prune", action="store_true", help="对照账本，把已归档和已终止的工作项移出认领表；不加 --apply 只预览")
     p.add_argument("--apply", action="store_true", help="和 --prune 一起用：写入")
     p = sub.add_parser("refill")
     p.add_argument("role")
@@ -759,17 +741,27 @@ def main(argv=None):
     p.add_argument("--manual", action="store_true", help="研究员的会话开不了会话时：打印手工开池的做法")
     p.add_argument("--wait", type=int, metavar="SECONDS", help="等到清单里的会话都认领、首轮都结束，最多等这么多秒")
     p.add_argument("--batch", type=int, metavar="N", help="和 --wait 一起用：只等第 N 批的会话认领、首轮结束；0 等探路的会话在项目里开起来")
-    p.add_argument("--writes", action="store_true", help="打印发给书记员的两件初始化写入；和 --wait 一起用：等书记员做完")
+    p.add_argument("--writes", action="store_true", help="打印发给书记员的初始化写入；和 --wait 一起用：等书记员做完")
+    p = sub.add_parser("trust", allow_abbrev=False)
+    p.add_argument("--target", required=True)
+    p = sub.add_parser("failed", allow_abbrev=False)
+    p.add_argument("--target", required=True)
+    p.add_argument("--add", metavar="SESSION_ID", help="记下一个开不起来的会话：开它时返回的会话 ID")
+    p.add_argument("--name", help="和 --add 一起用：开池清单里的会话名")
+    p.add_argument("--reason", help="和 --add 一起用：get_session 报的 errorCategory")
+    p.add_argument("--done", metavar="SESSION_ID", help="记成已归档：记下的会话 ID")
+    p.add_argument("--asked", action="store_true", help="记成问过研究员：记下的、没归档也没问过的会话都记上")
     args = ap.parse_args(argv)
-    if args.cmd == "open":
+    if args.cmd in ("open", "trust", "failed"):
         # the list of sessions an initialisation opens comes from what setup_core.py knows about the project; it is in
-        # pool_open.py, which exists where the plugin is installed and not among a project's copies
+        # pool_open.py, which exists where the plugin is installed and not among a project's copies, as are the check
+        # of the trust that comes before it and the record of the sessions that did not start
         try:
             import pool_open
         except ImportError:
-            print("出错：pool.py open 从插件安装目录运行：python3.12 -I <插件目录>/scripts/pool.py open --target <项目目录>")
+            print("出错：pool.py %s 从插件安装目录运行：python3.12 -I <插件目录>/scripts/pool.py %s --target <项目目录>" % (args.cmd, args.cmd))
             return 2
-        return pool_open.main(args)
+        return {"open": pool_open.main, "trust": pool_open.trust_main, "failed": pool_open.failed_main}[args.cmd](args)
     spec = orgspec.OrgSpec()
     root = ledger_core.project_root()
     if args.cmd == "claim":

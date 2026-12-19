@@ -4,6 +4,7 @@
     python3.12 -I scripts/setup.py announce --target DIR [--name NAME | --task task.json] [--sequences ...]
     python3.12 -I scripts/setup.py init --target DIR [--task task.json] [--sequences product,alg,...] [--apply]
     python3.12 -I scripts/setup.py init --target DIR --migrate [--task task.json] [--apply]
+    python3.12 -I scripts/setup.py trust-wait --target DIR
     python3.12 -I scripts/setup.py login [--wait]
     python3.12 -I scripts/setup.py env --target DIR [--apply]
 
@@ -11,8 +12,10 @@ What the project should look like is setup_core.py's. The checks are check.py (p
 to the Feishu space is space.py (feishu, template), the list of sessions to open is pool.py open.
 
 announce says what an initialisation is about to create: the project space and the knowledge
-space by name, the knowledge-base nodes, the first research task, the sessions and the files in
-the project directory. It reads local files only and writes nothing.
+space by name, the knowledge-base nodes, the sessions and the files in the project directory (1.2.0:
+no research task, the first one is opened when the researcher tells the entry what to do), and what he
+is to do on the way (1.2.0: the click that trusts the directory before the pool, where init will wait for it).
+It reads local files only and writes nothing.
 
 init renders agents, project settings (permissions and hooks), CLAUDE.md, .solo-lab/org/,
 .solo-lab/packages/, .solo-lab/inbox/, .solo-lab/spec/ and a copy of the plugin's scripts and rules into
@@ -29,11 +32,18 @@ or without: a changed task file is no wish for more sequences.
 init --migrate moves a project of the layout until 1.1.7 (the five directories at the project's root, two
 task files) into .solo-lab/ and goes on with the init in the same process: what it does is migrate.py's. A project
 of that layout is refused by init without it, preview and --apply alike, and nothing is written. announce
-refuses it too.
+refuses it too. 1.2.0 upgrades no project of 1.1.x: init and announce refuse one bound for an older contract,
+in either layout and before anything else (setup_core.old_project).
 
 Every role runs as a desktop session the researcher can see (the session pool): init adds
-the pool hooks, .claude/solo-lab/pool-plan.json and the draft of a first research-task
-sheet. A task file may say "mode": "pool"; any other mode is refused.
+the pool hooks and .claude/solo-lab/pool-plan.json. A task file may say "mode": "pool"; any
+other mode is refused.
+
+trust-wait is run before the pool is opened in a directory that waits for the researcher's trust (init wrote the
+plugin's hooks into it for the first time): it waits until 6 minutes have passed since .claude/settings.json last
+changed (a merge by mv counts), then says that the initialising session stops and leaves the researcher the
+guidance message. 1.2.0: until then init itself stopped right after it wrote the hooks, before the Feishu space
+was made.
 
 login starts a device-code login of the command-line tool whose login is gone and prints a
 QR code and a link for the researcher; --wait reads the login back. No device code, password
@@ -168,7 +178,10 @@ def announce(target, name=None, task_path=None, seq_arg=None):
     said once before anything is made. The counts come from the rules and the pool plan, the names
     from the task file when there is one, else from the project's name. Reads local files only.
     A project that was not migrated is refused as init refuses it: taken for a directory nobody initialised,
-    it was told a list of spaces and sessions to create anew."""
+    it was told a list of spaces and sessions to create anew. A project bound by 1.1.x is refused before that (1.2.0)."""
+    old = setup_core.old_project(target)
+    if old:
+        raise setup_core.SetupError(old)
     stale = setup_core.old_layout_keys(target)
     if stale:
         raise setup_core.SetupError(setup_core.not_migrated(stale))
@@ -198,7 +211,11 @@ def announce(target, name=None, task_path=None, seq_arg=None):
         asks.append("会话分 2 轮开，第 1 轮开完回一句“%s”" % setup_core.RESUME_WORDS)
     elif rounds > 2:
         asks.append("会话分 %d 轮开，每两轮之间回一句“%s”，共 %d 次" % (rounds, setup_core.RESUME_WORDS, rounds - 1))
-    asks += ["飞书命令行的登录失效时扫码", "应用弹出确认框时点一下"]
+    asks.append("飞书命令行的登录失效时扫码")
+    if not setup_core.has_plugin_hooks(target) or pool.trust_pending(target):   # init will wait for his trust (I1)
+        asks.append("开池之前点一次引导消息 %s，在弹出的 Trust this workspace? 上点 Trust workspace（默认选中的是 Cancel），"
+                    "信任这个目录" % setup_core.GUIDANCE)
+    asks.append("应用弹出确认框时点一下")
     print("把下面的清单原样发给研究员，一个字不改；发出去以后再运行下一条命令。")
     print("")
     print("\n".join([
@@ -206,7 +223,6 @@ def announce(target, name=None, task_path=None, seq_arg=None):
         "- 飞书项目空间 1 个：%s，用模板创建" % setup_core.space_names(task, ids)[0],
         "- 飞书知识空间 1 个：%s" % setup_core.space_names(task, ids)[1],
         "- 知识库节点 %d 个" % len(spec.node_keys(seqs)),
-        "- 研究任务 1 条和它的主文档",
         "- 桌面会话 %d 个%s，侧栏分区 1 个：%s" % (plan["total"], "（%s只开 +1）" % later if later else "", plan["label"]),
         "- 项目目录 %s 里的 %s，以及 .env 里的两行链接" % (target, "、".join(LOCAL_TOPS)),
         "中途要你做的：%s。" % "；".join(asks),
@@ -328,7 +344,12 @@ def init_cmd(target, task_arg, seq_arg, apply, migrating=False):
     and said afterwards, in one piece, to a reader that may have gone. Printed as it went, the diffs of an
     upgrade filled the pipe of `init --apply | head`, the error that came back ended the run before a file was
     written, and nothing on the screen or in the exit code of the pipe said so. All of it is still said, the
-    files and their diffs too: the skill runs --apply without a preview, and this is the one place they show."""
+    files and their diffs too: the skill runs --apply without a preview, and this is the one place they show.
+    1.2.0 upgrades no project of 1.1.x: one bound for an older contract is refused first, in either layout, before
+    anything is read or written and before a migration's rehearsal; it would come out half upgraded."""
+    old = setup_core.old_project(target)
+    if old:
+        raise setup_core.SetupError(old)
     if migrating and migrate.due(target):
         return migrate_then_init(target, task_arg, seq_arg, apply)
     stale = setup_core.old_layout_keys(target)
@@ -346,9 +367,7 @@ def init_cmd(target, task_arg, seq_arg, apply, migrating=False):
             report(target, plan, acts, True)
             if not setup_core.has_plugin_hooks(target):    # 1.1.11: the hooks go into this directory for the first time;
                 pool.await_trust(target, os.environ.get(pool.SESSION_ENV), os.environ.get(pool.DESK_ENV))  # before the files: a run
-            apply_plan(target, plan, acts)                 # that fails halfway and is run again still stops
-            if setup_core.has_plugin_hooks(target) and pool.first_write_done(target):    # hooks written as .new are
-                print(setup_core.MUST_STOP)                # not in force: the run after the merge stops
+            apply_plan(target, plan, acts)                 # that fails halfway still waits (1.2.0: the stop is trust-wait's)
     finally:                                               # a run that failed: what it did until then, before the error
         tell(said)
     return 0
@@ -435,9 +454,38 @@ def migrate_then_init(target, task_arg, seq_arg, apply):
             print("出错：%s\n%s" % (e, result), file=sys.stderr)
             raise SaidOnStderr("%s\n%s" % (e, result))
     tell(said)
-    if setup_core.has_plugin_hooks(target) and pool.first_write_done(target):
-        emit(setup_core.MUST_STOP)
     emit("迁移完成。备份在 %s/，确认无误以后由研究员删掉；要退回迁移以前，照里面的“%s”做。" % (backup, migrate.HOWTO))
+    return 0
+
+
+# --------------------------------------------------------------- trust-wait
+# 1.2.0 (problem 61): the guidance message comes no sooner than pool.TRUST_WAIT after the project settings were written
+# (pool.settings_written; the app's cache of the old trust is why, see there). The space and the binding, which need no
+# trust, use most of it, and the rest is waited here, not counted by the session. No session is opened before he has
+# clicked: one started in its own directory gets no dialog, it fails.
+NOT_AWAITED = "这个目录不在等研究员信任（升级、重跑，或者信任已经确认过）：不用停，也不用确认信任，直接照开池清单开。"
+
+
+def trust_wait(target):
+    """`setup.py trust-wait`: before the pool is opened in a directory that waits for the researcher's trust
+    (pool.trust_pending), sleep out what is left of pool.TRUST_WAIT since the project settings were written, then say
+    the stop and the guidance message. Nothing is waited for in a directory that does not wait for trust."""
+    if not pool.trust_pending(target):
+        print(NOT_AWAITED)
+        return 0
+    if not setup_core.has_plugin_hooks(target):        # written as settings.json.new: not in force, its time says nothing
+        print("出错：项目设置 .claude/settings.json 里还没有插件的 hook，多半是写成了 settings.json.new 还没合并："
+              "请研究员合并，重跑 init --apply，再运行这条命令。")
+        return 2
+    age = int(time.time() - pool.settings_written(target))
+    wait = min(pool.TRUST_WAIT, max(0, pool.TRUST_WAIT - age))  # whole seconds, rounded so that it never falls short
+    if wait:
+        emit("设置文件 .claude/settings.json 写好 %d 秒。应用查信任的结果要存 5 分钟，存着的可能还是写设置以前的“已信任”，"
+             "这时研究员发消息不一定弹框：先等 %d 秒，满 %d 分钟再给引导消息。" % (max(0, age), wait, pool.TRUST_WAIT // 60))
+        time.sleep(wait)
+    else:
+        emit("设置文件 .claude/settings.json 写好已经满 %d 分钟，不用等。" % (pool.TRUST_WAIT // 60))
+    emit(setup_core.MUST_STOP)
     return 0
 
 
@@ -628,6 +676,8 @@ def main(argv=None):
     p.add_argument("--sequences", help="启用的序列，逗号隔开；不写时照这个目录上次初始化启用的，没初始化过的启用全部")
     p.add_argument("--apply", action="store_true")
     p.add_argument("--migrate", action="store_true", help="先把 1.1.7 以前的布局搬进 %s/，再接着初始化；不带 --apply 时只预览" % project_paths.HOME)
+    p = sub.add_parser("trust-wait")
+    p.add_argument("--target", required=True)
     p = sub.add_parser("login")
     p.add_argument("--wait", action="store_true", help="研究员授权以后：等到登录完成，读回登录状态")
     p.add_argument("--timeout", type=int, default=LOGIN_WAIT, help="--wait 最多等多少秒")
@@ -641,6 +691,8 @@ def main(argv=None):
             return announce(project_dir(args.target), args.name, args.task, args.sequences)
         if args.cmd == "init":
             return init_cmd(project_dir(args.target), args.task, args.sequences, args.apply, args.migrate)
+        if args.cmd == "trust-wait":
+            return trust_wait(project_dir(args.target))
         if args.cmd == "login":
             return login(args.wait, args.timeout)
         if args.cmd == "env":

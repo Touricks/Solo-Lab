@@ -32,8 +32,8 @@ CN_NUM = "一二三四五六七八九十"
 RANK_NUM = {"p0": 0, "p1": 1}
 # The dispatch graph's groups of edges (rules.json dispatch). assign is the hierarchy, and the roles a role
 # opens and hands work to are read from it alone (dispatch_targets); direct holds the edges beside it: a +1 to
-# the +1 of another sequence (跨序列需求, 1.0.12: until then every such message went through the entry), and a +0
-# that holds a 下发 request to another +0 of its sequence (the closed parts of that request).
+# the +1 of another sequence (跨序列需求, 1.0.12: until then every such message went through the entry). 1.2.0: a +0
+# hands no work to another +0.
 # 1.1.0: a sequence has two ranks: its lead, +1, and its members, +0. The PMO's lead is the entry; its members are
 # two fixed roles, the router and the scribe, and they are named in the graph: a rank there (p1, p0) stands for
 # the sequences' own roles only.
@@ -186,7 +186,7 @@ class OrgSpec:
         """The header that starts every message between pool sessions: 【委托 #2101】Alg-p1 → Alg-p0-01."""
         names = sorted(self.terms["msg"].values(), key=len, reverse=True)
         name = SESSION_IN_TEXT
-        return re.compile(r"【(%s)(?:\s*#(\d{3,}(?:-\d{1,2}(?![\d-]))?))?[^】]*】\s*(?:(%s)\s*(?:→|->)\s*(%s))?" % (
+        return re.compile(r"【(%s)(?:\s*#(\d{3,}))?[^】]*】\s*(?:(%s)\s*(?:→|->)\s*(%s))?" % (
             "|".join(re.escape(n) for n in names), name, name))
 
     def sequence(self, sid):
@@ -352,15 +352,19 @@ class OrgSpec:
         name = (name or "").strip()
         return next((c for c in self.irreversible_categories() if c.get("name") == name), None)
 
+    def criteria(self):
+        """The criteria by number, the threshold of 1 and 4 filled in (1.2.0: what undoing costs, its numbers in the list)."""
+        irr = self.irreversible()
+        return {k: v.format(**(irr.get("threshold") or {})) for k, v in (irr.get("criteria") or {}).items()}
+
     def criteria_heads(self):
         """The criteria as short phrases: 1 花钱或占用额度，2 改权限、身份或机器的系统状态，..."""
-        crit = self.irreversible().get("criteria") or {}
-        return "，".join("%s %s" % (k, v.split("：")[0]) for k, v in sorted(crit.items()))
+        return "，".join("%s %s" % (k, re.split("[：，]", v)[0]) for k, v in sorted(self.criteria().items()))
 
     # No hook checks the list (1.0.6): the rule stands on its own.
     IRREVERSIBLE_RULE = ("清单里的事要先有一条研究员批准、所选选项里列了它的决策再做；决策待定期间，包里“冻结的动作”谁都不做。"
                          "hook 不拦这些命令，也不按待定决策冻结，命令的权限照会话自己的权限检查。上面两条规矩不变，靠各会话照规则办和包检查："
-                         "选项里列了清单里类别的决策包必须写不可逆，到期只能等研究员。")
+                         "选项里列了清单里类别的决策包必须写不可逆，默认动作写“等研究员”；只归判据 1、4 的类别看撤销成本。")
 
     def irreversible_table(self):
         """The list as a table: 类别、包括、判据."""
@@ -374,9 +378,13 @@ class OrgSpec:
         """The body of .solo-lab/org/org.md's section on irreversible actions: the criteria, the list and the rule
         that goes with it."""
         irr = self.irreversible()
-        lines = ["一件事可逆不可逆，由决策包的作者按下面的判据判断：满足任一条的算不可逆，到期只能等研究员；都不满足的算可逆，"
-                 "到期按决策包写的到期默认动作办。判据下面的清单是必须写不可逆的下限，清单以外的事由作者按判据判断。", ""]
-        lines += ["%s. %s。" % (k, v) for k, v in sorted((irr.get("criteria") or {}).items())]
+        lines = ["一件事可逆不可逆，由决策包的作者按下面的判据判断：满足任一条的算不可逆，一直等研究员定；都不满足的算可逆，"
+                 "决策包的默认动作写了选项的，登记时就照它执行，研究员事后可以推翻。判据下面的清单是必须写不可逆的下限，清单以外的事由作者按判据判断。", ""]
+        lines += ["%s. %s。" % (k, v) for k, v in sorted(self.criteria().items())]
+        lines += ["", ("判据 1、4 看撤销成本：撤销要花超过 {usd} 美元，或者要重跑超过 {hours} 小时的机器时间，算不可逆；正好 {usd} 美元、"
+                       "{hours} 小时算可逆。估撤销成本之前可以跑一次冒烟拿数据，最多 {minutes} 分钟、花费在 {smoke_usd} 美元以内；"
+                       "跑完仍估不准的按不可逆，等研究员批准。").format(
+                          smoke_usd=irr["smoke"]["usd"], minutes=irr["smoke"]["minutes"], **irr["threshold"])]
         lines += ["", self.irreversible_table(), "", self.IRREVERSIBLE_RULE]
         return "\n".join(lines)
 
@@ -390,6 +398,13 @@ class OrgSpec:
         crit = irr.get("criteria") or {}
         if sorted(crit) != [str(n) for n in range(1, len(crit) + 1)] or not crit:
             problems.append("criteria 要是从 1 起连续编号的判据")
+        for group, keys in (("threshold", ("usd", "hours")), ("smoke", ("minutes", "usd"))):
+            for key in keys:
+                v = (irr.get(group) or {}).get(key)
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
+                    problems.append("threshold 和 smoke 要写正数：%s" % key)
+        if any(str(n) not in crit for n in (irr.get("threshold") or {}).get("criteria") or []):
+            problems.append("threshold 的 criteria 要写 criteria 里有的判据号")
         cats = irr.get("categories")
         if not isinstance(cats, list) or not cats:
             return ["不可逆事项清单：没有类别"]
@@ -488,6 +503,13 @@ class OrgSpec:
 FIELD_KINDS = ("select", "multi_select", "text", "multi_text", "date", "link", "number", "bool", "user")
 
 
+def option_groups(field):
+    """The groups of the terms a select slot's options come from: its options are one group ({group, ids}), or
+    a list of them (1.2.0: 发出方 is the seven sequences and 研究员); [] for a slot whose options scripts do not use."""
+    opt = field.get("options")
+    return [] if not opt else opt if isinstance(opt, list) else [opt]
+
+
 class Contract:
     """orgspec/contract.json: the slots scripts handle by meaning.
 
@@ -571,12 +593,12 @@ class Contract:
         return [self.name(kind, slot)]
 
     def option_names(self, slot):
-        """The option names scripts write or compare for a select slot; [] when they use none."""
-        opt = self.field(slot).get("options")
-        if not opt:
-            return []
-        group = self.spec.terms[opt["group"]]
-        return [group[i] for i in opt.get("ids", group)]
+        """The option names scripts write or compare for a select slot, group after group; [] when they use none."""
+        names = []
+        for opt in option_groups(self.field(slot)):
+            group = self.spec.terms[opt["group"]]
+            names += [group[i] for i in opt.get("ids", group)]
+        return names
 
     def validate(self):
         problems = []
@@ -591,8 +613,8 @@ class Contract:
                 problems.append("字段槽位 %s 缺中文名" % slot)
             if f.get("type") not in FIELD_KINDS:
                 problems.append("字段槽位 %s 的类型 %s 不认识" % (slot, f.get("type")))
-            opt = f.get("options")
-            if opt and (opt.get("group") not in terms or any(i not in terms[opt["group"]] for i in opt.get("ids", []))):
+            if any(opt.get("group") not in terms or any(i not in terms[opt["group"]] for i in opt.get("ids", []))
+                   for opt in option_groups(f)):
                 problems.append("字段槽位 %s 的选项在术语表里找不到" % slot)
             if not self.types_with("fields", slot):
                 problems.append("字段槽位 %s 没有类型用到" % slot)
@@ -629,12 +651,27 @@ class Contract:
         if not g or any(gate.get(k) not in g.get("fields", []) for k in ("result", "task")) \
                 or any(s not in g.get("states", []) for s in gate.get("states", [])):
             problems.append("签字关引用的类型、字段或状态槽位不在约定里")
-        elif gate.get("approved") not in terms.get((d["fields"][gate["result"]].get("options") or {}).get("group"), {}):
+        elif not any(gate.get("approved") in opt.get("ids", terms.get(opt.get("group"), {})) for opt in option_groups(d["fields"][gate["result"]])):
             problems.append("签字关的批准选项在术语表里找不到")
         main = d["types"][mains[0]] if len(mains) == 1 else None
         if main and (freeze.get("sealed_by") not in self.signatures() or freeze.get("sealed_by") not in main["fields"]
                      or freeze.get("checked_before") not in main["fields"]):
             problems.append("冻结核对引用的字段槽位不在主线类型上，或者 sealed_by 不是签字字段")
+        # 1.2.0: the slots the signature freezes, and the link a roll-back writes its decision into.
+        if main:
+            listed = freeze.get("fields") or []
+            for i, slot in enumerate(listed):
+                if slot in listed[:i]:
+                    problems.append("冻结清单里的 %s 写了两次" % slot)
+                elif slot in self.signatures():
+                    problems.append("冻结清单里的 %s 是签字字段" % slot)
+                elif slot not in main["fields"]:
+                    problems.append("冻结清单里的 %s 不是主线类型上的字段槽位" % slot)
+            if not listed:
+                problems.append("冻结清单 freeze.fields 要列出签字冻结的字段槽位")
+            basis = (flow.get("rollback") or {}).get("basis")
+            if basis not in main["fields"] or (d["fields"].get(basis) or {}).get("type") != "link":
+                problems.append("回退依据 rollback.basis 要是主线类型上的链接字段槽位")
         plan = flow.get("plan_gate") or {}
         held = d["types"].get(plan.get("type")) or {}
         if plan and (plan.get("field") not in held.get("fields", []) or plan.get("role") not in held.get("roles", [])
@@ -691,33 +728,66 @@ SAYS_NOTHING = re.compile(r"无(?:$|[\s（(，,。.；;：:、])")
 # would keep them as something the researcher must do.
 OTHER_NOTHING = re.compile(r"(?i)(?:没有|不需要|不用|无需|暂无|n/?a\b|none\b|[-—/／]+$)")
 ADDED_ON_UPLOAD = {"状态包", "交接记录"}
-# A decision package also says how it ends when the researcher does not decide (the researcher, 2026-11-16).
-# 可逆性: 可逆, or 不可逆 with the criteria it meets (不可逆（判据 2）). 到期默认动作: the option a reversible
-# decision takes once it has waited the expiry time; 等研究员 for an irreversible one and for one the
-# researcher carries out (or has something to do by hand); 无 for one the researcher decided in a talk,
-# which never waits. A decision one of whose options lists a category of the list of irreversible actions,
-# and a decision that signs, is irreversible; beyond the list its author judges by the criteria. A decision's
-# 回复期限 is the sender's wish only: nothing happens when it passes (a request's is its deadline, written
-# into 截止时间).
+# A decision package also says how it ends (the researcher, 2026-11-16 and 2026-12-18).
+# 可逆性: 可逆, or 不可逆 with the criteria it meets (不可逆（判据 2）). 默认动作 (named for an expiry until 1.2.0):
+# the option of the table a reversible decision goes by, which decides it as it is registered; 等研究员 for one
+# the researcher decides himself: an irreversible one, one he carries out (or has something to do by hand), one
+# that signs, and, by its author's judgement that no check can make, one that changes scope, success criteria,
+# frozen items or the organisation's rules and one that is a choice among directions that all make sense. A
+# reversible one may say 等研究员 for that reason; nothing else marks it. 无 for one the researcher decided in a
+# talk, which never waits. A decision one of whose options lists a category of the list of irreversible
+# actions, and a decision that signs, is irreversible; beyond the list its author judges by the criteria. A decision's
+# 回复期限 is the sender's wish only: nothing happens when it passes (a request's is its deadline: a 同序列需求's is
+# written into 截止时间, a 跨序列需求's receiver gives its own at 接单).
 # The options table's last column, 不可逆的动作, says what of the list an option does: its categories, each
 # with a note if wanted (特权应用：启动 Docker Desktop), 无 when none. 冻结的动作 lists what nobody does while
 # the decision waits, a line each, a category or a sentence. Neither is matched against commands by any
 # hook (1.0.6: the column was 要放行的不可逆动作 until then, and what it listed was released to a hook), so a
 # note is free text; the rules, the line every pool session is shown each turn and this check keep them.
 REVERSIBILITY = "可逆性"
-DEFAULT_ACTION = "到期默认动作"
+# 1.2.0 (problem 60): what undoing a decision costs, against the list's threshold on criteria 1 and 4. A decision of
+# the queue that is reversible, or irreversible by those criteria alone, writes it; 估不准 is irreversible.
+UNDO_COST = "撤销成本"
+UNDO_COST_HOW = "写“约 X 美元、Y 小时”，估不准写“估不准”"
+UNDO_COST_TEXT = re.compile(r"^约?\s*(\d+(?:\.\d+)?)\s*美元\s*[、，,]\s*(\d+(?:\.\d+)?)\s*小时(?:[（(].*[）)])?$")
+CANNOT_TELL = "估不准"
+# 1.2.0 (problem 65): what a sequence settles within its authority goes into no work item. Every delivery, of either
+# relation, lists it in a section: a table, a decision a row, with why and what undoing it costs (约 X 美元、Y 小时, or
+# 估不准), 无 when there is none. The router merges the rows into the 近期变化 of the research task's status block,
+# tagged with the sequence; the comms lead's weekly report sums them up. A row over the threshold, or 估不准, should
+# have gone to the researcher first; made by the time it is listed, it passes with a notice, and the router marks it
+# and tells the entry (算法, 12-17: stopping the delivery undoes nothing).
+MADE = "授权内已做的决定"
+MADE_COLUMNS = ["决定", "理由", UNDO_COST]
+MADE_HOW = "写成表，一个决定一行，三列：决定、理由、撤销成本（%s）；没有写“%s”" % (UNDO_COST_HOW, NOTHING)
+DEFAULT_ACTION = "默认动作"
 WAIT = "等研究员"
 IRREVERSIBLE_COLUMN = "不可逆的动作"
 FORMER_COLUMN = "要放行的不可逆动作"          # the column's name in 1.0.4 and 1.0.5
 OPTIONS = "选项"
 FROZEN = "冻结的动作"
 SIGNED = "待签版本"
+# 1.2.0 (problems 63, 64): a decision that sends a research task back to a step it has finished says so in a
+# section 回退, three lines: 退到 (the step), 为什么, and 不重做的步骤, below which the steps after it whose output
+# stands are listed a line each, in the order of the flow. A listed 正式运行 names the run it keeps and the versions
+# that run used before the change, for the researcher to see when he approves. Registration keeps the section in
+# the decision's receipt; `workitem.py rollback` goes by it (which steps are cleared, where the task fast-forwards
+# to), and checks there what needs the flow: the names, and that the listed steps follow on from the one gone back to.
+ROLLBACK = "回退"
+ROLLBACK_TO, ROLLBACK_WHY, ROLLBACK_KEEP = "退到", "为什么", "不重做的步骤"
+FORMAL_RUN = "正式运行"
+RUN_KEPT = ("运行 ID", "评测集版本", "评测协议", "规格版本")
+# The quotes step_name drops around a name in the section.
+NAME_QUOTES = "“”\"「」『』‘’'"
+ROLLBACK_HOW = ("写三行：“- 退到：<节点名>”“- 为什么：<一句话>”“- 不重做的步骤：”，不重做的步骤在它下面一步一行，"
+                "从退到的下一步起按流程的顺序列，都要重做的写“无”")
 # Sections a decision package has to fill: 无 when there is nothing, never left empty.
 NEW_SECTIONS = {
     "没有列入的选项": "写已知但没列进选项表的做法，每个写不列的原因",
     "约束的出处": "写限定选项的约束出自哪份文件、谁定的、研究员确认过没有",
     "已发生的偏向性工作": "写已经做了、偏向某个选项的工作和投入",
     FROZEN: "写决策待定期间谁都不做的动作，一条一行：不可逆事项清单里的类别（可以带一句说明），或者一句话描述",
+    ROLLBACK: "研究任务要退回已经确认的一步时，写退到哪一步、为什么和不重做的步骤",
 }
 # 结论清单 (the researcher, 2026-11-21). A decision package carries what was settled before it as context: the
 # section 已有的决定和结论, written by `ledger.py settled … --into <草稿>` and never by hand. It opens with a line
@@ -741,8 +811,8 @@ SAYS_WAIT = re.compile(r"等研究员(?:$|[\s（(，,。.；;：:、])")
 SAYS_REVERSIBLE = re.compile(r"可逆(?:$|[\s（(，,。.；;：:])")
 VERSION_HOW = "写“第 1 版（YYYY-MM-DD）”；已经登记的包要改，写上一版加 1，自己用 docs.py revise 换主文档"
 VERSION_HOW_DELIVERY = "写“第 1 版（YYYY-MM-DD）”；交付包改了，版本号加 1，用 docs.py upload 重新交"
-DEFAULT_HOW = ("可逆的写到期按哪个选项办（选项表第一列的名字）；不可逆的、执行方是研究员或者研究员要亲手做事的写“%s”；"
-               "研究员主动发起的写“无”" % WAIT)
+DEFAULT_HOW = ("写选项表第一列的一个名字，照它办；这五种写“%s”：不可逆的，执行方是研究员或者要研究员亲手做事的，用来签字的，"
+               "改范围、成功标准、冻结项或组织规则的，要研究员在几个说得通的方向里挑的；研究员主动发起的写“无”" % WAIT)
 
 
 def real_date(y, m, d):
@@ -911,22 +981,97 @@ def read_frozen(spec, section):
 
 
 def match_option(value, options):
-    """The options a 到期默认动作 line names: the names written in it, a name inside a longer one left out."""
+    """The options a 默认动作 line names: the names written in it, a name inside a longer one left out."""
     hits = [o["name"] for o in options if o["name"] and o["name"] in value]
     return [n for n in hits if not any(n != m and n in m for m in hits)]
+
+
+def read_rollback(section):
+    """({to, why, keep}, errors) of a decision package's 回退 section: the step gone back to, why, and the names of the
+    steps not done again in the order written; (None, []) when the section says 无, or is empty or missing (the
+    section checks say so). Names are read by step_name; a lone 无 below 不重做的步骤 is nothing. A listed 正式运行
+    has to name its run IDs and the versions it used (RUN_KEPT), the note after it beginning with or without a ：:
+    its line goes no further than this check, the receipt keeps the names only."""
+    if section is None or empty_text(section) or SAYS_NOTHING.match(section.strip()):
+        return None, []
+    values, keep, errors, listing, nothing = {}, [], [], False, False
+    for line in section.splitlines():
+        text = re.sub(r"^\s*(?:[-*+]|\d+[.、)）])\s*", "", line).strip()
+        if not text:
+            continue
+        m = re.match(r"(%s|%s|%s)\s*[：:]\s*(.*)$" % (ROLLBACK_TO, ROLLBACK_WHY, ROLLBACK_KEEP), text)
+        if m and m.group(1) not in values:
+            values[m.group(1)] = m.group(2).strip()
+            listing = m.group(1) == ROLLBACK_KEEP
+            continue
+        if not listing:
+            errors.append("“%s”一节的“%s”认不出：%s" % (ROLLBACK, text, ROLLBACK_HOW))
+            continue
+        if SAYS_NOTHING.match(text):
+            nothing = True
+            continue
+        step, note = step_name(text)
+        if step != FORMAL_RUN and step.startswith(FORMAL_RUN):       # 正式运行 运行 ID …, without a ：
+            step, note = FORMAL_RUN, step[len(FORMAL_RUN):] + note
+        if step in keep:
+            errors.append("%s里“%s”写了两次" % (ROLLBACK_KEEP, step))
+            continue
+        keep.append(step)
+        if step == FORMAL_RUN:
+            errors += run_kept_errors(note)
+    for key in (ROLLBACK_TO, ROLLBACK_WHY, ROLLBACK_KEEP):
+        value = values.get(key)
+        if value is None or key != ROLLBACK_KEEP and (not value or placeholder(value)):
+            errors.append("“%s”一节没写“%s”：%s" % (ROLLBACK, key, ROLLBACK_HOW))
+    inline = values.get(ROLLBACK_KEEP) or ""
+    if inline and not (SAYS_NOTHING.match(inline) and not keep):
+        errors.append("“%s”一步一行，写在它下面，比如“  - 代码编写”；都要重做的写“%s”" % (ROLLBACK_KEEP, NOTHING))
+    elif nothing and keep:
+        errors.append("%s里既列了步骤又写了“%s”：都要重做的只写“%s”，有不重做的就只列步骤" % (ROLLBACK_KEEP, NOTHING, NOTHING))
+    to = step_name(values.get(ROLLBACK_TO) or "")[0]
+    if to in keep:
+        errors.append("退到的“%s”改完再确认，不写进%s" % (to, ROLLBACK_KEEP))
+    return {"to": to, "why": values.get(ROLLBACK_WHY) or "", "keep": keep}, errors
+
+
+def step_name(text):
+    """(name, the rest) of a step as the 回退 section writes it: the name up to the first ：or （, with the quotes
+    around it dropped, as in “方案完善”（第 4 步）."""
+    name, rest = (re.split(r"[：:（(]", text, 1) + [""])[:2]
+    return name.strip().strip(NAME_QUOTES).strip(), rest
+
+
+def run_kept_errors(note):
+    """What a listed 正式运行 leaves out of RUN_KEPT, as errors: each name followed, after at most a ：, 是, 为 or 用的,
+    by its value (运行 ID run-0005, 评测协议 v1, 评测协议第 1 版)."""
+    absent, unread = [], []
+    for k in RUN_KEPT:
+        key = re.escape(k).replace(r"\ ", r"\s*")
+        if not re.search(key, note):
+            absent.append(k)
+        elif not re.search(key + r"\s*(?:[：:]|用的是|用的|是|为|用)?\s*(?:第\s*)?[A-Za-z0-9]", note):
+            unread.append(k)
+    if not absent and not unread:
+        return []
+    said = ["少了%s" % "、".join(absent)] if absent else []
+    said += ["认不出%s后面写的值，名字后面直接写，比如“评测协议 v1”“评测协议第 1 版”" % "、".join(unread)] if unread else []
+    return ["%s列了“%s”，那一行要写明原来那次运行的运行 ID，和它用的改动之前的评测集版本、评测协议、规格版本，"
+            "比如“%s：运行 ID run-0005；改动之前的评测集版本 evalset-v1、评测协议 v1、规格版本 v2”；现在%s" % (
+                ROLLBACK_KEEP, FORMAL_RUN, FORMAL_RUN, "；".join(said))]
 
 
 def decision_parts(spec, text, header=None):
     """What a decision package says about how it may end, read: (parts, errors, warnings).
 
-    parts: version; reversible (True, False or None when unreadable) and criteria; default (the 到期默认动作
-    line as written) and default_option (the option it names, for a reversible one); options [{name,
-    approach, irreversible}] (None without a table); frozen [items of read_frozen]; signing (待签版本 names what
-    is signed). errors: what the package check sends back. A missing line or section is left to the header
-    and section checks; a rule that needs a line that is wrong waits until that line is right. The list of
-    irreversible actions is the floor: a decision one of whose options lists a category of it, and one that
-    signs, has to say 不可逆; whether anything beyond the list is reversible is its author's judgement by the
-    criteria. warnings: none at present."""
+    parts: version; reversible (True, False or None when unreadable) and criteria; default (the 默认动作
+    line as written) and default_option (the option it names, for a reversible one; None for 等研究员);
+    options [{name, approach, irreversible}] (None without a table); frozen [items of read_frozen]; signing
+    (待签版本 names what is signed); rollback ({to, why, keep} of read_rollback, None without one). errors: what
+    the package check sends back. A missing line or section is left to the header and section checks; a rule
+    that needs a line that is wrong waits until that line is right. The list of irreversible actions is the
+    floor: a decision one of whose options lists a category of it, and one that signs, has to say 不可逆;
+    whether anything beyond the list is reversible is its author's judgement by the criteria. warnings: none
+    at present."""
     header = header if header is not None else {}
     errors, warnings = [], []
     channel = (header.get("渠道") or "").strip()
@@ -956,14 +1101,20 @@ def decision_parts(spec, text, header=None):
         if sec is not None and empty_text(sec):
             errors.append("栏目“%s”是空的：%s；没有写“无”" % (name, what))
     frozen = read_frozen(spec, section_of(text, FROZEN) or "")
+    rollback, more = read_rollback(section_of(text, ROLLBACK))
+    errors += more
     signed = section_of(text, SIGNED)
     signing = signed is not None and not empty_text(signed) and not SAYS_NOTHING.match(signed)
-    listing = [o for o in options or [] if o["irreversible"]]
+    cats = {c["id"]: {str(n) for n in c["criteria"]} for c in spec.irreversible_categories()}
+    threshold = spec.irreversible().get("threshold") or {}
+    by_cost = {str(n) for n in threshold.get("criteria") or []}
+    listing = [o for o in options or [] if any(not cats.get(r.get("category"), set()) <= by_cost for r in o["irreversible"])]
     if reversible is True and listing:
         errors.append("选项%s列了不可逆事项清单里的类别，包头“%s”要写不可逆，并写判据号" % (
             "、".join("“%s”（%s）" % (o["name"], "；".join(r["text"] for r in o["irreversible"])) for o in listing), REVERSIBILITY))
     if reversible is True and signing:
-        errors.append("这条决策用来签字（“%s”写了要签的版本），包头“%s”要写不可逆：签字关不走到期默认" % (SIGNED, REVERSIBILITY))
+        errors.append("这条决策用来签字（“%s”写了要签的版本），包头“%s”要写不可逆：签字关不按默认动作办" % (SIGNED, REVERSIBILITY))
+    errors += undo_cost_errors(header, queue, reversible, criteria, signing, threshold, by_cost)
     default, default_option = header.get(DEFAULT_ACTION), None
     if default == "":
         errors.append("包头“%s”没写内容：%s" % (DEFAULT_ACTION, DEFAULT_HOW))
@@ -978,30 +1129,103 @@ def decision_parts(spec, text, header=None):
         wait, nothing = bool(SAYS_WAIT.match(default)), bool(SAYS_NOTHING.match(default))
         if talk:
             if not nothing:
-                errors.append("研究员主动发起的决策已经定了，不会到期：包头“%s”写“无”" % DEFAULT_ACTION)
+                errors.append("研究员主动发起的决策已经定了：包头“%s”写“无”" % DEFAULT_ACTION)
         elif nothing:
             errors.append("决策队列的决策包，“%s”不写“无”：%s" % (DEFAULT_ACTION, DEFAULT_HOW))
         elif wait:
-            if reversible is True and who and who != RESEARCHER and nothing_to_do:
-                errors.append("可逆的决策到期按包头的到期默认动作办：包头“%s”写选项表里的一个选项%s，不写“%s”" % (
-                    DEFAULT_ACTION, "（%s）" % "、".join(o["name"] for o in options) if options else "", WAIT))
+            pass        # right for any decision of the queue; on a reversible one it marks a choice among directions
         elif reversible is False:
-            errors.append("可逆性是不可逆，包头“%s”就要写“%s”：不可逆的决策到期只能等研究员" % (DEFAULT_ACTION, WAIT))
+            errors.append("可逆性是不可逆，包头“%s”就要写“%s”：不可逆的决策等研究员定" % (DEFAULT_ACTION, WAIT))
         elif hands:
-            errors.append("%s，包头“%s”就要写“%s”：到期只能等研究员，不走到期默认" % (
+            errors.append("%s，包头“%s”就要写“%s”：要他动手的决策等他定" % (
                 "执行方是研究员" if who == RESEARCHER else "研究员要亲手做事", DEFAULT_ACTION, WAIT))
         elif options and not option_errors:
             hits = match_option(default, options)
             if len(hits) == 1:
                 default_option = hits[0]
             else:
-                errors.append("包头“%s”写的“%s”%s：写选项表第一列的名字之一（%s）" % (
+                errors.append("包头“%s”写的“%s”%s：写选项表第一列的名字之一（%s），或者写“%s”" % (
                     DEFAULT_ACTION, default, "写了不止一个选项" if hits else "不是选项表里的选项",
-                    "、".join(o["name"] for o in options)))
+                    "、".join(o["name"] for o in options), WAIT))
     parts = {"version": version_of(header.get(VERSION)), "reversible": reversible, "criteria": criteria,
              "default": default, "default_option": default_option, "options": options, "frozen": frozen,
-             "signing": signing}
+             "signing": signing, "rollback": rollback}
     return parts, errors, warnings
+
+
+def undo_cost_errors(header, queue, reversible, criteria, signing, threshold, by_cost):
+    """The line 撤销成本 against the threshold (1.2.0): asked of a decision of the queue that is reversible, or
+    irreversible by the criteria the threshold is for and no other, and not one that signs. Over the threshold is
+    irreversible, on it reversible; 估不准 is irreversible. Elsewhere the line may be left out; written, it is read."""
+    raw = header.get(UNDO_COST)
+    cost = None
+    if raw is not None and raw != CANNOT_TELL:
+        m = UNDO_COST_TEXT.match(raw)
+        if not m:
+            return ["包头“%s”写的是“%s”：%s" % (UNDO_COST, raw, UNDO_COST_HOW)]
+        cost = (float(m.group(1)), float(m.group(2)))
+    if not queue or reversible is None or signing:
+        return []
+    limit = "%s 美元、%s 小时" % (threshold.get("usd"), threshold.get("hours"))
+    said = lambda c: "%s 美元、%s 小时" % tuple(("%g" % x) for x in c)
+    over = cost is not None and over_threshold(cost, threshold)
+    if reversible is True:
+        if raw is None:
+            return ["决策队列里可逆的决策包要写一行“%s：约 X 美元、Y 小时”：撤销或者照另一个选项重做要花的钱和机器时间，估不准写“%s”" % (UNDO_COST, CANNOT_TELL)]
+        if raw == CANNOT_TELL:
+            return ["撤销成本估不准的按不可逆：包头“%s”写不可逆（判据 1 或 4），“%s”写“%s”" % (REVERSIBILITY, DEFAULT_ACTION, WAIT)]
+        if over:
+            return ["撤销成本约 %s，超过门槛（%s）：包头“%s”写不可逆（判据 1 或 4），“%s”写“%s”" % (
+                said(cost), limit, REVERSIBILITY, DEFAULT_ACTION, WAIT)]
+        return []
+    if not criteria or not {str(n) for n in criteria} <= by_cost:
+        return []
+    if raw is None:
+        return ["只因判据 1 或 4 写不可逆的决策包要写一行“%s：约 X 美元、Y 小时”：超过门槛（%s），或者写“%s”" % (UNDO_COST, limit, CANNOT_TELL)]
+    if cost is not None and not over:
+        return ["撤销成本约 %s，在门槛以内（%s）算可逆：只因判据 1 或 4 的，包头“%s”写可逆" % (said(cost), limit, REVERSIBILITY)]
+    return []
+
+
+def over_threshold(cost, threshold):
+    """Whether a 撤销成本 (美元, 小时) is over the list's threshold: either number above its own. Exactly on it is
+    reversible."""
+    return cost[0] > threshold.get("usd", 0) or cost[1] > threshold.get("hours", 0)
+
+
+def made_check(section, threshold):
+    """(errors, notices) of a delivery's 授权内已做的决定 (1.2.0): it says 无, or holds a table with the columns
+    MADE_COLUMNS and a row a decision, every cell filled, the cost written 约 X 美元、Y 小时 or 估不准. A missing
+    section is left to the section check. A row over the threshold, or 估不准, is no error: it should have gone to
+    the researcher first, but it is made by now (算法, 12-17); a notice says so, a line a row."""
+    if section is None or SAYS_NOTHING.match(section.strip()):
+        return [], []
+    if empty_text(section):
+        return ["栏目“%s”是空的：%s" % (MADE, MADE_HOW)], []
+    table = first_table(section)
+    if table is None:
+        return ["“%s”%s" % (MADE, MADE_HOW)], []
+    head, rows = table
+    if head != MADE_COLUMNS:
+        return ["“%s”的表头照模板写三列：%s" % (MADE, "、".join(MADE_COLUMNS))], []
+    if not rows:
+        return ["“%s”的表里一个决定也没写：没有决定的，整节只写“%s”" % (MADE, NOTHING)], []
+    errors, notices = [], []
+    limit = "%s 美元、%s 小时" % (threshold.get("usd"), threshold.get("hours"))
+    for n, row in enumerate(rows, 1):
+        cells = dict(zip(MADE_COLUMNS, row + [""] * len(MADE_COLUMNS)))
+        missing = [c for c in MADE_COLUMNS if empty_text(cells[c])]
+        cost = cells[UNDO_COST]
+        m = UNDO_COST_TEXT.match(cost)
+        if missing:
+            errors.append("“%s”第 %d 条没写%s" % (MADE, n, "、".join(missing)))
+        elif cost == CANNOT_TELL:
+            notices.append("“%s”第 %d 条估不准，按规则该先交研究员定" % (MADE, n))
+        elif not m:
+            errors.append("“%s”第 %d 条的%s写的是“%s”：%s" % (MADE, n, UNDO_COST, cost, UNDO_COST_HOW))
+        elif over_threshold((float(m.group(1)), float(m.group(2))), threshold):
+            notices.append("“%s”第 %d 条超过门槛（%s），按规则该先交研究员定" % (MADE, n, limit))
+    return errors, notices
 
 
 def read_superseded(value):
@@ -1207,6 +1431,9 @@ def lint_text(spec, text):
     if bad:
         errors.append("包头“回复期限”写的 %s 不是存在的日期：写存在的日期 YYYY-MM-DD，或者写“无”%s" % (
             "、".join(bad), "；决策包的回复期限只作参考" if pid == "decision" else ""))
+    task = header.get("所属研究任务")              # 1.2.0: 无 hangs a package under none; 暂无 and the like would read as no line
+    if task and OTHER_NOTHING.match(task):
+        errors.append("包头“所属研究任务”写的是“%s”：不挂研究任务的只写“%s”，挂的写“#<研究任务 ID>”" % (task, NOTHING))
     if pid == "decision":
         errors += decision_errors(spec, header)
         _, more, warned = decision_parts(spec, text, header)
@@ -1235,6 +1462,10 @@ def lint_text(spec, text):
                 errors.append("栏目“%s”在%s关系下不写，整节删掉" % (h, relation))
             else:
                 errors.append("模板里没有栏目“%s”，不临时加栏目" % h)
+    if pid == "delivery":
+        more, notices = made_check(section_of(text, MADE), spec.irreversible().get("threshold") or {})
+        errors += more
+        warnings += notices
     if pid == "request" and relation in (spec.term("rel", "assign"), spec.term("rel", "cross")):
         m = re.search(r"\n## 方法\n(.*?)(?:\n## |\Z)", text, re.S)
         # 1.1.0: the method of a 下发 request is the plan its +0 hands in; packages written before say 由接收方决定

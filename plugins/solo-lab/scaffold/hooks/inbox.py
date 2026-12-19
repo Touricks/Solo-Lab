@@ -22,7 +22,10 @@ The hook also:
   went into the decision queue (1.1.0: the router carries it on once the scribe
   has registered it; its receipt in .solo-lab/packages/sent/ says type decision and queue
   true), it mentions that decision this once, and may ask about it in the wrap-up
-  when it jumps the queue (urgent: ask_ok is set to its ID). The mention is
+  when it jumps the queue (urgent: ask_ok is set to its ID). One its 默认动作
+  settled as it was registered (1.2.0: the receipt's decided_by is
+  pool.AT_REGISTRATION) is mentioned as carried out, with how the researcher
+  overturns it, and never asked about. The mention is
   logged as decision_announced in .claude/logs/dispatch.jsonl, so a later message
   about the same decision mentions nothing;
 - when the researcher writes to the entry with no earlier message of theirs on
@@ -30,25 +33,16 @@ The hook also:
   to list after its answer the decisions waiting on the researcher (`ledger.py
   query queue`: to be decided, or decided and carried out by the researcher, not
   archived yet), each with who carries it out and what the researcher must do by
-  hand, a revised one with its version, those past their expiry that keep waiting
-  first, and the refill requests after them (they are no decisions). A register
+  hand, a revised one with its version, and the refill requests after them (they
+  are no decisions). A register
   receipt for a decision that was revised (its receipt has revisions) is no
   registration: a revision is never mentioned to the researcher;
 - reads the local decision state .claude/state/gates.json (ledger.py writes it,
   this hook only reads it): every pool session gets one line a turn with what the
   decisions still waiting freeze (1.0.4). No hook stops those actions (1.0.6): the
-  line and the rules are what keeps them, and the line says so. The router (1.1.0;
-  until then the entry) gets, in every turn, a line for each waiting decision that
-  takes its default, and the entry one for each that keeps waiting, once past its
-  expiry time, which is its
-  registration plus the expiry time in .solo-lab/org/decisions.md, worked out here as ledger.py
-  works it out (pool.expiry_hours, pool.expires_at): a reversible one that may take
-  its default (pool.takes_default) is to be confirmed by the scribe with `workitem.py
-  confirm <ID> --by 到期默认`, who then tells the decision's 执行方 to act on the
-  default; any other one, also one that was decided once and rolled back to 待决定,
-  keeps waiting, comes first when the researcher next talks, and is not pushed to
-  the researcher. At most MAX_DUE such lines a turn; in the turn that opens a
-  session the role text takes what they leave;
+  line and the rules are what keeps them, and the line says so. No decision expires
+  (1.2.0): one its 默认动作 settles is decided as it is registered, any other waits
+  for the researcher, and nobody is reminded of how long;
 - turns the researcher's opening line in a new top-level session
   ("认领 <+1 角色>（会话名 …）", also after <system-reminder> blocks) into a claim
   and injects the role text;
@@ -162,6 +156,10 @@ ENTRY_WOKEN = ("本轮由其他 agent 会话叫醒%s，研究员多半不在。�
 POOL_WOKEN = "本轮由其他 agent 会话叫醒%s：不向研究员提问，要拍板的事照规则写进包里；收尾里的提问会被 hook 去掉。"
 QUEUED = "本轮有待定决策 #%s 转到你这里：在这一行状态里提一次，写事项、选项一句话、执行方、要研究员亲手做的事（包头写了的话）和主文档链接，不超过 3 行。"
 URGENT = "它是插队的：本轮可以在收尾里问研究员一次。"
+# 1.2.0 (D1): a decision its 默认动作 settled as it was registered is carried out already; the researcher hears of it
+# once and may overturn it by saying so (the entry hands his words to the router, which has it rolled back)
+EXECUTED = ("本轮转来的决策 %s 登记时已按默认动作执行：在这一行状态里提一次，写事项、执行的选项、撤销成本（主文档里写着）、执行方和主文档链接，"
+            "再写一句研究员想推翻直接说，不超过 3 行；不问研究员。")
 URGENT_AMONG = "其中 #%s 是插队的：本轮可以在收尾里问研究员一次。"
 # The app reports a session this one opened from the wrap-up as the model wrote it, before guard.py
 # took the question out (seen 2026-11-15).
@@ -187,7 +185,7 @@ SOURCE_SHOWN = 80                     # characters of the sender's title shown
 CROSS_TYPE = "cross_request"          # the contract's type, as a registration receipt names it
 CROSS_SECTION = "跨序列需求"            # the heading in a +1's role file (setup_core.CROSS)
 CROSS_ASSIGNED = ("#%(id)s 是跨序列需求，先接单再做：给%(scribe)s发【%(request)s】，写“确认节点：#%(id)s，由 %(me)s 提出”"
-                  "和三项必填（需求复述、承接范围、预计交付时间）；拿到【%(receipt)s】后用【%(notice)s #%(id)s】把这三项告诉发来的会话%(sender)s。"
+                  "和三项必填（需求复述、承接范围、截止时间）；拿到【%(receipt)s】后用【%(notice)s #%(id)s】把这三项告诉发来的会话%(sender)s。"
                   "不接：请书记员“回滚节点：#%(id)s 退回到 提出”并写原因，再告诉发来的会话。已经接过单的不用再接。"
                   "做之前读 .claude/agents/%(role)s.md 的“%(section)s”一节。")
 # The local decision state ledger.py keeps (1.0.4): the decisions still waiting, with what each of them freezes.
@@ -196,11 +194,6 @@ FROZEN = "待定决策冻结的动作，决策定下以前谁都不做（hook �
 FROZEN_SHOWN = 700                    # characters of the frozen line at most
 RETURNED = "签字退回，到研究任务 #%s 的签字决策批准为止"
 MORE_FROZEN = "……（全文看 python3.12 -I .claude/solo-lab/bin/ledger.py query queue 列的决策包）"
-DUE_DEFAULT = "#%s 已到期：请书记员按到期默认确认（workitem.py confirm %s --by 到期默认），书记员确认后通知执行方 %s 照到期默认动作办（%s），再告诉入口一声；已经请过的不再请。"
-MAX_DUE = 5                           # lines about decisions past their expiry, at most, a turn
-MORE_DUE = "另有 %d 条已到期的待定决策，见 python3.12 -I .claude/solo-lab/bin/ledger.py query queue。"
-DUE_WAIT = "#%s 已到期，继续等，研究员来谈时排在最前；不推给研究员，不提醒截止。"
-WAITING_FIRST = "已经到期、继续等研究员的决策（%s）排在清单最前，不提截止。"
 
 
 def queued_decision(root, item_id):
@@ -229,8 +222,8 @@ def announced(root, item_id):
 
 def cross_assigned(root, policy, msg, me):
     """What a +1 of a sequence is told when a 跨序列需求 is handed to it: msg is a 【委托 #ID】 addressed to me, and
-    the item's registration receipt says it is one. None for any other item (a 反馈 handed to 运营 +1 for its
-    导师意见对照 is none) and any other session: the entry's role file has no such section."""
+    the item's registration receipt says it is one. None for any other item and any other session: the entry's
+    role file has no such section."""
     mine = policy["agents"].get(me["role"]) or {}
     if mine.get("rank") != 1 or me["role"] == policy.get("entry_role"):
         return None
@@ -245,38 +238,46 @@ def cross_assigned(root, policy, msg, me):
         "receipt": names.get("register_receipt", "register_receipt"), "notice": names.get("notice", "notice")}
 
 
+def executed(rec):
+    """Was this decision settled by its 默认动作 as it was registered? A rollback to 待决定 takes decided_by off again."""
+    return rec.get("decided_by") == pool.AT_REGISTRATION
+
+
 def woken_text(source, entry, fresh=()):
     """A turn another agent session started: nobody to ask. The entry also mentions, this once, the
     decisions the router carried to it in this turn (fresh: (ID, receipt) each), and may ask about
-    one that jumps the queue. The report of a session this one opened may still say it waits on the researcher."""
+    one that jumps the queue; one carried out as it was registered is mentioned as such, and never asked about.
+    The report of a session this one opened may still say it waits on the researcher."""
     sender = "（来自 %s）" % source[:SOURCE_SHOWN] if source else ""
     side = SIDE_REPORT if source == pool.FROM_MY_SESSIONS else ""
     if not entry:
         return POOL_WOKEN % sender + side
     text = ENTRY_WOKEN % sender + side
-    if fresh:
-        text += QUEUED % "、#".join(str(item) for item, _ in fresh)
-        urgent = [str(item) for item, rec in fresh if rec.get("urgent") is True]
+    waiting = [(item, rec) for item, rec in fresh if not executed(rec)]
+    if waiting:
+        text += QUEUED % "、#".join(str(item) for item, _ in waiting)
+        urgent = [str(item) for item, rec in waiting if rec.get("urgent") is True]
         if urgent:
-            text += URGENT if len(fresh) == 1 else URGENT_AMONG % "、#".join(urgent)
+            text += URGENT if len(waiting) == 1 else URGENT_AMONG % "、#".join(urgent)
+    done = [(item, rec) for item, rec in fresh if executed(rec)]
+    if done:
+        text += EXECUTED % "、".join("#%s（选项“%s”）" % (item, rec.get("option") or "包头写的默认动作") for item, rec in done)
     return text
 
 
-def back_text(prev, at, waiting=()):
+def back_text(prev, at):
     """The entry, in a turn the researcher started: their first message on record in this session, or
-    the first after pool.FOCUS_IDLE or more, asks for what waits on them, the decisions past their expiry
-    that keep waiting (waiting: IDs) first. None for any other message.
+    the first after pool.FOCUS_IDLE or more, asks for what waits on them. None for any other message.
     A session from before 1.0.3 has no researcher_at either, so the text does not say it is the first."""
-    first = WAITING_FIRST % "、".join("#%s" % i for i in waiting) if waiting else ""
     last = pool.parse_time(prev.get("researcher_at"))
     if last is None:
-        return FIRST_TALK + LIST_DUE + first
+        return FIRST_TALK + LIST_DUE
     if last.tzinfo is None:
         last = last.astimezone()
     gap = at - last
     if gap < pool.FOCUS_IDLE:
         return None
-    return BACK_AFTER % int(gap.total_seconds() // 60) + LIST_DUE + first
+    return BACK_AFTER % int(gap.total_seconds() // 60) + LIST_DUE
 
 
 def load_pending(root, key="pending", since="registered_at"):
@@ -315,37 +316,6 @@ def frozen_text(pending, returned=None):
     if len(text) > FROZEN_SHOWN:
         text = text[:FROZEN_SHOWN - len(MORE_FROZEN)] + MORE_FROZEN
     return text
-
-
-def expired(pending, at, hours):
-    """The decisions still waiting whose expiry time has come: their registration plus hours, the expiry
-    time .solo-lab/org/decisions.md states now (pool.expiry_hours). ledger.py works it out the same way, so what the
-    entry is told and what `confirm --by 到期默认` accepts agree, also right after the researcher changed
-    the time."""
-    out = []
-    for item_id, entry in pending.items():
-        due = pool.expires_at(entry, hours)
-        if due is not None and at >= due:
-            out.append((item_id, entry))
-    return out
-
-
-def due_text(item_id, entry):
-    """What the entry does about a decision past its expiry time: a reversible one that may take its
-    default is confirmed by the scribe with it; any other one, also one decided once and rolled back to
-    待决定, keeps waiting for the researcher."""
-    if pool.takes_default(entry):
-        return DUE_DEFAULT % (item_id, item_id, entry.get("executor") or "（包头写的执行方）",
-                              entry.get("default_option") or entry.get("default") or "包头写的选项")
-    return DUE_WAIT % item_id
-
-
-def due_lines(due):
-    """The lines about the decisions past their expiry, MAX_DUE at most, then how many more there are."""
-    lines = [due_text(i, e) for i, e in due[:MAX_DUE]]
-    if len(due) > MAX_DUE:
-        lines.append(MORE_DUE % (len(due) - MAX_DUE))
-    return "\n".join(lines)
 
 
 def pool_prompt(data, policy, root):
@@ -401,7 +371,7 @@ def pool_prompt(data, policy, root):
             # a later receipt for it, or a revision: nothing new for the researcher
             if rec and not announced(root, item) and not rec.get("revisions") and item not in [i for i, _ in fresh]:
                 fresh.append((item, rec))
-    ask_ok = next((item for item, rec in fresh if rec.get("urgent") is True), None)
+    ask_ok = next((item for item, rec in fresh if rec.get("urgent") is True and not executed(rec)), None)
     at = pool.now()
     stamp = pool.stamp(at)
 
@@ -427,16 +397,13 @@ def pool_prompt(data, policy, root):
     me = who.claim
     pending = load_pending(root)
     hub = who.role == policy.get("router_role")
-    due = expired(pending, at, pool.expiry_hours(root)[0]) if (entry or hub) and pending else []
-    # 1.1.0: the router has the scribe confirm what takes its default; the entry only keeps the others first in its list
-    due = [(i, e) for i, e in due if pool.takes_default(e) == hub]
     if origin == "agent":
         parts.append(woken_text(source, entry, fresh))
         for item, rec in fresh:
             pool.log_event(root, {"event": "decision_announced", "id": item, "urgent": rec.get("urgent") is True,
                                   "seen_by": me["name"], "session_id": sid})
     elif origin == "researcher" and entry and not opened:
-        text = back_text(prev, at, [i for i, e in due if not pool.takes_default(e)])
+        text = back_text(prev, at)
         if text:
             parts.append(text)
     back = origin == "researcher"                   # the researcher typed this prompt
@@ -490,8 +457,6 @@ def pool_prompt(data, policy, root):
         first = cross_assigned(root, policy, msg, me) if taken else None
         if first:                                   # 1.1.8: a request from another sequence is taken on first
             parts.append(first)
-    if due:                                         # the router and the entry, every turn: decisions past their expiry time
-        parts.append(due_lines(due))
     frozen = frozen_text(pending, load_pending(root, "returned", "returned_at"))
     if frozen:                                      # every pool session, every turn
         parts.append(frozen)

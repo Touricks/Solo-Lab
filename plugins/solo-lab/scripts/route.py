@@ -2,8 +2,7 @@
 """Mechanical part of the routing: where a message or a package goes, and what the sessions did.
 
     route.py classify --text '<message>'      rows R1/R3 by work item ID or session name; else needs_router
-    route.py classify --draft <path>          rows R5/R6/R7 for a package handed back to the entry; a 反馈 the
-                                              entry wrote down is no package: who registers it, and what follows;
+    route.py classify --draft <path>          rows R5/R6/R7 for a package handed back to the entry;
                                               a package the entry wrote, or is to take on, goes by the router,
                                               and so does a delivery it wrote or one that is handed to it
     route.py audit                            the soft-rule hits, questions the hooks took out of turns
@@ -36,16 +35,14 @@ import ledger_core  # noqa: E402
 import pool  # noqa: E402
 import project_paths  # noqa: E402
 
-ID_RE = re.compile(r"#(\d{3,}(?:-\d{1,2}(?![\d-]))?)|(?<![\d-])(\d{9,12})(?!\d)")      # #2101; #2101-3, a task without a work item
+ID_RE = re.compile(r"#(\d{3,})|(?<![\d-])(\d{9,12})(?!\d)")      # #2101, or a bare ID as Feishu gives it
 SESSION_RE = re.compile(r"(?<![\w-])(%s)(?![\w-])" % pool.NAME_IN_TEXT)
 # guard.jsonl's agent_turn_gate: what guard.py did to a question in a turn another session woke
 AGENT_TURN_GATES = ("stripped", "denied", "allowed_urgent")
-FEEDBACK = "feedback"                  # the contract's type of a 反馈, as an item and a registration receipt name it
-ADVISOR = "导师"                       # how the 发出方 line of the advisor's feedback begins: 导师（研究员转述）
-CROSSREF = "导师意见对照"              # what 运营 +1 writes for each of them (1.1.8)
-COMMS = "comms"
 PMO = "pmo"                            # the entry's sequence: a request to 项目管理 +1 is the entry's to take on
-TAKEN_ON = "需求复述、承接范围、预计交付时间"      # what 接单 fills in on a 跨序列需求, by the fields' names (workitem.CROSS_TAKEN)
+TAKEN_ON = "需求复述、承接范围、截止时间"          # what 接单 fills in on a 跨序列需求, by the fields' names (workitem.CROSS_TAKEN)
+# 1.2.0 (D3): a decision package whose 默认动作 names an option is decided as it is registered (workitem.register)
+SETTLED = "默认动作写了选项的登记即执行，其余停在“待决定”"
 
 
 def role_of_session(spec, session):
@@ -74,51 +71,25 @@ def lead_name(spec, seq):
 
 
 # ------------------------------------------------------------- classify
-def to_entry(spec, root, item_id, state):
-    """Words about a 反馈 go to the entry, whatever the pool says of the item (1.1.8). The router hands the advisor's
-    feedback to 运营 +1 with 【委托 #ID】 for the 导师意见对照, and the hook that sees a 【委托】 makes its receiver the
-    item's session: without this the next thing the researcher said about the feedback went to 运营."""
-    entry = fixed_session(spec, root, orgspec.ENTRY)
-    return result(spec, "R1", "#%s 是反馈%s：反馈的登记和解析归入口，提到它的话转给入口 %s；写%s的会话只管对照，不接这条反馈的话" % (
-        item_id, state, entry, CROSSREF), work_item=item_id, session=entry, pool=pool_info(root, entry))
-
-
 def classify_text(spec, root, text, offline):
     rows = {r["id"]: r for r in spec.rules["routing"]}
     ids = [a or b for a, b in ID_RE.findall(text)]
     sessions = SESSION_RE.findall(text)
     for s in sessions:
-        m = re.match(r"[A-Za-z]+-[pP]0-(\d{3,}(?:-\d{1,2})?)$", s)   # Alg-p0-2101 names work item 2101; Alg-p0-01 is a pool slot
+        m = re.match(r"[A-Za-z]+-[pP]0-(\d{3,})$", s)   # Alg-p0-2101 names work item 2101; Alg-p0-01 is a pool slot
         if m and m.group(1) not in ids:
             ids.append(m.group(1))
     if ids or sessions:
         lg = None if offline else ledger_core.Ledger(root, "preview")
         for item_id in ids:
-            known = pool.registration_receipt(root, item_id).get("type")       # the local receipt: no lookup
             if lg is None:
-                if known == FEEDBACK:
-                    return to_entry(spec, root, item_id, "（离线，照本地的登记回执，没核对状态）")
                 return result(spec, "R1", "带工作项 ID #%s（离线，没核对是否存在）" % item_id, work_item=item_id)
-            if ledger_core.is_local(item_id):          # a closed task (执行): no work item, a local receipt
-                try:
-                    rec = ledger_core.local_task(lg, item_id)[1]
-                except ledger_core.LedgerError as e:
-                    return result(spec, "R3", "#%s 查不到：%s" % (item_id, str(e)[:120]), work_item=item_id)
-                if rec.get("state") == ledger_core.LOCAL_ACCEPTED:
-                    return result(spec, "R3", "#%s 已经验收，不能直接续上" % item_id, work_item=item_id)
-                owner = rec.get("receiver") or rec.get("by")
-                return result(spec, "R1", "#%s 是没建工作项的任务，状态“%s”" % (item_id, rec.get("state") or ledger_core.LOCAL_OPEN),
-                              work_item=item_id, session=owner, pool=pool_info(root, owner, item_id))
             try:
                 it = lg.item(item_id)
             except ledger_core.LedgerError as e:
                 return result(spec, "R3", "#%s 查不到：%s" % (item_id, str(e)[:120]), work_item=item_id)
             if it["state"] in ledger_core.closed_states(lg):
                 return result(spec, "R3", "#%s 已是“%s”，不能直接续上" % (item_id, it["state"]), work_item=item_id)
-            if FEEDBACK in (it["type"], known):
-                return to_entry(spec, root, item_id, "，状态“%s”" % it["state"])
-            seq_cn = lg.text_of(it, "sequence")
-            seq = next((s for s, cn, _ in spec.sequences() if cn == seq_cn), None)
             owner = lg.text_of(it, "owner_session")
             return result(spec, "R1", "#%s 存在，状态“%s”" % (item_id, it["state"]), work_item=item_id,
                           session=owner, pool=pool_info(root, owner, item_id))
@@ -150,8 +121,6 @@ def classify_draft(spec, root, path):
     errors, _ = orgspec.lint_text(spec, text)
     if errors:
         return {"row": None, "reason": "草稿没通过检查", "errors": errors, "action": "退回作者修改"}
-    if ledger_core.sheet_kind(path) == FEEDBACK:
-        return classify_feedback(spec, root, path)
     d = ledger_core.Draft(spec, path)
     to_seq = d.receiver_seq
     notice, decide = spec.term("msg", "notice"), spec.term("msg", "decide")
@@ -169,7 +138,7 @@ def classify_draft(spec, root, path):
                  else "书记员把决定内容发给执行方 %s，它照决定执行完，马上请书记员归档" % who)
         if d.header.get("渠道") == spec.term("channel", "researcher"):
             tell = "路由给“受影响的工作项”的负责会话发消息【%s #ID】，改状态包；显示“研究员在用”的改用 notify.py send 留言" % notice
-            settle = "确认“决定”这一步，填决定内容和决定人（登记请求写“由 研究员 提出”，带原话）；"
+            settle = "确认“决定”这一步，填决定内容（登记请求写“由 研究员 提出”，带原话）；"
             if mine:
                 return result(spec, "R6", "入口自己写的决策包，渠道是研究员主动发起", next_hop="pmo-router",
                               steps=[handed, "路由请书记员 register 后" + settle + back % notice, carry, tell])
@@ -178,19 +147,21 @@ def classify_draft(spec, root, path):
                                  "它请书记员 register 后" + settle +
                                  "拿到工作项 ID 后用 docs.py relink 写回文档，再用【%s #ID】告诉路由" % notice,
                                  carry, tell])
-        first = ([handed, "路由请书记员 register，停在“待决定”；" + back % decide] if mine else
-                 ["作者自己上传（%s），请书记员 register，停在“待决定”；拿到工作项 ID 后用 docs.py relink 写回文档" % upload,
+        first = ([handed, "路由请书记员 register（%s）；" % SETTLED + back % decide] if mine else
+                 ["作者自己上传（%s），请书记员 register（%s）；拿到工作项 ID 后用 docs.py relink 写回文档" % (upload, SETTLED),
                   "作者给路由发【%s #ID】，路由核对已登记，转告入口" % decide])
         return result(spec, "R5", "入口自己写的决策包，渠道是决策队列" if mine else "决策队列来的决策包", next_hop="pmo-router",
                       steps=first + [
                           "路由转来的那一轮，入口在状态里提一次：事项、选项一句话、执行方、要研究员亲手做的事（包头写了的话）、主文档链接；"
-                          "紧急程度为“插队”的，这一轮可以在收尾里问研究员一次",
+                          "紧急程度为“插队”的，这一轮可以在收尾里问研究员一次；登记即执行的，写执行了哪个选项、撤销成本和怎么推翻（说一声要推翻），不问研究员",
                           "研究员主动来谈时，入口连同其余待决定的决策和等研究员执行的决策列给他",
                           "研究员定了，入口把原话交给路由，路由请书记员确认“决定”这一步，决策到“待执行”；" + carry])
     route = next((r for r in spec.rules["package_routes"] if r["pkg"] == d.pid and (r["rel"] or None) == d.rel), None)
     if d.pid == "request" and d.rel == "cross":
         hop = "%s-p1" % to_seq if to_seq else None
-        check = "路由对照台账查重复和冲突：ledger.py query cross、ledger.py query open --sequence <承接序列>；所属研究任务冻结的字段和待定决策“冻结的动作”"
+        # a request under no research task (所属研究任务：无, 1.2.0) touches no task's frozen fields
+        check = "路由对照账本查重复和冲突：ledger.py query cross、ledger.py query open --sequence <承接序列>；%s待定决策“冻结的动作”" % (
+            "" if d.task_ref == orgspec.NOTHING else "所属研究任务冻结的字段和")
         register = "请书记员 register（“提出”随登记确认，停在待接单）"
         if mine:
             taker = "%s +%d %s" % (spec.term("seq", to_seq), orgspec.LEAD, lead_name(spec, to_seq)) if to_seq else "+%d" % orgspec.LEAD
@@ -233,32 +204,6 @@ def classify_draft(spec, root, path):
         return result(spec, None, "跨序列的%s不经过入口和路由：承接方自己上传答复（%s），请书记员填“交付包”字段、确认“执行”，"
                                   "再直接交付给发起方 +1" % (spec.pkg(d.pid), upload), next_hop=None)
     return result(spec, None, "序列内的%s不经过入口和路由，在本序列的上下级之间直接往来" % spec.pkg(d.pid), next_hop=None)
-
-
-def classify_feedback(spec, root, path):
-    """A 反馈 the entry wrote down and uploaded (1.1.8). It is no package: it has no 包类型, and until now this
-    command stopped on it with an error. No row of the routing table is its own: the scribe registers it, the
-    entry gets the work item's ID back, and when its sender is the advisor the router then has 运营 +1 write the
-    导师意见对照, once for a feedback. Parsing it stays the entry's."""
-    try:
-        d = ledger_core.Sheet(spec, path, FEEDBACK)
-        ledger_core.check_new(d, FEEDBACK)
-    except ledger_core.LedgerError as e:
-        return {"row": None, "reason": "草稿没通过检查", "errors": [str(e)], "action": "退回作者修改"}
-    entry, scribe = (fixed_session(spec, root, r) for r in (orgspec.ENTRY, orgspec.SCRIBE))
-    assign, report, notice = (spec.term("msg", k) for k in ("assign", "report", "notice"))
-    sender = d.header.get("发出方", "").strip()
-    steps = ["给书记员 %s 发【%s】：草稿路径，动作“新建工作项”" % (scribe, spec.term("msg", "register_request")),
-             "拿到【%s #ID】后用【%s #ID】把工作项 ID 回给入口 %s，由它写回文档（docs.py relink）" % (
-                 spec.term("msg", "register_receipt"), notice, entry)]
-    policy = pool.load_policy(root)
-    lead = "%s-p%d" % (COMMS, orgspec.LEAD)
-    if sender.startswith(ADVISOR) and (not policy or lead in policy["agents"]):
-        steps.append("发出方是导师：登记以后给%s +%d %s 发【%s #反馈ID】，请它写%s，一条反馈只委托一次；"
-                     "它用【%s #反馈ID】交回链接和摘要，照抄进【%s #反馈ID】发给入口，不改写" % (
-                         spec.term("seq", COMMS), orgspec.LEAD, lead_name(spec, COMMS), assign, CROSSREF, report, notice))
-    return result(spec, None, "这是反馈（发出方：%s），不是任务包，不走路由决策表：请书记员登记，解析归入口" % sender,
-                  next_hop=orgspec.SCRIBE, steps=steps)
 
 
 def result(spec, row, reason, **extra):
@@ -360,7 +305,7 @@ def audit_cmd(spec, root, hours=24):
         print("认领表里有、日志里没有认领记录的：%s（可能被直接改过，请研究员核对）" % "、".join(odd))
     scribes = pool.claims_of(pl, policy.get("scribe_role"))
     if len(scribes) > 1:
-        print("问题：书记员有 %d 条认领，台账写入已全部停下。" % len(scribes))
+        print("问题：书记员有 %d 条认领，账本写入已全部停下。" % len(scribes))
     conflicts = sorted({r.get("name") for r in events if r.get("event") == "desk_conflict"})
     if conflicts:
         print("和别的进程共用桌面会话 ID 的认领：%s（多半是从这些会话里起的 claude 进程）" % "、".join(conflicts))
@@ -485,7 +430,11 @@ def main(argv=None):
     spec = orgspec.OrgSpec()
     root = ledger_core.project_root()
     if args.cmd == "classify":
-        out = classify_text(spec, root, args.text, args.offline) if args.text else classify_draft(spec, root, args.draft)
+        try:
+            out = classify_text(spec, root, args.text, args.offline) if args.text else classify_draft(spec, root, args.draft)
+        except ledger_core.LedgerError as e:           # the ledger cannot be made (1.2.0: a project of 1.1.x)
+            print("出错：%s" % e)
+            return 1
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
     if args.cmd == "audit":

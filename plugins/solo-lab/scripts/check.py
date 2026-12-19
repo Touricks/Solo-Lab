@@ -4,8 +4,8 @@
     python3.12 -I scripts/check.py precheck
     python3.12 -I scripts/check.py check --target DIR [--live] [--sessions FILE] [--readback FILE]
 
-check reports four layers: the project's own files, the Feishu side, the sessions, the first
-research task. It returns 0 only when all four are ready. --live reads Feishu back (read
+check reports four layers: the project's own files, the Feishu side, the sessions, the scribe's
+writes. It returns 0 only when all four are ready. --live reads Feishu back (read
 only); --sessions takes the client's own list of sessions saved as JSON; --readback takes each
 session's model, effort and context window as the client reported them, holds the model against
 the pool plan and the window against the session that initialised, and prints the table.
@@ -15,8 +15,6 @@ Python 3.12 standard library only.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-import contextlib
-import io
 import json
 import os
 import re
@@ -26,7 +24,6 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import orgspec  # noqa: E402
-import ledger  # noqa: E402
 import ledger_core  # noqa: E402
 import space  # noqa: E402
 import setup_core  # noqa: E402
@@ -115,7 +112,7 @@ def precheck():
     add("Python", "通过" if sys.version_info[:2] >= (3, 9) else "失败", sys.version.split()[0])
     for name in ("lark-doc", "lark-wiki", "meegle"):
         here = any(os.path.isdir(os.path.expanduser(os.path.join(b, name))) for b in ("~/.claude/skills", "~/.agents/skills"))
-        add("技能 %s" % name, "通过" if here else "提醒", "已安装" if here else "没找到；书记员用台账脚本，不依赖它，但人工排查时有用")
+        add("技能 %s" % name, "通过" if here else "提醒", "已安装" if here else "没找到；书记员用账本脚本，不依赖它，但人工排查时有用")
     width = max(len(r[0]) for r in rows)
     for item, status, detail in rows:
         print("%s  %s  %s" % (item.ljust(width), status, detail))
@@ -260,49 +257,50 @@ def feishu_layer(target, m, live):
     return problems, notes
 
 
-def first_task_layer(target, live):
-    """(problems, reminders): a research task is registered, its receipt has the main document
-    and its draft names the work item; --live reads the three of them back."""
-    tasks = setup_core.registered_tasks(target)
-    if not tasks and live:
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):
-                rows = ledger.query(ledger_core.Ledger(target, "preview"), "tasks")
-        except (ledger_core.LedgerError, orgspec.OrgSpecError, space.SpaceError, KeyError) as e:
-            return ["查不了空间里的研究任务：%s" % str(e)[:200]], []
-        if rows:
-            return [], ["空间里已有 %d 条研究任务，这个目录里没有它们的登记回执（是从别处登记的）" % len(rows)]
-    if not tasks:
-        return ["还没有登记过研究任务：开池时由书记员登记 %s，清单见 pool.py open%s" % (
-            setup_core.FIRST_TASK, "" if live else "；空间里已经有研究任务的，加 --live 核对")], []
-    rec, draft = tasks[0]
-    item_id, doc = str(rec.get("work_item_id")), str(rec.get("doc") or "")
-    problems = []
-    if not doc.startswith("http"):
-        problems.append("研究任务 #%s 的回执里没有主文档的地址" % item_id)
-    try:
-        line = ledger_core.header_of(setup_core.read_text(draft)).get("关联工作项", "")
-    except (OSError, UnicodeDecodeError):
-        line = ""
-    if item_id not in re.findall(r"#(\d+)", line):
-        problems.append("草稿 %s 的“关联工作项”一行不是 #%s" % (rec["draft"], item_id))
-    if live and not problems:
-        try:
-            lg = ledger_core.Ledger(target, "preview")
-            main = lg.contract.main_line()
-            it = lg.item(item_id)
-            if not it or it.get("type") != main:
-                return ["工作项 #%s 读不到，或者不是研究任务" % item_id], []
-            link = ledger_core.plain(it["fields"].get(lg.field(main, "main_doc")["field_key"]))
-            if link != doc:
-                problems.append("研究任务 #%s 的主文档字段是 %s，回执记的是 %s" % (item_id, link or "空的", doc))
-            node = lg.lark("wiki", "+node-get", "--node-token", doc.rstrip("/").rsplit("/", 1)[-1])
-            above, want = ledger_core._find(node or {}, ("parent_node_token",)), (lg.nodes.get(main) or {}).get("node_token")
-            if it["state"] != lg.state(main, "archived") and want and above != want:
-                problems.append("研究任务 #%s 的主文档不在“%s”节点下" % (item_id, lg.spec.term("node", main)))
-        except (ledger_core.LedgerError, orgspec.OrgSpecError, space.SpaceError, KeyError) as e:
-            problems.append("回读研究任务 #%s 没读成：%s" % (item_id, str(e)[:200]))
-    return problems, []
+def registered_here(target, meegle):
+    """Has a work item been registered from this directory into the project space bound now? A registration receipt
+    says when its item was made (registered_at); one made before the project moved to this space (meegle's
+    previous_spaces) was made in another."""
+    moved = [ledger_core.parse_stamp(p.get("left_at")) for p in meegle.get("previous_spaces") or [] if isinstance(p, dict)]
+    since = max((t for t in moved if t), default=None)
+    sent = os.path.join(target, project_paths.HOME, "packages", "sent")
+    for name in sorted(os.listdir(sent)) if os.path.isdir(sent) else []:
+        rec = setup_core.load_json_file(os.path.join(sent, name)) if name.endswith(".json") and not name.startswith("reply-") else None
+        at = ledger_core.parse_stamp(rec.get("registered_at")) if isinstance(rec, dict) and rec.get("status") == "registered" else None
+        if at and (since is None or at > since):
+            return True
+    return False
+
+
+def scribe_layer(target, m):
+    """(problems, reminders, what it found) of the scribe's writes. 1.2.0 (problem 65): init registers no research
+    task, and this layer says what that registration used to show. The knowledge base: the tenant domain is kept,
+    which the knowledge space's link is made of, and the scribe can write there once it built a node with docs.py
+    ensure-node (obj_token kept); nodes it found there and only recorded say nothing of writing, so a reminder.
+    Whether this account may edit the project space no read-only meegle command tells (1.0.27, 2026-12-17): it may in
+    a space init made from the template, as its admin (meegle.created_by_init, written by the binding that found the
+    space init had looked for in vain), and in one a work item was registered into from here; a reminder otherwise."""
+    gaps = setup_core.scribe_gaps(target, m.get("sequences") or None)
+    if gaps:
+        return ["书记员的初始化写入还没做完：%s" % gaps[0]], [], []
+    ids = setup_core.load_json_file(os.path.join(target, project_paths.HOME, "feishu", "ids.json")) or {}
+    meegle, nodes = ids.get("meegle") or {}, (ids.get("wiki") or {}).get("nodes") or {}
+    made = sum(1 for n in nodes.values() if isinstance(n, dict) and n.get("obj_token"))
+    link = setup_core.env_values(target)[0]["FEISHU_WIKI_URL"]
+    notes = []
+    if made:
+        found = ["知识库：能写，书记员用 docs.py ensure-node 建了 %d 个节点%s；知识空间的链接已记下：%s" % (
+            made, "、沿用了 %d 个" % (len(nodes) - made) if len(nodes) > made else "", link)]
+    else:
+        found = ["知识库：%d 个节点都是沿用的；知识空间的链接已记下：%s" % (len(nodes), link)]
+        notes.append("知识库：节点都是沿用的，书记员没往里写过，这个账号能不能写，第一次上传文档时验证")
+    if registered_here(target, meegle):
+        found.append("飞书项目：能写，这个目录往这个空间登记过工作项")
+    elif meegle.get("created_by_init"):
+        found.append("飞书项目：能写，空间是这次初始化用模板新建的")
+    else:
+        notes.append("飞书项目：绑定的是已有的空间，命令行查不了这个账号在空间里能不能编辑，第一次登记工作项时验证")
+    return [], notes, found
 
 
 def in_project(here, cwd):
@@ -417,10 +415,18 @@ def session_readback(target, path):
 
 def session_layer(target, m, listing=None):
     """(problems, reminders): every planned session holds its claim, one entry and one scribe,
-    no pre-registration left over, one class of permission mode, all working in the project."""
+    no pre-registration left over, one class of permission mode, all working in the project. The sessions opened that
+    did not start, the researcher not asked about them yet, are a reminder: the hand-over asks him (1.2.0); one the
+    client's list (listing) shows archived is not."""
+    import pool
     problems, notes = pool_health(target, m)
+    rows = setup_core.load_json_file(listing) if listing else None
+    archived = {str(r.get("sessionId")) for r in rows if isinstance(r, dict) and r.get("isArchived")} if isinstance(rows, list) else set()
+    left = [r for r in pool.failed_unasked(target) if r["id"] not in archived]
+    if left:
+        notes.append("开不起来、还留在侧栏里的会话：%s。交接时问研究员一次归不归档（pool.py failed --target <项目目录> 列出来）" % (
+            "、".join("%s（%s）" % (r["name"], r["id"]) for r in left)))
     if listing:
-        import pool
         pl, ok = pool.load(target)
         plan = setup_core.load_json_file(os.path.join(target, ".claude", "solo-lab", "pool-plan.json")) or {}
         if ok:
@@ -432,25 +438,35 @@ def session_layer(target, m, listing=None):
 
 def check(target, live=False, sessions=None, readback=None):
     """Is the project ready, layer by layer: its own files, the Feishu side, the sessions, the
-    first research task. 0 only when every layer is. --live reads Feishu back (read only);
+    scribe's writes. 0 only when every layer is. --live reads Feishu back (read only);
     --readback holds each session's model, window and effort against the pool plan."""
     mpath = os.path.join(target, ".claude", "solo-lab", "manifest.json")
     if not os.path.isfile(mpath):
         print("没有 %s：这个目录还没初始化。" % mpath)
         return 2
     m = json.loads(setup_core.read_text(mpath))
+    old = setup_core.old_project(target)
+    if old:                                            # 1.2.0: a project of 1.1.x, in either layout; the local layer would advise an upgrade
+        print("本地配置：1 个问题")
+        print("  问题：" + old)
+        print("检查：还有 1 个问题（本地配置 1）。飞书、会话、书记员写入三层没有查。")
+        return 1
     stale = setup_core.old_layout_keys(target)
     if stale:                                          # 1.1.8: every layer would read an empty .solo-lab/ and say so
         print("本地配置：1 个问题")
         print("  问题：" + setup_core.not_migrated(stale))
-        print("检查：还有 1 个问题（本地配置 1）。项目没迁移，飞书、会话、首条研究任务三层没有查：迁移以后再跑。")
+        print("检查：还有 1 个问题（本地配置 1）。项目没迁移，飞书、会话、书记员写入三层没有查：迁移以后再跑。")
         return 1
+    scribe = scribe_layer(target, m)
     layers = [("本地配置",) + local_layer(target, m), ("飞书",) + feishu_layer(target, m, live),
-              ("会话",) + session_layer(target, m, sessions), ("首条研究任务",) + first_task_layer(target, live)]
+              ("会话",) + session_layer(target, m, sessions), ("书记员写入",) + scribe[:2]]
+    said = {"书记员写入": scribe[2]}                  # 1.2.0: what the layer found, said before its reminders
     more, extra, rows = session_readback(target, readback) if readback else ([], [], [])
     layers[2] = ("会话", layers[2][1] + more, layers[2][2] + extra)
     for name, problems, notes in layers:
         print("%s：%s" % (name, "%d 个问题" % len(problems) if problems else "就绪"))
+        for line in said.get(name, ()):
+            print("  " + line)
         for n in notes:
             print("  提醒：" + n)
         for p in problems:
@@ -477,7 +493,7 @@ def pool_health(target, manifest):
         return ["policy.json 还是旧版的：先在 Claude 以外的终端里合并 .claude/hooks/ 下的 .new，重跑 init --apply，再查会话池"], []
     pl, ok = pool.load(target)
     if not ok:
-        return ["读不出 .claude/state/pool.json：认领表坏了，台账写入会全部被拒；请研究员先看这个文件"], []
+        return ["读不出 .claude/state/pool.json：认领表坏了，账本写入会全部被拒；请研究员先看这个文件"], []
     problems, notes = [], []
     plan = setup_core.load_json_file(os.path.join(target, ".claude", "solo-lab", "pool-plan.json")) or {}
     planned = [e["name"] for e in setup_core.plan_entries(plan)]
@@ -492,12 +508,16 @@ def pool_health(target, manifest):
     for role in (policy["entry_role"], policy["scribe_role"]):
         if len(held.get(role, [])) > 1:
             problems.append("%s 有 %d 条认领（%s），只能有一条；请研究员 pool.py release 多余的" % (role, len(held[role]), "、".join(held[role])))
-    missing = sorted(set(planned) - set(pl["claims"]))
+    failed = pool.failed_names(target, pl)              # 1.2.0: opened, did not start, not opened a third time
+    missing = sorted(set(planned) - set(pl["claims"]) - set(failed))
     if missing:
         problems.append("会话池还没开齐：%s 没人认领（共 %d/%d 条认领）；清单见 pool.py open" % (
             "、".join(missing[:8]) + ("等" if len(missing) > 8 else ""), len(set(planned) & set(pl["claims"])), len(planned)))
+    if failed:
+        problems.append("开出来没起来、已记成开不起来的会话：%s。开池时不再补开，也不给它发消息：原样写进交接" % "、".join(
+            "%s（%s）" % (n, failed[n].get("reason") or "原因没记下") for n in sorted(failed)))
     stale = [p["name"] for p in pl["permits"] if pool.card_expired(p, pool.now())]       # 1.1.10: these wait for nobody
-    waiting = [p["name"] for p in pl["permits"] if not pool.card_expired(p, pool.now())]
+    waiting = [p["name"] for p in pl["permits"] if not pool.card_expired(p, pool.now()) and p["name"] not in failed]
     if waiting:
         problems.append("有 %d 条预登记还没转正：%s。等这些会话开局认领；不要了的，请研究员在本项目目录里运行 pool.py release <会话名>"
                         % (len(waiting), "、".join(waiting)))
@@ -546,7 +566,7 @@ def main(argv=None):
     sub.add_parser("precheck")
     p = sub.add_parser("check")
     p.add_argument("--target", required=True)
-    p.add_argument("--live", action="store_true", help="只读回读飞书：结构和绑定、知识库节点、首条研究任务和它的主文档")
+    p.add_argument("--live", action="store_true", help="只读回读飞书：结构和绑定、知识库节点")
     p.add_argument("--sessions", metavar="FILE", help="客户端 list_sessions 的结果存成的 JSON 文件：核对会话还在、没归档、都在项目分区里")
     p.add_argument("--readback", metavar="FILE",
                    help="本会话用 get_session、get_usage 读回的各会话模型、推理强度和窗口存成的 JSON 文件：模型对照开池清单，窗口和推理强度对照本会话")

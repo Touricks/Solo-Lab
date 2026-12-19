@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Read a Feishu Project space and bind the plugin's contract to it.
 
-    space.py snapshot --target <项目目录> [--apply]      read the project's space: .solo-lab/feishu/space.json, .solo-lab/feishu/space.md
+    space.py snapshot --target <项目目录> [--apply]      read the project's space: .solo-lab/feishu/space.json, .solo-lab/feishu/space.md,
+                                                     and once bound .solo-lab/org/phases.md and .solo-lab/feishu/binding.md,
+                                                     with what space.py check finds
     space.py bind     --target <项目目录> [--map k=v]    show which object of the space would fill each slot
     space.py check    --target <项目目录>                contract check on .solo-lab/feishu/space.json and .solo-lab/feishu/ids.json
     space.py check    --space <名字、simple_name 或 project_key>   read any space (a template) and check it; writes nothing
@@ -42,6 +44,7 @@ import project_paths  # noqa: E402
 SNAPSHOT_SCHEMA = "solo-lab/space-v1"
 IDS_SCHEMA = "solo-lab/ids-v2"
 NOT_WORK_ITEMS = {"chart"}          # listed by meta-types, holds no work items
+BUILT_IN_FILLED = {"name", "template"}     # a type's own fields the scripts fill in when they make a work item
 FIELD_TYPES = {"select": "单选", "multi_select": "多选", "text": "单行文本", "multi_text": "多行文本", "date": "日期",
                "link": "链接", "number": "数字", "bool": "开关", "user": "人员"}
 # Field type names a space may report for each contract type. A name outside all of them is not judged.
@@ -53,10 +56,20 @@ FIELD_TYPE_ALIASES = {"select": {"select", "radio"}, "multi_select": {"multi_sel
                       "user": {"user"}}
 KNOWN_FIELD_TYPES = set().union(*FIELD_TYPE_ALIASES.values())
 MAINTAINER = "报给模板维护者"
+OLD_PROJECT = "这个项目是 1.1.x 建的，1.2.0 不能直接用；回看请直接读飞书和本地文件"
 
 
 class SpaceError(Exception):
     pass
+
+
+def old_binding(ids, contract):
+    """OLD_PROJECT when ids.json holds a binding made for an older contract, else None. 1.2.0 (contract 4) reworked
+    the research task's flows and fields and upgrades no project of 1.1.x (contract 3 and before): every command
+    that reads or writes such a project's space stops, and so does a binding again, which would write this
+    contract's version over it. A binding without a version is none yet: ids-v2 has carried it since 1.0.0."""
+    v = ((ids or {}).get("meegle") or {}).get("contract_version")
+    return OLD_PROJECT if isinstance(v, int) and v < contract.version else None
 
 
 # What a command prints when the request never reached the service: the connection dropped, the name did not
@@ -148,8 +161,11 @@ def read_flow(key, type_key, flow_name):
 
     A work item keeps the version of the flow it was made with: after the flow is changed in the space, only items
     made since (or upgraded on the web page) go by the new one. So the newest item is asked for by name; left to
-    itself the query returns them in no particular order (seen on the template space, 2026-11-28)."""
-    mql = "SELECT `work_item_id` FROM `%s`.`%s` WHERE `template` = '%s' ORDER BY `work_item_id` DESC LIMIT 1" % (
+    itself the query returns them in no particular order (seen on the template space, 2026-11-28). Newest is by
+    start_time, the time the item was made (创建时间; 提出时间 on the built-in issue type): a query shows only its
+    day but sorts by the full time. Work item IDs do not grow with it: on the template space an item made two
+    minutes after another had the smaller ID, and sorting by ID read a changed flow from the older one (2026-12-18)."""
+    mql = "SELECT `work_item_id` FROM `%s`.`%s` WHERE `template` = '%s' ORDER BY `start_time` DESC LIMIT 1" % (
         key, type_key, flow_name.replace("\\", "\\\\").replace("'", "\\'"))
     data = call(["workitem", "query", "--project-key", key, "--mql", mql])
     groups = data.get("data") if isinstance(data, dict) else None
@@ -402,6 +418,12 @@ def check(contract, snap, binding):
     for wid, slot in (binding.get("types") or {}).items():
         t = type_of(snap, slot["type_key"])
         cn = contract.name("types", wid)
+        # 1.2.0: a type's own fields (优先级, 描述, ...) are hidden from its new-item page, but the name and the flow the
+        # scripts fill in. The CLI reads the fields the page requires; the others are looked at on the web page.
+        own = [c["name"] for c in t.get("create_fields") or []
+               if not str(c.get("field_key") or "").startswith("field_") and c.get("field_key") not in BUILT_IN_FILLED]
+        if own:
+            notes.append("%s的新建页上有类型自带的“%s”：%s，在新建页上隐藏" % (cn, "”“".join(own), MAINTAINER))
         role_ids = set(((binding.get("roles") or {}).get(wid) or {}).values())
         scribe = ((binding.get("roles") or {}).get(wid) or {}).get(arch["role"])
         sf = contract.state_flow(wid)
@@ -423,20 +445,19 @@ def check(contract, snap, binding):
                 continue
             ends = [n for n in nodes if not n["next"]]
             if len(ends) != 1 or (scribe and ends[0]["roles"] != [scribe]):
-                problems.append([what, "最后一个节点要正好一个，负责角色是“%s”" % contract.name("roles", arch["role"]),
+                problems.append([what, "最后一个节点要正好一个，验收方是“%s”" % contract.name("roles", arch["role"]),
                                  "%s：每个流程以归档节点收尾，由%s确认" % (MAINTAINER, contract.name("roles", arch["role"]))])
             for n in nodes:
                 unknown = [r for r in n["roles"] if r not in role_ids]
                 if unknown:
-                    problems.append(["%s的节点“%s”" % (what, n.get("name")), "负责角色 %s 不在约定里" % "、".join(unknown),
-                                     "%s：节点的负责角色用约定里的角色，或者给约定加角色槽位" % MAINTAINER])
+                    problems.append(["%s的节点“%s”" % (what, n.get("name")), "验收方 %s 不在约定里" % "、".join(unknown),
+                                     "%s：节点的验收方用约定里的角色，或者给约定加角色槽位" % MAINTAINER])
                 if len(n["roles"]) != 1:
-                    problems.append(["%s的节点“%s”" % (what, n.get("name")), "要正好一个负责角色，现在是 %d 个" % len(n["roles"]),
+                    problems.append(["%s的节点“%s”" % (what, n.get("name")), "要正好一个验收方，现在是 %d 个" % len(n["roles"]),
                                      "%s：每个节点联动一个角色" % MAINTAINER])
-        keys = (binding.get("field_keys") or {}).get(wid) or {}
-        required = {c["field_key"] for c in t.get("create_fields") or [] if c.get("required")}
+        keys = set(((binding.get("field_keys") or {}).get(wid) or {}).values())
         outside = [c["name"] for c in t.get("create_fields") or []
-                   if c.get("required") and c["field_key"] in required - set(keys.values())]
+                   if c.get("required") and str(c.get("field_key") or "").startswith("field_") and c["field_key"] not in keys]
         if outside:
             notes.append("%s新建时必填的“%s”不在约定里：登记时用 --set 按字段名传" % (cn, "”“".join(outside)))
     # 1.1.0: a 同序列需求 starts with the plan. The +0 it is handed to uploads one, and the +1 that sent it confirms
@@ -451,9 +472,9 @@ def check(contract, snap, binding):
             first = next((n for n in flow.get("nodes") or [] if not n["prev"]), None)
             if key and role and first and (first["roles"] != [role] or key not in [r["field_key"] for r in first["required"]]):
                 problems.append(["%s的流程“%s”的第一个节点“%s”" % (contract.name("types", held), flow.get("name"), first.get("name")),
-                                 "负责角色要是“%s”，完成时必填“%s”：承接的会话先交方案，发出方确认了才执行" % (
+                                 "验收方要是“%s”，完成时必填“%s”：承接的会话先交方案，发出方确认了才执行" % (
                                      contract.name("roles", gate["role"]), contract.name("fields", gate["field"])),
-                                 "%s：把这个节点的负责角色改成“%s”，在它的完成表单里把“%s”设成必填" % (
+                                 "%s：把这个节点的验收方改成“%s”，在它的完成表单里把“%s”设成必填" % (
                                      MAINTAINER, contract.name("roles", gate["role"]), contract.name("fields", gate["field"]))])
     main = contract.main_line()
     if main in (binding.get("types") or {}):
@@ -468,6 +489,32 @@ def check(contract, snap, binding):
                 problems.append(["%s的“%s”" % (contract.name("types", main), contract.name("fields", slot)),
                                  "没有节点把它设成必填，%s做不了" % rule,
                                  "%s：在对应节点的完成表单里把它设成必填" % MAINTAINER])
+        # 1.2.0: the fields the signature freezes are filled in by the time it is given: once it is, they are changed
+        # through a rollback only. A flow without the signature (探索) freezes nothing.
+        seal = contract.flow["freeze"]["sealed_by"]
+        sealed = keys.get(seal)
+        for f in flows if sealed else []:
+            at = next((i for i, n in enumerate(f["nodes"]) if sealed in [r["field_key"] for r in n["required"]]), None)
+            if at is None:
+                continue
+            before = {r["field_key"] for n in f["nodes"][:at + 1] for r in n["required"]}
+            sign = f["nodes"][at].get("name")
+            for slot in contract.flow["freeze"].get("fields") or []:
+                if keys.get(slot) and keys[slot] not in before:
+                    problems.append(["%s的流程“%s”的“%s”" % (contract.name("types", main), f.get("name"), contract.name("fields", slot)),
+                                     "%s以后它不能再改，要在“%s”或它之前的节点上必填" % (contract.name("fields", seal), sign),
+                                     "%s：在“%s”或它之前某个节点的完成表单里把它设成必填" % (MAINTAINER, sign)])
+        # 1.2.0 (算法, 12-18): every step of a research task, 归档 as well, has a state of the same name. Only the
+        # names: which state a node puts an item in (its state rule) is not in what the CLI reads. The 归档 state is
+        # the one the last rule gives once the archive node is done; while it is in progress the item is 已结束.
+        states = {s.get("name") for s in t.get("states") or []}
+        for f in flows:
+            for n in f["nodes"]:
+                if n.get("name") not in states:
+                    rule = "让“归档节点已完成”那条规则指到它" if n.get("key") == arch["key"] else "再让这个节点的状态规则指到它"
+                    problems.append(["%s的流程“%s”的节点“%s”" % (contract.name("types", main), f.get("name"), n.get("name")),
+                                     "没有同名的状态",
+                                     "%s：把状态加上或改名成“%s”，和节点同名，%s" % (MAINTAINER, n.get("name"), rule)])
     return problems, notes
 
 
@@ -510,13 +557,13 @@ def diff(old, new):
                 continue
             shape = lambda ns: [(n["key"], n["roles"], sorted(r["field_key"] for r in n["required"])) for n in ns]  # noqa: E731
             if shape(na) != shape(nb):
-                lines.append("%s：流程“%s”的节点、负责角色或必填项变了" % (name, fname))
+                lines.append("%s：流程“%s”的节点、验收方或必填项变了" % (name, fname))
     return lines
 
 
 # -------------------------------------------------------------- markdown
 def flows_md(snap, binding=None, types=None):
-    """The flows as 节点、负责角色、交付物 tables: what .solo-lab/org/phases.md and space.md show."""
+    """The flows as 节点、验收方、交付物 tables: what .solo-lab/org/phases.md and space.md show."""
     lines = []
     for type_key, t in (snap.get("types") or {}).items():
         if types is not None and type_key not in types:
@@ -534,8 +581,34 @@ def flows_md(snap, binding=None, types=None):
             rows = [[str(i), n.get("name"), "、".join(role_name.get(r, r) for r in n["roles"]) or "无",
                      "、".join(r.get("name") or r["field_key"] for r in n["required"]) or "无"]
                     for i, n in enumerate(flow["nodes"], 1)]
-            lines += [orgspec.md_table(["步", "节点", "负责角色", "完成时必填"], rows), ""]
+            lines += [orgspec.md_table(["步", "节点", "验收方", "完成时必填"], rows), ""]
     return "\n".join(lines)
+
+
+# .solo-lab/org/phases.md. Kept here and not under scaffold/: the project's copy of space.py writes it as well, and
+# scaffold/ is where the plugin is installed only.
+PHASES = """# 研究任务的流程
+
+> 由 `space.py snapshot --apply`（重读空间）和 `space.py feishu --apply`（绑定）从飞书空间读出来生成，改了会被覆盖。流程以空间为准：模板改了流程，运行 `python3.12 -I .claude/solo-lab/bin/space.py snapshot --target . --apply` 重读。一条研究任务走到哪一步、这一步还缺什么，用 `python3.12 -I .claude/solo-lab/bin/ledger.py next <工作项 ID>` 现读；没归档的研究任务用 `ledger.py query tasks` 列出。
+
+{flows}
+
+## 怎么推进
+
+{rules}
+"""
+
+
+def phases_md(spec, snap=None, binding=None):
+    """.solo-lab/org/phases.md: the flows of the main-line type as the space has them, and the rules for moving a
+    research task along. Before the space is bound there is nothing to show; init, `space.py feishu --apply` and
+    `space.py snapshot --apply` write it again from the snapshot."""
+    main = (((binding or {}).get("types") or {}).get(orgspec.Contract(spec).main_line()) or {}).get("type_key")
+    flows = flows_md(snap, types=[main]) if snap and main else ""
+    return PHASES.format(
+        flows=flows or "还没读到空间里的流程。绑定飞书空间以后，这里列出研究任务的流程；一个流程的节点、验收方和必填项，"
+                       "要等它的第一条研究任务登记、书记员重读空间（`space.py snapshot --apply`）以后才写进来。",
+        rules=spec.task_rules())
 
 
 def to_markdown(snap, contract=None, binding=None):
@@ -588,7 +661,7 @@ def structure_md(snap):
                              "、".join(r.get("name") or "" for r in n["required"]) or "无"])
                 for r in n["required"]:
                     steps.setdefault(r["field_key"], []).append((flow["name"] + "·" if many else "") + (n.get("name") or ""))
-            lines += [orgspec.md_table(["步", "节点", "节点 ID", "负责角色", "完成时必填"], rows), ""]
+            lines += [orgspec.md_table(["步", "节点", "节点 ID", "验收方", "完成时必填"], rows), ""]
         must = {c["field_key"] for c in t.get("create_fields") or [] if c.get("required")}
         rows = [[f["name"], f.get("field_type") or "", "、".join(o["name"] for o in f.get("options") or []),
                  "是" if f["field_key"] in must else "", "、".join(steps.get(f["field_key"], []))]
@@ -608,6 +681,64 @@ def binding_md(contract, snap, binding):
     return orgspec.md_table(["类型槽位", "空间里的类型", "字段", "角色", "状态"], rows)
 
 
+def binding_doc(spec, contract, ids, snap, problems=None, notes=(), changes=(), switch=(), seqs=None):
+    """.solo-lab/feishu/binding.md: which object of the space fills each slot of the contract, what is
+    missing, and the knowledge-base nodes and read-back values the project still needs. space.py feishu
+    writes it when it binds (switch: the lines of its 换空间 section). Binding comes before the scribe builds
+    the nodes and before any flow has a work item to be read from, so snapshot --apply writes it again once bound."""
+    m = ids.get("meegle") or {}
+    lines = ["# 绑定与核对清单", "",
+             "> 由 `space.py feishu`（绑定）和 `space.py snapshot --apply`（重读空间）生成。插件按含义处理的类型、字段、角色和状态写在约定文件里（`.claude/solo-lab/orgspec/contract.json`）；"
+             "这里列每个槽位对到空间里的哪个对象。流程、节点和必填项不在这里：它们以空间为准，读出来的结构在 `.solo-lab/feishu/space.md`。", ""]
+    lines += list(switch)
+    lines += ["## 绑定结果", "", binding_md(contract, snap or {}, binding_of(ids)), ""]
+    lines += ["## 要处理的问题", ""]
+    if problems is None:
+        lines += ["还没读过空间，没法核对：先跑 `space.py feishu --live`。", ""]
+    else:
+        lines += [orgspec.md_table(["对象", "问题", "怎么办"], problems) if problems else "无。", ""]
+        if problems:
+            lines += ["空间由模板建出来，缺的东西要在模板里补：把上表报给模板维护者，模板更新后重建或补齐空间，再重跑 `space.py feishu --live`。"
+                      "空间里已经有、只是名字不同的，用 `--map <类型槽位>=<空间里的类型名>` 或 `--map <类型槽位>.<字段槽位>=<空间里的字段名>` 指认。", ""]
+    if notes or changes:
+        lines += ["## 提醒", "", "\n".join("- " + n for n in list(notes) + ["空间结构和上次读到的不一样：%s" % c for c in changes]), ""]
+    rows = []
+    nodes = (ids.get("wiki") or {}).get("nodes") or {}
+    renames = False
+    for key in spec.node_keys(seqs):
+        head, _, seq = key.partition("/")
+        title = spec.term("node", head) + ("/" + spec.term("seq", seq) if seq else "")
+        n = nodes.get(key)
+        if not n:
+            rows.append([title, "没有", "书记员建节点：`docs.py ensure-node %s`" % key])
+        elif seq and n.get("title", "").split("/")[-1] != spec.term("seq", seq):
+            renames = True
+            rows.append([title, "现名“%s”" % n.get("title"), "改名为“%s”" % spec.term("seq", seq)])
+        elif not seq and n.get("title", "").split("/")[0] != spec.term("node", head):
+            renames = True
+            rows.append([title, "现名“%s”" % n.get("title"), "改名为“%s”" % spec.term("node", head)])
+    lines += ["## 知识库节点", "", orgspec.md_table(["节点", "现状", "要做的"], rows) if rows else "无差异。", ""]
+    if any(r[1] == "没有" for r in rows):
+        lines += ["缺的节点可以一次建齐：`docs.py ensure-node all`，先预览，再加 `--apply`。它先建一级节点，再建各序列的节点；"
+                  "知识空间里已经有同名节点的直接用，不再建。要先有知识空间：`space.py feishu --live --apply` 找不到同名的知识空间就新建一个。", ""]
+    if renames:
+        lines += ["命令行没有给知识库节点改名的子命令；节点标题跟着节点文档的一级标题走。先读一遍节点文档：是空的，可以写入只有新标题的正文，这条命令记成研究员待办，由研究员在自己的会话里跑（哪个会话都不直接写文档）："
+                  "`lark-cli docs +update --doc <节点链接> --command overwrite --doc-format markdown --content '# <新标题>' --as user`；"
+                  "有内容的，请研究员在网页上改标题。", ""]
+    lark = ids.get("lark") or {}
+    wiki = ids.get("wiki") or {}
+    readback = [
+        ["project_key", "有" if m.get("project_key") else "缺", "跑 `space.py feishu --live --apply`：按 `.solo-lab/task.json` 里的空间名精确查找"],
+        ["simple_name", "有" if m.get("simple_name") else "缺", "同上；工作项链接要用它"],
+        ["研究员的 open_id", "有" if lark.get("researcher_open_id") else "缺", "同上：从 `lark-cli whoami` 读；没有它，研究员待办和等研究员定的事建不了飞书任务"],
+        ["飞书任务清单", "有" if (lark.get("todo_tasklist") or {}).get("guid") else "缺",
+         "同上：按“<空间名> 等研究员处理”找，没有就新建；登录要带飞书任务的读写权限，缺了重新登录"],
+        ["知识空间 space_id", "有" if wiki.get("space_id") else "缺", "先在已有的知识空间里找（名字可能不一样），确认没有再建，再重跑 `space.py feishu --live --apply`"],
+    ]
+    lines += ["## 读回", "", orgspec.md_table(["项", "现状", "怎么补"], readback), ""]
+    return "\n".join(lines)
+
+
 def problems_md(problems, notes=()):
     out = []
     if problems:
@@ -622,6 +753,14 @@ def load_json(path):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
+        return None
+
+
+def load_text(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
         return None
 
 
@@ -674,6 +813,21 @@ def stale(contract, binding, fresh):
                 elif old[slot] != value:
                     rows.append([what, "空间里现在是 %s，绑定记的是 %s" % (shown(value), shown(old[slot])), fix])
     return rows
+
+
+def check_project(contract, snap, ids):
+    """What space.py check says of a project, and snapshot --apply writes into binding.md: the slots the binding
+    fills checked against a snapshot, where the binding records something else than the space now shows, and the
+    flows. Returns (problems, notes)."""
+    binding = binding_of(ids)
+    fresh, problems = bind(contract, snap, binding)
+    problems += stale(contract, binding, fresh)
+    more, notes = check(contract, snap, binding)
+    version = (ids.get("meegle") or {}).get("contract_version")
+    if version not in (None, contract.version):      # an older one stopped before: a newer plugin's
+        problems.append([".solo-lab/feishu/ids.json", "绑定按约定第 %s 版做的，插件现在是第 %d 版" % (version, contract.version),
+                         "重跑 space.py feishu --target <项目目录> --live，核对后加 --apply"])
+    return problems + more, notes
 
 
 def find_project(wanted):
@@ -762,25 +916,49 @@ def main(argv=None):
             return 0
         if not args.target:
             raise SpaceError("要给 --target <项目目录>")
-        fdir = os.path.join(os.path.abspath(args.target), project_paths.HOME, "feishu")
+        root = os.path.abspath(args.target)
+        fdir = os.path.join(root, project_paths.HOME, "feishu")
         ids = load_json(os.path.join(fdir, "ids.json")) or {}
         m = ids.get("meegle") or {}
+        if old_binding(ids, contract) and (args.cmd != "show" or args.what == "binding"):    # the local snapshot is still shown
+            raise SpaceError(OLD_PROJECT)
         if args.cmd == "snapshot":
             if not m.get("project_key"):
                 raise SpaceError(".solo-lab/feishu/ids.json 里没有 project_key：先跑 space.py feishu --live --apply 找到项目空间")
-            old = load_json(os.path.join(fdir, "space.json"))
+            old, binding = load_json(os.path.join(fdir, "space.json")), binding_of(ids)
             snap = snapshot({"project_key": m["project_key"], "simple_name": m.get("simple_name"), "name": m.get("space_name")},
-                            wanted_by(contract, old=binding_of(ids)), state_flows=state_flows_of(contract))
-            for line in diff(old, snap) if old else []:
+                            wanted_by(contract, old=binding), state_flows=state_flows_of(contract))
+            changes = diff(old, snap) if old else []
+            for line in changes:
                 print("变化：" + line)
-            if args.apply:
-                write(os.path.join(fdir, "space.json"), dump_json(snap))
-                write(os.path.join(fdir, "space.md"), to_markdown(snap, contract, binding_of(ids)) + "\n")
-                print("已写入 .solo-lab/feishu/space.json 和 .solo-lab/feishu/space.md。")
-            else:
+            files = {os.path.join(fdir, "space.json"): dump_json(snap),
+                     os.path.join(fdir, "space.md"): to_markdown(snap, contract, binding) + "\n"}
+            # 1.2.0: a flow's nodes are read only once it has a work item, and init registers none; the scribe reads the
+            # space again after a flow's first task, so the flows file and the binding's list of what is missing go with
+            # the snapshot. Bound as space.py feishu has it: 研究员待办 alone, a type every space has, is no binding.
+            bound = any(contract.state_flow(w) is None for w in binding["types"])
+            problems = []
+            if bound:
+                problems, notes = check_project(contract, snap, ids)
+                seqs = (load_json(os.path.join(project_paths.runtime_dir(root), "manifest.json")) or {}).get("sequences") or None
+                files[os.path.join(root, project_paths.HOME, "org", "phases.md")] = phases_md(spec, snap, binding)
+                files[os.path.join(fdir, "binding.md")] = binding_doc(spec, contract, ids, snap, problems, notes, changes, seqs=seqs)
+            if not args.apply:
                 print(flows_md(snap))
-                print("这是预览。加 --apply 写入 .solo-lab/feishu/space.json 和 .solo-lab/feishu/space.md。")
-            return 0
+            for path, text in files.items():
+                current = load_text(path)
+                print("[%s] %s" % ("相同" if current == text else "新建" if current is None else "更新", os.path.relpath(path, root)))
+            if bound:
+                if problems or notes:
+                    print(problems_md(problems, notes))
+                print("约定核对（contract_version %d）：%s" % (contract.version, "%d 个问题" % len(problems) if problems else "通过"))
+            if args.apply:
+                for path, text in files.items():
+                    write(path, text)
+                print("已写入 %s。" % "、".join(os.path.relpath(p, root) for p in files))
+            else:
+                print("这是预览。加 --apply 写入上面列的文件。")
+            return 1 if problems else 0
         snap = load_json(os.path.join(fdir, "space.json"))
         if not snap:
             raise SpaceError("还没有 .solo-lab/feishu/space.json：先跑 space.py snapshot --target <项目目录> --apply")
@@ -792,14 +970,9 @@ def main(argv=None):
             return 1 if problems + more else 0
         binding = binding_of(ids)
         if args.cmd == "check":
-            fresh, problems = bind(contract, snap, binding)
-            problems += stale(contract, binding, fresh)
-            more, notes = check(contract, snap, binding)
-            if m.get("contract_version") not in (None, contract.version):
-                problems.append([".solo-lab/feishu/ids.json", "绑定按约定第 %s 版做的，插件现在是第 %d 版" % (m.get("contract_version"), contract.version),
-                                 "重跑 space.py feishu --target <项目目录> --live，核对后加 --apply"])
-            report(contract, snap, binding, problems + more, notes)
-            return 1 if problems + more else 0
+            problems, notes = check_project(contract, snap, ids)
+            report(contract, snap, binding, problems, notes)
+            return 1 if problems else 0
         if args.what == "binding":
             print(binding_md(contract, snap, binding))
         else:

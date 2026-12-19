@@ -2,10 +2,10 @@
 """Write package documents (Feishu Docs). The commands print what they would do first; nothing is
 written without --apply. Every session may run this script. From 1.1.6 any claimed session creates a
 document and the receipt keeps who did: a document takes effect when the scribe puts its link into a field,
-and a signed field that changes link is still caught by the freeze. What takes effect at once is still held
-against its owner (ledger_core.must_be): a decision that is waiting, a sheet that changes its sender, a
-简版决策, a 状态包, a closed task and its verdict. Nothing here writes a work item: what a new version changes
-on its work item is printed as the request to send to the scribe. The next step upload, revise and brief print
+and a field the signature froze takes no new document once its task is signed (1.2.0). What takes effect
+at once is still held against its owner (ledger_core.must_be): a decision that is waiting, a sheet that
+changes its sender, a 简版决策, a 状态包. Nothing here writes a work item: what a new version changes on its
+work item is printed as the request to send to the scribe. The next step upload, revise and brief print
 goes by the session that ran them (1.1.8): the entry hands to the router what the others send to the scribe.
 
     docs.py upload <draft>                  the document of a new work item, before the scribe registers it:
@@ -18,11 +18,6 @@ goes by the session that ran them (1.1.8): the entry hands to the router what th
     docs.py page <ID> <file> --note N       a process document (1.1.6): material that backs a deliverable and
                                             that the researcher reads, hung under the item's main document, or
                                             with --field under that field's document; replaced in place
-    docs.py upload <执行关系的需求包>          a closed task (执行) has no work item (1.1.0): the package hangs
-                                            under the main document of the item it belongs to (--source) and
-                                            takes a number of its own, <source>-<n>; the +0's delivery hangs
-                                            under the package
-    docs.py accept <number> --result R      the verdict of the session that handed it out, a line at the end of the package
     docs.py revise <ID> <draft> --note N    the next version of a 需求包 or 决策包: the main document's
                                             opening up to 状态包 replaced in place, a line in 交接记录
     docs.py status-block <ID> --file F      replace the 状态包 section (block_replace)
@@ -33,7 +28,8 @@ goes by the session that ran them (1.1.8): the entry hands to the router what th
                                             background, under the node 简版决策; no work item
     docs.py brief <draft|link> --words W    his answer, written back into the document (--promote 是|否)
     docs.py brief <draft|link> --package    the 决策包 a decided one is promoted with, as a draft
-    docs.py ensure-node <key> | all         create knowledge-base nodes such as feedback or archive/alg
+    docs.py ensure-node <key> | all         create knowledge-base nodes such as report or archive/alg; the first
+                                            keeps the tenant domain the knowledge space's link needs (1.2.0)
     docs.py lesson <action> ...             the 经验库 (1.1.9): candidates, the researcher's decisions on them, the
                                             sequences' lessons and their index; see lessons.py
 
@@ -58,8 +54,6 @@ import lessons  # noqa: E402
 import doc_blocks  # noqa: E402
 
 RUN = "python3.12 -I .claude/solo-lab/bin/"
-# 1.1.9: where an expectation is overturned, the +1 that sees it proposes a lesson
-LESSON_HINT = "交付包的偏差里有被事实推翻的预期，用 %sdocs.py lesson new --apply 提一条经验候选。" % RUN
 
 
 def is_entry(lg):
@@ -81,26 +75,21 @@ def asks_scribe(lg):
     return "把这件事交给路由 %s，由它请书记员" % router_name(lg) if is_entry(lg) else "请书记员"
 
 
-def first_sheet_roles(draft):
-    """The scribe uploads and relinks one document that is nobody's: the research-task sheet init writes
-    (ledger_core.FIRST_TASK), which it registers while the pool opens, before any session has a say."""
-    return (SCRIBE_ROLE,) if draft and os.path.normpath(draft) == os.path.normpath(core.FIRST_TASK) else ()
-
-
-def upload(lg, path, source=None, doc=None, replace=False):
+def upload(lg, path, doc=None, replace=False):
     """Create the document of a new work item, before the work item exists (1.1.0: a document is written by
     the session that answers for it; the scribe registers the item afterwards and puts the link into it).
 
-    The draft is checked as register checks it; the session is the draft's sender, or the +1 of its sequence
-    for a sheet whose sender is no session. The document goes under the node its type has (a package in the
-    执行 relation: under the main document of the item it comes from, --source), titled without a work item ID,
-    its 关联工作项 line still a placeholder: `docs.py relink` fills both once the item exists. The receipt
-    .solo-lab/packages/sent/upload-<draft file>.json keeps the link and a digest of what was uploaded: the same command
-    run again creates no second document; when the draft has changed since and is not registered yet, the
-    document takes the draft's text and its title, block by block (1.1.11: unless somebody edited it on the web
-    since, write_back; --replace overwrites it all the same), the link stays. When docs +create timed out or
-    answered without a link, the next run stops until --doc says what to do: --doc <链接> takes over the
-    document found on the web, --doc new creates another one. Returns the /wiki/ link."""
+    The draft is checked as register checks it; any claimed session uploads it, but a sheet whose sender is no
+    session and a decision made on the spot only the +1 of its sender's sequence (a sheet that names no sequence
+    is refused, 1.2.0). The document goes under the node its type has, titled without a work item ID, its 关联工作项 line
+    still a placeholder: `docs.py relink` fills both once the item exists.
+    The receipt .solo-lab/packages/sent/upload-<draft file>.json keeps the link and a digest of what was
+    uploaded: the same command run again creates no second document; when the draft has changed since and is
+    not registered yet, the document takes the draft's text and its title, block by block (1.1.11: unless
+    somebody edited it on the web since, write_back; --replace overwrites it all the same), the link stays.
+    When docs +create timed out or answered without a link, the next run stops until --doc says what to do:
+    --doc <链接> takes over the document found on the web, --doc new creates another one. Returns the /wiki/
+    link."""
     spec = lg.spec
     kind = core.sheet_kind(path)
     d = core.Sheet(spec, path, kind) if kind else core.Draft(spec, path)
@@ -108,17 +97,15 @@ def upload(lg, path, source=None, doc=None, replace=False):
         return upload_delivery(lg, d, path, doc)
     wid = kind or core.work_item_type(d)
     core.check_new(d, kind)
-    if wid == "same_seq" and d.rel == "execute":
-        return upload_local(lg, d, path, source, doc)
     names, owner_seq, owner = core.doc_owner(lg, None, d)
     rel = os.path.relpath(path, lg.root)
     # 1.1.6: any claimed session uploads; the scribe's register makes it a work item, whose sender is the draft's.
-    # Two are still their sender's: a sheet no session sent (the researcher's, the advisor's: else any session
-    # could hand in a feedback in his name), and a decision he made on the spot (渠道 研究员主动发起: once it is
+    # Two are still their sender's: a sheet that names its sequence and no session (else any session could hand in
+    # a task in that +1's name), and a decision the researcher made on the spot (渠道 研究员主动发起: once it is
     # registered the script prints the confirm that writes 决定内容 for him).
     on_the_spot = wid == "decision" and (d.header.get("渠道") or "").strip() == spec.term("channel", "researcher")
-    if kind and not names or on_the_spot:
-        core.must_be(lg, "上传这份文档", names=names, roles=first_sheet_roles(rel), seq=owner_seq, why="这份草稿的发出方是 %s，请它来上传" % owner)
+    if kind and not core.SESSION_NAME.match(d.author or "") or on_the_spot:
+        core.must_be(lg, "上传这份文档", names=names, seq=owner_seq, why="这份草稿的发出方是 %s，请它来上传" % owner)
     else:
         core.must_be(lg, "上传这份文档", any_claim=True)
     registered = core.find_receipt(lg, path) if lg.mode != "offline" else None
@@ -127,8 +114,7 @@ def upload(lg, path, source=None, doc=None, replace=False):
             registered["work_item_id"], registered["_file"], registered["work_item_id"]))
     core.link_line(d.text, "#0", "0")                 # a 关联工作项 line that is no placeholder stops here
     seq = core.new_item_sequence(lg, d, kind, wid)
-    source = core.item_id_of(source or d.source) if (source or d.source) else None
-    parent = core.parent_node(lg, wid, seq, d.rel, source)
+    parent = core.parent_node(lg, wid, seq)
     if kind == "research_task":
         for line in core.run_conditions_hints(d):
             print(line)
@@ -144,7 +130,7 @@ def upload(lg, path, source=None, doc=None, replace=False):
             os.makedirs(core.sent_dir(lg), exist_ok=True)
             core.save_json(rpath, rec)
 
-    then = upload_next(lg, d, wid, rel, "和来源工作项 #%s" % source if source and not d.source else "")
+    then = upload_next(lg, d, wid, rel)
     known = rec.get("doc") if not doc else None
     if known and rec.get("sha256") == digest:
         print("这份草稿已经上传过，没有再传：%s\n%s" % (known, then))
@@ -170,12 +156,12 @@ def upload(lg, path, source=None, doc=None, replace=False):
     except core.WriteMaybeDone as e:
         raise core.WriteMaybeDone("%s\n建文档没有拿到确定的结果：先在网页上节点 %s 下核对。建好了的，运行 docs.py upload %s --doc <文档链接> --apply；"
                                   "确认没建成的，运行 docs.py upload %s --doc new --apply" % (e, parent, rel, rel))
-    remember(status="uploaded", sha256=digest, title=title, parent=parent, source=source, type=wid, **remote_state(lg, url))
+    remember(status="uploaded", sha256=digest, title=title, parent=parent, type=wid, **remote_state(lg, url))
     print(("上传：文档建在节点 %s 下：%s\n%s" if lg.mode == "apply" else "预览：会把文档建在节点 %s 下（%s）。\n%s") % (parent, url, then))
     return url
 
 
-def upload_next(lg, d, wid, rel, source):
+def upload_next(lg, d, wid, rel):
     """The step after the document of a new work item is uploaded, as the session that ran it has to take it
     (1.1.8). The entry hands the draft's path to the router and never asks the scribe. A 跨序列需求 goes to the
     router too, which looks for duplicates and conflicts before the scribe registers it; its sender then hands it
@@ -185,18 +171,18 @@ def upload_next(lg, d, wid, rel, source):
     spec = lg.spec
     relink = "%sdocs.py relink <工作项 ID> --apply" % RUN
     if is_entry(lg):
-        return "接着把草稿路径 %s%s 交给路由 %s，由它请书记员登记，你不找书记员；路由回给你工作项 ID 以后运行 %s，把工作项 ID 写进文档。%s" % (
-            rel, source, router_name(lg), relink, "这份需求登记以后由路由委托承接方，你不直接发委托。" if wid == "cross_request" else "")
+        return "接着把草稿路径 %s 交给路由 %s，由它请书记员登记，你不找书记员；路由回给你工作项 ID 以后运行 %s，把工作项 ID 写进文档。%s" % (
+            rel, router_name(lg), relink, "这份需求登记以后由路由委托承接方，你不直接发委托。" if wid == "cross_request" else "")
     if wid == "cross_request":
-        to_router = ("接着用【%s】把草稿路径 %s%s 发给路由 %s，不找书记员：它对照台账查重复和冲突，再请书记员登记。"
+        to_router = ("接着用【%s】把草稿路径 %s 发给路由 %s，不找书记员：它对照账本查重复和冲突，再请书记员登记。"
                      "路由回给你工作项 ID 以后运行 %s，把工作项 ID 写进文档" % (
-                         spec.term("msg", "notice"), rel, source, router_name(lg), relink))
+                         spec.term("msg", "notice"), rel, router_name(lg), relink))
         if d.receiver_seq == "pmo":
             return to_router + "。这份需求的承接方是%s：登记以后由路由转给入口，你不直接发委托，入口的答复经路由转回。" % spec.term("seq", "pmo")
         return to_router + "，再直接给承接方 %s 发【%s #<工作项 ID>】。" % (
             (d.header.get("接收方") or "").strip() or "+1", spec.term("msg", "assign"))
-    return "接着给书记员发【%s】，写上草稿 %s%s；登记回执到了以后运行 %s，把工作项 ID 写进文档。" % (
-        spec.term("msg", "register_request"), rel, source, relink)
+    return "接着给书记员发【%s】，写上草稿 %s；登记回执到了以后运行 %s，把工作项 ID 写进文档。" % (
+        spec.term("msg", "register_request"), rel, relink)
 
 
 def delivery_next(lg, parent_id, it, rel):
@@ -217,8 +203,8 @@ def delivery_next(lg, parent_id, it, rel):
     receipt, report = spec.term("msg", "register_receipt"), "【%s #%s】" % (spec.term("msg", "report"), parent_id)
     if it is None:
         return then + "拿到【%s】后给委托方发%s；跨序列需求直接发给发起方，不经入口和路由。" % (receipt, report)
-    sender = (lg.text_of(it, "sender") or "").strip()
-    sender = sender if core.SESSION_NAME.match(sender) else ""
+    # 1.2.0: 发出方 is a sequence, a 跨序列需求's its 发起序列; the +1 of it hears of the delivery
+    sender = core.lead_named(lg, lg.text_of(it, "from_sequence" if it.get("type") == "cross_request" else "sender")) or ""
     if sender and core.same_session((lg.caller or {}).get("name"), sender):
         return then
     if it.get("type") != "cross_request":
@@ -242,25 +228,17 @@ def upload_delivery(lg, d, path, doc=None):
         raise core.LedgerError("包头的“关联工作项”要写它答复的工作项 ID，比如 #2003")
     if not d.author:
         raise core.LedgerError("发出方要带会话名，比如“算法 +0（Alg-p0-2101）”")
-    core.must_be(lg, "上传这份交付包", any_claim=True)    # 1.1.6: it takes effect when the scribe fills the field, or the task's owner accepts
+    core.must_be(lg, "上传这份交付包", any_claim=True)    # 1.1.6: it takes effect when the scribe fills the field
     parent_id = core.item_id_of(d.linked[0])
     rel = os.path.relpath(path, lg.root)
-    local = core.local_task(lg, parent_id) if core.is_local(parent_id) and lg.mode != "offline" else None
     rpath = core.receipt_file(lg, ["reply-%s-%s" % (parent_id, core.safe_name(path))], path)
     rec = (core.load_json(rpath, {}) or {}) if lg.mode != "offline" else {}
     rec = rec if isinstance(rec, dict) else {}
     earlier = core.delivered(lg, parent_id) if lg.mode != "offline" else []
     again = bool(earlier or rec.get("earlier"))        # not the first delivery of this request
-    it = None if core.is_local(parent_id) else lg.item(parent_id)     # read once: whom the delivery goes to, then where it hangs
-    if core.is_local(parent_id):                       # no work item: nothing for the scribe to fill in
-        then = "#%s 没有工作项，不用找书记员：接着给派活的会话 %s 发【%s #%s】，它验收后运行 docs.py accept %s。" % (
-            parent_id, (local[1].get("by") if local else None) or "<派活的会话>", spec.term("msg", "report"), parent_id, parent_id)
-    else:
-        then = delivery_next(lg, parent_id, it, rel)
+    it = lg.item(parent_id)                            # read once: whom the delivery goes to, then where it hangs
+    then = delivery_next(lg, parent_id, it, rel)
     if rec.get("status") == "uploaded" and rec.get("doc") and (rec.get("version") or 1) == d.version and not doc:
-        print("这份%s（第 %d 版）已经上传过，没有再传：%s\n%s" % (spec.pkg(d.pid), d.version, rec["doc"], then))
-        return rec["doc"]
-    if local and rec.get("status") == "registered" and rec.get("doc") and (rec.get("version") or 1) == d.version and not doc:
         print("这份%s（第 %d 版）已经上传过，没有再传：%s\n%s" % (spec.pkg(d.pid), d.version, rec["doc"], then))
         return rec["doc"]
     if earlier and rec.get("status") not in ("created", "uploaded"):     # handed in again; an unfinished run of this one just goes on
@@ -273,21 +251,15 @@ def upload_delivery(lg, d, path, doc=None):
         if not follows:
             raise core.LedgerError("#%s 已经收过第 %d 版%s（回执 %s），这一份写的是第 %d 版：%s" % (
                 parent_id, last, spec.pkg(d.pid), receipt, d.version, how))
-    if core.is_local(parent_id):                       # under the package it answers; its state is the receipt's
-        task = local[1] if local else {}
-        if task.get("state") == core.LOCAL_ACCEPTED:
-            raise core.LedgerError("#%s 已经验收：验收以后不再重新交%s" % (parent_id, spec.pkg(d.pid)))
-        node = lg.node_of(task.get("doc")) if task.get("doc") else "<#%s 的需求包的节点>" % parent_id
-    else:
-        if it is not None and not it.get("type"):
-            raise core.LedgerError("认不出 #%s 的类型（type_key %s）；确认工作项 ID 没写错，或者先跑 space.py feishu --live --apply 重读类型" % (
-                parent_id, it.get("type_key")))
-        wid = (it and it.get("type")) or "same_seq"
-        if wid not in lg.contract.types_with("fields", "delivery_link"):
-            raise core.LedgerError("交付包答复的是同序列需求或跨序列需求，#%s 是%s" % (parent_id, spec.term("wi", wid)))
-        if again and it is not None and it["state"] in core.closed_states(lg):
-            raise core.LedgerError("#%s 已经是“%s”：工作项关闭以后不再重新交%s" % (parent_id, it["state"], spec.pkg(d.pid)))
-        node = lg.node_of(lg.doc_url(parent_id, it))
+    if it is not None and not it.get("type"):
+        raise core.LedgerError("认不出 #%s 的类型（type_key %s）；确认工作项 ID 没写错，或者先跑 space.py feishu --live --apply 重读类型" % (
+            parent_id, it.get("type_key")))
+    wid = (it and it.get("type")) or "same_seq"
+    if wid not in lg.contract.types_with("fields", "delivery_link"):
+        raise core.LedgerError("交付包答复的是同序列需求或跨序列需求，#%s 是%s" % (parent_id, spec.term("wi", wid)))
+    if again and it is not None and it["state"] in core.closed_states(lg):
+        raise core.LedgerError("#%s 已经是“%s”：工作项关闭以后不再重新交%s" % (parent_id, it["state"], spec.pkg(d.pid)))
+    node = lg.node_of(lg.doc_url(parent_id, it))
     if not node:
         raise core.LedgerError("#%s 的主文档不是知识库文档，答复没处挂" % parent_id)
     title = spec.rules["naming"]["reply_doc"].replace("<答复包名>", spec.pkg(d.pid)) \
@@ -317,124 +289,12 @@ def upload_delivery(lg, d, path, doc=None):
         if rec.get("doc") or rec.get("docx"):
             raise core.LedgerError("%s\n文档已经建好，回执记在 %s；修好后重跑同一条命令，会接着用这份文档，不会再建一个" % (e, receipt))
         raise core.LedgerError("%s\n文档还没建，飞书里没有写入；修好后重跑同一条命令即可" % e)
-    if local:                                          # the delivery is in: nothing else to write but the task's own state
-        remember(status="registered")
-        if lg.mode == "apply":
-            path_, task = local
-            task["deliveries"] = [x for x in task.get("deliveries") or [] if x.get("version") != d.version] + [
-                {"version": d.version, "doc": link, "by": d.author, "at": core.now(), "draft": rel}]
-            task.update(state=core.LOCAL_DELIVERED, updated_at=core.now())
-            core.save_json(path_, task)
-    else:
-        remember(status="uploaded")
-    where = "#%s 的需求包下面" % parent_id if core.is_local(parent_id) else "#%s 的主文档下" % parent_id
-    print(("上传：%s%s挂在 %s：%s%s\n%s" if lg.mode == "apply" else "预览：会把%s%s挂在 %s（%s）%s。\n%s") % (
-        spec.pkg(d.pid), "第 %d 版" % d.version if again else "", where, link, "，上一版的文档留在原处" if again else "", then))
+    remember(status="uploaded")
+    for line in d.notices:                             # 1.2.0: a decision made within authority over the threshold
+        print("提醒：" + line)
+    print(("上传：%s%s挂在 #%s 的主文档下：%s%s\n%s" if lg.mode == "apply" else "预览：会把%s%s挂在 #%s 的主文档下（%s）%s。\n%s") % (
+        spec.pkg(d.pid), "第 %d 版" % d.version if again else "", parent_id, link, "，上一版的文档留在原处" if again else "", then))
     return link
-
-
-def upload_local(lg, d, path, source=None, doc=None):
-    """A 需求包 in the 执行 relation: a closed task a +1 hands to a +0, or a +0 that holds a 下发 request hands to
-    another +0 of its sequence. From 1.1.0 it has no work item and the scribe is not asked: the session that hands the task out uploads the package
-    under the main document of the work item it belongs to (--source, or the header's 来源工作项), and the
-    task takes the number <source>-<n>. The number goes into the document's title and 关联工作项 line, into the
-    draft, and into the receipt .solo-lab/packages/sent/<number>.json, which keeps the task's state from then on
-    (执行中, 待验收 once a delivery is uploaded, 已验收). The messages about the task carry the number as they
-    carry a work item's ID, and the +0's work name ends in it. Run again on the same draft, nothing is created."""
-    spec = lg.spec
-    if not core.SESSION_NAME.match(d.author or ""):
-        raise core.LedgerError("发出方要带会话名，比如“算法 +1（Alg-p1）”")
-    core.must_be(lg, "上传这份需求包", names=[d.author], why="这份需求包的发出方是 %s，请它来上传" % d.author)
-    seq = core.new_item_sequence(lg, d, None, "same_seq")
-    rel = os.path.relpath(path, lg.root)
-    known = core.find_receipt(lg, path) if lg.mode != "offline" else None
-    if known and known.get("status") == "registered":
-        print("这份需求包已经上传过，编号 #%s，没有再传：%s" % (known.get("work_item_id"), known.get("doc")))
-        return known.get("doc")
-    source = core.item_id_of(source or d.source or (known or {}).get("source")) if (source or d.source or (known or {}).get("source")) else None
-    if not source or core.is_local(source):
-        raise core.LedgerError("执行关系的需求包要写它所属的下发需求包：--source <上级工作项 ID>，或者在包头的“关联工作项”一行后面写“；来源工作项 #<ID>”")
-    if core.is_p0_of(lg, d.author, seq) and lg.mode != "offline":
-        # a +0 hands out the closed parts of the 下发 request it holds, and of nothing else
-        held, wid = core.typed_item(lg, source)
-        holds = core.assignee_test(lg, wid, held) if held is not None else None
-        if held is not None and not (wid == "same_seq" and holds and holds(d.author)):
-            raise core.LedgerError("+0 只给自己手上的下发需求派封闭的子任务：--source 写那条下发需求的工作项 ID；#%s 不是交给 %s 的同序列需求。"
-                                   "别的活要拆给别人做，写进交付包，由本序列 +1 委托" % (source, d.author))
-    parent = core.parent_node(lg, "same_seq", seq, d.rel, source)
-    ref = (known or {}).get("work_item_id") or (core.next_local_ref(lg, source) if lg.mode == "apply" else "%s-<序号>" % source)
-    core.link_line(d.text, "#0", "0")                  # a 关联工作项 line that is no placeholder stops here
-    title = "%s｜%s" % (ref, core.ITEM_IN_TITLE.sub("", core.naming(spec, d, None)[1]))
-    body = core.with_status_sections(core.link_line(d.body_without_title(), "#%s（不建工作项，上级工作项 #%s）" % (ref, source), ref))
-    kinds = {"type": "same_seq", "relation": "execute", "local": True, "queue": False, "urgent": False, "version": d.version,
-             "title": d.task, "by": d.author, "receiver": d.receiver, "state": core.LOCAL_OPEN}
-    core.save_receipt(lg, path, ref, "created", kinds, source=source)
-    rec = dict(known or {})
-
-    def remember(**kw):
-        rec.update({k: v for k, v in kw.items() if v is not None})
-        core.save_receipt(lg, path, ref, "created", **kw)
-
-    def create():
-        return lg.create_doc(parent, title, body, created=lambda x: remember(docx=x, doc_unknown=False))
-
-    try:
-        url = core.main_document(lg, rec, doc, "#%s 的主文档下" % source, create, remember,
-                                 (parent, title, core.receipt_path(lg, path, ref) if lg.mode == "apply" else None))
-    except core.WriteMaybeDone as e:
-        raise core.WriteMaybeDone("%s\n建文档没有拿到确定的结果：先在网页上 #%s 的主文档下核对。建好了的，运行 docs.py upload %s --doc <文档链接> --apply；"
-                                  "确认没建成的，运行 docs.py upload %s --doc new --apply" % (e, source, rel, rel))
-    if lg.mode == "apply":
-        drifted = core.write_back(path, d.text, ref)
-        core.save_receipt(lg, path, ref, "registered", doc=url, draft_changed=True if drifted else None)
-        if drifted:
-            print("提醒：" + drifted)
-    abbrev = spec.term("abbrev", d.sender_seq)
-    print(("上传：执行关系的需求包不建工作项，编号 #%s，文档挂在 #%s 的主文档下：%s\n接着给 +0 发【%s #%s】，消息里单独写一行“会话名：%s-p0-%s”；"
-           "它交付以后，验收用 %sdocs.py accept %s --result 通过|不通过 --note '<一句话>' --apply。" if lg.mode == "apply" else
-           "预览：执行关系的需求包不建工作项，会取编号 #%s，文档挂在 #%s 的主文档下（%s）。\n上传以后给 +0 发【%s #%s】，会话名 %s-p0-%s；验收用 %sdocs.py accept %s。") % (
-               ref, source, url, spec.term("msg", "assign"), ref, abbrev, ref, RUN, ref))
-    return url
-
-
-ACCEPT_WORDS = {"通过": True, "不通过": False}
-
-
-def accept(lg, ref, result, note=None):
-    """The verdict of the session that handed out a task without a work item: one line at the end of the
-    package (交接记录), and the task's state in its receipt: 已验收, or back to 执行中 when the delivery was
-    not accepted (the +0 hands in the next version). Nobody else is asked: there is no work item to move."""
-    ref = core.item_id_of(ref)
-    if not core.is_local(ref):
-        raise core.LedgerError("#%s 是工作项：验收由发出方%s确认“验收”这一步（workitem.py confirm %s --by <会话名>）。docs.py accept 只管没建工作项的任务，编号像 2101-3" % (
-            ref, asks_scribe(lg), ref))
-    if result not in ACCEPT_WORDS:
-        raise core.LedgerError("--result 写 通过 或 不通过")
-    if not ACCEPT_WORDS[result] and not (note or "").strip():
-        raise core.LedgerError("验收不通过要写哪里不行：--note '<哪一条没有证据、要补什么>'")
-    path, task = core.local_task(lg, ref) if lg.mode != "offline" else (None, {})
-    core.must_be(lg, "验收 #%s" % ref, names=[task.get("by")] if task.get("by") else [], why="这件活是 %s 派的，由它验收" % (task.get("by") or "派活的会话"))
-    if lg.mode != "offline" and task.get("state") == core.LOCAL_ACCEPTED:
-        print("#%s 已经验收过了，没有再写。" % ref)
-        return
-    if lg.mode != "offline" and not task.get("deliveries"):
-        raise core.LedgerError("#%s 还没有交付包：承接的会话先运行 docs.py upload <交付包草稿> --apply" % ref)
-    last = (task.get("deliveries") or [{}])[-1]
-    line = "%s 验收（%s）：%s%s%s\n" % (lg.tag, datetime.date.today().isoformat(), result,
-                                     "，交付包第 %s 版" % last.get("version") if last.get("version") else "", "。" + note.strip() if (note or "").strip() else "")
-    lg.lark("docs", "+update", "--doc", task.get("doc") or "<#%s 的需求包链接>" % ref, "--command", "append", "--doc-format", "markdown",
-            "--content", "-", write=True, stdin=line)
-    if lg.mode == "apply":
-        task["acceptances"] = list(task.get("acceptances") or []) + [
-            {"result": result, "note": (note or "").strip() or None, "by": (lg.caller or {}).get("name") or core.RESEARCHER, "at": core.now(),
-             "version": last.get("version")}]
-        task.update(state=core.LOCAL_ACCEPTED if ACCEPT_WORDS[result] else core.LOCAL_OPEN, updated_at=core.now())
-        core.save_json(path, task)
-        print("验收：#%s %s，结论记在需求包末尾。%s" % (ref, result, "这件活了结了。" if ACCEPT_WORDS[result] else
-                                           "告诉承接的会话改好以后交付包写下一版，再运行 docs.py upload。"))
-        print(LESSON_HINT)
-    else:
-        print("预览：会在 #%s 的需求包末尾记一行验收结论（%s）。" % (ref, result))
 
 
 def attach(lg, item_id, field, path):
@@ -446,9 +306,10 @@ def attach(lg, item_id, field, path):
 
     One receipt per file and content (.solo-lab/packages/sent/attach-<ID>-<field>-<file>-<hash>.json): a rerun with the same
     content uses the document it made, a changed file becomes a new document with a new link, so a field
-    frozen by a signature cannot change unnoticed. The versions of one field hang as a tree once the scribe fills
-    the field (workitem.tidy_field, 1.1.6), so the title says which version this is and whose: the count of the
-    field's receipts so far, kept in the receipt with the time it was made."""
+    cannot change unnoticed. A field the signature froze takes no new document at all once the task is signed
+    (1.2.0): that goes by a roll-back, and the upload stops before it makes anything. The versions of one field
+    hang as a tree once the scribe fills the field (workitem.tidy_field, 1.1.6), so the title says which version
+    this is and whose: the count of the field's receipts so far, kept in the receipt with the time it was made."""
     item_id = core.item_id_of(item_id)
     it, wid = core.typed_item(lg, item_id)
     try:
@@ -470,6 +331,12 @@ def attach(lg, item_id, field, path):
     rpath, rec = core.attach_receipt(lg, item_id, label, full, text) if lg.mode != "offline" else (None, {})
     receipt = os.path.relpath(rpath, lg.root) if rpath else ""
     then = "%s写进工作项：--set %s=@%s（文件没有再改，它就用这份文档），或者 --set %s=<上面的链接>。" % (asks_scribe(lg), label, rel, label)
+    held = core.plain(((it or {}).get("fields") or {}).get(key))
+    if not (held and rec.get("doc") and core.same_doc(rec["doc"], held)):     # another document than the field holds
+        core.refuse_frozen(lg, item_id, wid, it, [key])                         # 1.2.0: none for a frozen field once signed
+        if held:
+            # 1.2.0: a new version of what a step was confirmed with goes in with a note, which becomes a comment
+            then += "“%s”里已经有一份文档：再写一句这一版改了什么，书记员换上时记成工作项上的评论。" % label
     # a document found on the web after a write nobody answered: its link goes to the scribe, the entry's by the router
     found = ("把它的链接交给路由 %s，由它请书记员写 " % router_name(lg) if is_entry(lg) else "把它的链接直接交给书记员，") + "--set %s=<文档链接>" % label
     if f.get("slot") == "plan_link":
@@ -477,11 +344,11 @@ def attach(lg, item_id, field, path):
         # then tells the +0 to go on. 1.1.8: said here. A field that holds a plan already was confirmed with it: this
         # file is that plan (nothing to hand in), or its next version, which the scribe puts into the field.
         notice, pair = "【%s #%s】" % (lg.spec.term("msg", "notice"), item_id), "%s=@%s" % (label, rel)
-        held = core.plain(((it or {}).get("fields") or {}).get(key))
         if held and rec.get("doc") and core.same_doc(rec["doc"], held):
             then = "“%s”字段里已经是这份文档，不用再交。" % label
         elif held:
-            then = "用%s把方案的新一版交给委托方，写上文件路径 %s；它同意以后请书记员把“%s”字段换成新的（改字段，写 %s）。" % (notice, rel, label, pair)
+            then = "用%s把方案的新一版交给委托方，写上文件路径 %s 和这一版改了什么；它同意以后请书记员把“%s”字段换成新的（改字段，写 %s 和一句说明，书记员记成评论）。" % (
+                notice, rel, label, pair)
         else:
             then = "用%s把方案交给委托方，写上文件路径 %s；它确认以后请书记员确认“定方案”这一步（必填项写 %s），你收到【%s #%s】才动手。" % (
                 notice, rel, pair, lg.spec.term("msg", "resume"), item_id)
@@ -533,15 +400,8 @@ def attach(lg, item_id, field, path):
 # 简版决策 that cites it wrote down. What he is asked to decide is a 简版决策 or a 决策包, what he is asked to do
 # a 研究员待办; a rule for the plugin is no document at all.
 PAGE_HINT = "过程文档只放支撑材料：要研究员定的写简版决策或决策包，要他做的记研究员待办，把这个链接写进去。"
-PAGE_SIGNED = "这条研究任务的假设已经签过字：交接记录里这一版标了“签字后”。要改依据里的结论，照旧写决策包。"
+PAGE_SIGNED = "这条研究任务已经签字冻结：交接记录里这一版标了“签字后”。要改依据里的结论，照旧写决策包。"
 PAGE_REVISED = "要改依据里的结论，照旧写决策包。"
-
-
-def sealed(lg, wid, it):
-    """Has the item's hypothesis been signed? The contract's sealed_by field then names the signing decision;
-    a roll-back past that step empties it."""
-    slot = (lg.contract.flow.get("freeze") or {}).get("sealed_by")
-    return bool(slot and it and slot in lg.contract.slots(wid, "fields") and (lg.text_of(it, slot) or "").strip())
 
 
 def page(lg, item_id, path, note, field=None, doc=None, replace=False):
@@ -551,23 +411,20 @@ def page(lg, item_id, path, note, field=None, doc=None, replace=False):
     Without --field it hangs under the item's main document. With --field it hangs under that field's document
     when the field holds one this item's `docs.py attach` made, under the main document otherwise (the field is
     empty, or holds a delivery or a link written by hand). The item's state is not asked: material is hung
-    under what it backs, decided and archived items included. A task without a work item takes none.
+    under what it backs, decided and archived items included.
 
     The receipt .solo-lab/packages/sent/page-<ID>-<file>.json is the document's: where it hangs, its link and title, who
     uploaded it first, every version with its author, day and note, a digest of the file and one of what the
     document read on the web after the upload. The same file again uploads nothing; a changed file goes into the
     document under the same link block by block, unless somebody edited the text on the web since (1.1.11,
     write_back: pull it first; --replace overwrites it all the same). Every version adds a line to the item's
-    交接记录, marked 签字后 once the item's hypothesis is
-    signed: the freeze cannot see a process document change."""
+    交接记录, marked 签字后 once the task is signed (ledger_core.sealed): the freeze cannot see a process
+    document change."""
     spec = lg.spec
     note = (note or "").strip()
     if not note:
         raise core.LedgerError("过程文档每一版都要写这一版写了什么：--note '<写了什么>'，它会记进交接记录")
     item_id = core.item_id_of(item_id)
-    if core.is_local(item_id):
-        raise core.LedgerError("#%s 是没建工作项的任务，过程文档不挂在它下面：把材料写进交付包，或者挂到上级工作项 #%s 下" % (
-            item_id, str(item_id).rsplit("-", 1)[0]))
     full = core.find_file(lg, path[1:] if path.startswith("@") else path)
     if not full:
         raise core.LedgerError("找不到文件 %s（先按当前目录、再按项目目录找）" % path)
@@ -617,7 +474,7 @@ def page(lg, item_id, path, note, field=None, doc=None, replace=False):
     head = next((i for i, l in enumerate(lines) if l.startswith("# ")), None)
     body = "\n".join(l for i, l in enumerate(lines) if i != head).strip() + "\n"
     digest = core.text_digest(title, body)
-    version, today, signed = int(rec.get("version") or 0), datetime.date.today().isoformat(), sealed(lg, wid, it)
+    version, today, signed = int(rec.get("version") or 0), datetime.date.today().isoformat(), core.sealed(lg, wid, it)
 
     def remember(**kw):
         rec.update({k: v for k, v in kw.items() if v is not None})
@@ -910,7 +767,7 @@ def brief_decide(lg, ref, words, promote=None):
     up = YES_NO[promote] if promote is not None else bool(rec.get("suggested"))
     why = "研究员说的" if promote is not None else "照作者的建议"
     today, who = core.now()[:10], (lg.caller or {}).get("name") or core.RESEARCHER
-    section = "\n## %s\n\n%s\n\n- 决定人：研究员；日期：%s；记录：%s\n- 升级成决策项：%s（%s）\n" % (
+    section = "\n## %s\n\n%s\n\n- 决定日期：%s；记录：%s\n- 升级成决策项：%s（%s）\n" % (
         BRIEF_DECIDED, "\n".join("> " + l if l else ">" for l in said), today, who, "是" if up else "否", why)
     if there:                                        # written by a run that stopped before its receipt: not again
         print("文档里已经有“%s”一节（上次写到一半）：没有再写，只补记标题和回执。" % BRIEF_DECIDED)
@@ -980,7 +837,7 @@ def brief_package(lg, ref):
     source = ref.get("来源工作项") or ""
     lines += ["- 发出方：%s +1（%s）" % (lg.spec.term("seq", seq), sender), "- 接收方：研究员", "- 关联工作项：待建",
               "- 来源工作项：%s" % (source if source and not orgspec.placeholder(source) else "无"), "- 取代的决策：无",
-              "- 需要接收方做的事：确认记录无误", "- 执行方：%s" % executor, "- 研究员要做的事：无", "- 可逆性：可逆", "- 到期默认动作：无",
+              "- 需要接收方做的事：确认记录无误", "- 执行方：%s" % executor, "- 研究员要做的事：无", "- 可逆性：可逆", "- 默认动作：无",
               "- 回复期限：无", "- 上下文范围：只读本包；需要细节时按事实依据查", "",
               "## 认知层", "研究员 %s 定了“%s”：%s" % ((rec.get("decided_at") or today)[:10], parts["heading"], gist), "",
               "## 背景", background, "",
@@ -990,8 +847,8 @@ def brief_package(lg, ref):
               "## 建议", s["建议"], "",
               "## 已发生的偏向性工作", "无", "", "## 冻结的动作", "无", "",
               "## 不决定的后果", s["为什么现在要定"], "",
-              "## 待签版本", "无", "",
-              "## 决定", "- 决定内容：%s" % gist, "- 决定人：研究员", "- 理由：见研究员的原话，记在简版决策末尾",
+              "## 待签版本", "无", "", "## 回退", "无", "",
+              "## 决定", "- 决定内容：%s" % gist, "- 理由：见研究员的原话，记在简版决策末尾",
               "- 在哪里定的：%s，%s 记录；简版决策 %s" % ((rec.get("decided_at") or today)[:10], rec.get("decided_by") or "入口", rec.get("doc")),
               "- 受影响的工作项：%s" % (source if source and not orgspec.placeholder(source) else "无"), "",
               "## 事实依据", "- 简版决策（问题、背景和研究员的原话）：%s" % rec.get("doc"), s["出处"], ""]
@@ -1020,7 +877,7 @@ def brief_package(lg, ref):
         core.save_json(rpath, rec)
     scribe, router = (lg.spec.rules["naming"]["fixed_sessions"][k] for k in ("pmo-scribe", "pmo-router"))
     reg = lg.spec.term("msg", "register_request")
-    asked = "新建工作项；接着确认节点“决定”，由 研究员 提出，必填项：决定内容=%s，决定人=研究员；原话照抄；选项：<研究员选的是%s里哪一个，照写；都不是写“无”>。" % (
+    asked = "新建工作项；接着确认节点“决定”，由 研究员 提出，必填项：决定内容=%s；原话照抄；选项：<研究员选的是%s里哪一个，照写；都不是写“无”>。" % (
         gist, "、".join("“%s”" % n for n, _ in picks))
     if is_entry(lg):                                   # 1.1.8: the entry's own 简版决策: the router has the scribe register it
         steps = ("2. 把草稿路径 %s 交给路由 %s，你不找书记员：请它安排书记员%s\n"
@@ -1218,7 +1075,7 @@ def pulled_digest(kind, rec, text):
     """The digest the uploading command takes of a draft (text_digest of its title and the body it sends): a
     pulled draft that is not edited again uploads nothing."""
     body = core.without_title_line(text)
-    if kind == "upload" and rec.get("type") != "feedback":
+    if kind == "upload":
         body = core.with_status_sections(body)
     title = rec.get("title") or ""
     if kind == "brief" and title.startswith(DECIDED_MARK):
@@ -1326,9 +1183,6 @@ def last_block_before(xml, end_id):
 
 
 def status_block(lg, item_id, path):
-    if core.is_local(item_id):
-        raise core.LedgerError("#%s 没有工作项，也没有自己的状态包：进展记在它的需求包的交接记录里（docs.py append %s --file <文件>），"
-                               "要紧的写进上级工作项的状态包" % (item_id, item_id))
     it = lg.item(item_id)
     names, seq, owner = core.doc_owner(lg, it)
     core.must_be(lg, "换 #%s 的状态包" % item_id, names=names, roles=STATUS_ROLES, seq=seq, why="状态包归 %s、路由或入口写" % owner)
@@ -1422,35 +1276,31 @@ def revise(lg, item_id, path, note, replace=False):
     fails says what is already written; the same command run again goes on from there and adds no second
     line. The work item is not written here (1.1.0: only the scribe writes work items). What this version
     changes on it is printed as one `workitem.py update` for the scribe: the item's name, 紧急程度 (a
-    request's 截止时间), a decision's 执行方 and 研究员要做的事 where the space has those fields, a sheet's
-    发出方 and 序列, 来源工作项; a value the item holds already is left out, one the field does not take is
-    skipped with a reminder. Nothing is sent to the researcher: the queue shows the new version when they
-    come."""
+    同序列需求's 截止时间), a decision's 执行方 and 研究员要做的事 where the space has those fields, a sheet's
+    发出方, 来源工作项; a value the item holds already is left out, one the field does not take is
+    skipped with a reminder. A sheet's note is printed as a `workitem.py comment` too (1.2.0): the task keeps
+    why its sheet changed, a change of conditions within the threshold among them. Nothing is sent to the
+    researcher: the queue shows the new version when they come."""
     spec = lg.spec
     if not (note or "").strip():
         raise core.LedgerError("修订要写改了什么：--note '<改了什么>'，它会记进交接记录")
     item_id = core.item_id_of(item_id)
     sheet = core.sheet_kind(path)
-    if sheet and sheet != "research_task":
-        raise core.LedgerError("反馈的主文档没有状态包，不用 revise：要补充的写成新的反馈，或者在工作项下加评论")
     d = core.Sheet(spec, path, sheet) if sheet else core.Draft(spec, path)
     if d.pid == "delivery":
         raise core.LedgerError("交付包不是主文档，不用 revise：改好后包头的版本号加 1，重新运行 docs.py upload <草稿> --apply，再%s填“交付包”字段" % asks_scribe(lg))
     wid = "research_task" if sheet else core.work_item_type(d)
+    if sheet:
+        core.sheet_sequence(d)                             # 1.2.0: a sheet names the +1 who writes it
     head = d.text.split("\n## ", 1)[0]
     m = core.LINK_LINE.search(head)
     value = m.group(2).strip() if m else ""
     if m and not core.is_placeholder(value) and not re.fullmatch(r"#?%s|\[#?%s\]\(\S+\)" % (item_id, item_id), value):
         raise core.LedgerError("修订稿的“关联工作项”写的是“%s”，要修订的是 #%s：写“#%s”，或者照新草稿写“待建”" % (value, item_id, item_id))
-    # a task without a work item (1.1.0: a closed task, 执行): its package is revised by the session that
-    # handed it out, from its receipt alone; there is no work item to read and none to ask the scribe about
-    local = core.local_task(lg, item_id)[1] if core.is_local(item_id) and lg.mode != "offline" else None
-    if core.is_local(item_id) and (sheet or d.pid != "request" or d.rel != "execute"):
-        raise core.LedgerError("#%s 是执行关系的需求包（没建工作项的任务），修订稿也要是执行关系的需求包" % item_id)
-    it = None if core.is_local(item_id) else lg.item(item_id)
-    names, seq, owner = ([local.get("by")], None, local.get("by")) if local else core.doc_owner(lg, it, d)
-    new_sender = bool(sheet and it is not None and d.author and (lg.text_of(it, "sender") or "").strip() != d.author.strip())
-    if local or it is None:                            # a closed task is its sender's; nothing is known of an item that cannot be read
+    it = lg.item(item_id)
+    names, seq, owner = core.doc_owner(lg, it, d)
+    new_sender = bool(sheet and it is not None and d.author and (lg.text_of(it, "sender") or "").strip() != spec.term("seq", d.sender_seq))
+    if it is None:                                     # nothing is known of an item that cannot be read
         core.must_be(lg, "修订 #%s 的主文档" % item_id, names=names, seq=seq, why="这份文档归 %s 写，请它来修订" % owner)
     elif wid == "decision":
         core.must_be(lg, "修订 #%s 的主文档" % item_id, names=names, seq=seq,
@@ -1462,8 +1312,6 @@ def revise(lg, item_id, path, note, replace=False):
         core.must_be(lg, "修订 #%s 的主文档" % item_id, any_claim=True)
     me = lg.caller or {}
     mine = not me or any(core.same_session(me.get("name"), n) for n in names) or bool(seq) and me.get("sequence") == seq and me.get("rank") == 1
-    if local and local.get("state") == core.LOCAL_ACCEPTED:
-        raise core.LedgerError("#%s 已经验收：验收以后不再修订" % item_id)
     rec = core.receipt_of(lg, item_id)
     if not core.title_of(d.text):                      # copied from the main document, which has no title line: the title stays
         d.task = rec.get("title") or re.split(r"[：:]", (it or {}).get("name") or "", 1)[-1].strip() or d.task
@@ -1491,10 +1339,6 @@ def revise(lg, item_id, path, note, replace=False):
         if it.get("type") != wid:
             raise core.LedgerError("#%s 是%s，修订稿是%s：包类型不变才能修订；要换成别的包，另写一份登记" % (
                 item_id, spec.term("wi", it["type"]) if it.get("type") else "别的类型", spec.pkg(d.pid)))
-        registered = lg.text_of(it, "relation") if wid == "same_seq" else None
-        if registered and d.rel and registered != spec.term("rel", d.rel):
-            raise core.LedgerError("修订稿的关系是“%s”，#%s 登记的是“%s”：包类型和关系都不变才能修订；要改关系，另写一份登记" % (
-                spec.term("rel", d.rel), item_id, registered))
         if wid == "decision":
             pending = lg.state("decision", "pending")
             if it["state"] != pending:
@@ -1510,8 +1354,6 @@ def revise(lg, item_id, path, note, replace=False):
         date = orgspec.read_version(d.header.get(orgspec.VERSION))[1]
     name, title = core.naming(spec, d, sheet) if core.title_of(d.text) else (None, None)
     title = title.replace("<工作项 ID>", str(item_id)) if title else None
-    if title and core.is_local(item_id):               # as docs.py upload titled it: the number, not “工作项 <ID>”
-        title = "%s｜%s" % (item_id, core.ITEM_IN_TITLE.sub("", title))
     kinds = core.receipt_kind(spec, wid, d)
     asks = []                                     # (field name, value) for the scribe: what the item does not hold yet
 
@@ -1522,12 +1364,12 @@ def revise(lg, item_id, path, note, replace=False):
         except (core.LedgerError, KeyError, orgspec.OrgSpecError) as e:
             print("提醒：跳过字段 %s（之后可以%s用 update 补）：%s" % (ref, asks_scribe(lg), e))
             return
-        if it is None or not holds(it, f, raw):
+        if it is None or not core.holds(it, f, raw):
             asks.append((f.get("name") or ref, str(raw).strip()))
 
     if wid == "decision" and kinds.get("urgency"):
         ask("urgency", kinds["urgency"])
-    elif wid != "decision" and "due" in lg.contract.slots(wid, "fields") and core.utc_noon_ms(d.header.get("回复期限", "")):
+    elif wid == "same_seq" and core.utc_noon_ms(d.header.get("回复期限", "")):   # a 跨序列需求's is given at 接单 (1.2.0)
         ask("due", d.header["回复期限"])
     if wid == "decision":                         # 执行方 and 研究员要做的事, where the space has fields of those names
         values = {orgspec.EXECUTOR: orgspec.executor_of(spec, d.header.get(orgspec.EXECUTOR)),
@@ -1535,19 +1377,14 @@ def revise(lg, item_id, path, note, replace=False):
         for field in core.HEADER_FIELDS:
             if lg.key_of(wid, field) and values[field]:
                 ask(field, values[field])
-    if sheet:                                     # the task takes the sender and the sequence of this version: the
-        if d.author:                              # first sheet is the one init wrote
-            ask("sender", d.author)
-        if "sequence" in lg.contract.slots(wid, "fields"):
-            ask("sequence", spec.term("seq", d.sender_seq or "pmo"))
+    if sheet and d.author:                        # the task takes the sender of this version, a sequence (1.2.0)
+        ask("sender", spec.term("seq", d.sender_seq))
     if name and it is not None and it.get("name") and it["name"] != name:  # the title changed: the item is renamed
         asks.append((lg.label(wid, "name"), name))                         # by the scribe, its document below
     if d.source and "source_item" in lg.contract.slots(wid, "fields"):   # the upstream item this version names
         ask("source_item", core.item_id_of(d.source))
-    if core.is_local(item_id):
-        asks = []                                 # no work item: nothing for the scribe to write
-    body = revision_body(d, item_id, None if core.is_local(item_id) else lg.item_url(wid, item_id))
-    url = (local.get("doc") if local else "<#%s 的需求包链接>" % item_id) if core.is_local(item_id) else lg.doc_url(item_id, it)
+    body = revision_body(d, item_id, lg.item_url(wid, item_id))
+    url = lg.doc_url(item_id, it)
     heads = core.heading_ids(lg, url)
     status = next((b for b, t in heads if t == "状态包"), None)
     retitle_to, whole = None, None
@@ -1611,24 +1448,20 @@ def revise(lg, item_id, path, note, replace=False):
     else:
         print("预览：会把 #%s 的主文档开头换成第 %d 版，交接记录追加一行。" % (item_id, d.version))
     lg.field_asks = asks
-    if asks and is_entry(lg):                          # 1.1.8: the entry asks the scribe through the router
-        print(("这一版改了记在工作项上的内容，工作项只由书记员写：把下面这条命令交给路由 %s，由它请书记员运行，你不找书记员。\n%s" if lg.mode == "apply"
-               else "预览：这一版改了记在工作项上的内容，修订以后要把下面这条命令交给路由 %s，由它请书记员运行：\n%s") % (
-                   router_name(lg), update_command(item_id, asks)))
-    elif asks:
-        print(("这一版改了记在工作项上的内容，工作项只由书记员写：给书记员发【%s】，请它运行下面这条命令。\n%s" if lg.mode == "apply"
-               else "预览：这一版改了记在工作项上的内容，修订以后要请书记员运行（发【%s】）：\n%s") % (
-                   spec.term("msg", "register_request"), update_command(item_id, asks)))
+    # 1.2.0: a sheet's note becomes a comment on its task, which the scribe writes like the fields: a change of
+    # conditions within the threshold (budget, concurrency, steps) is such a revision, and takes no decision
+    commands = ([update_command(item_id, asks)] if asks else []) + (["%sworkitem.py comment %s --text %s --apply" % (
+        RUN, item_id, core._quote("%s单第 %d 版（%s）：%s" % (spec.term("wi", wid), d.version, me.get("name") or core.RESEARCHER,
+                                                           core.one_line(note))))] if sheet else [])
+    what = "，".join(w for w, on in (("这一版改了记在工作项上的内容", asks), ("修订的说明要记成工作项上的评论", sheet)) if on)
+    these, run = "这条命令" if len(commands) == 1 else "这两条命令", "\n".join(commands)
+    if commands and is_entry(lg):                      # 1.1.8: the entry asks the scribe through the router
+        print(("%s，工作项只由书记员写：把下面%s交给路由 %s，由它请书记员运行，你不找书记员。\n%s" if lg.mode == "apply"
+               else "预览：%s，修订以后要把下面%s交给路由 %s，由它请书记员运行：\n%s") % (what, these, router_name(lg), run))
+    elif commands:
+        print("%s，工作项只由书记员写：给书记员发【%s】，请它运行下面%s。\n%s" % (what, spec.term("msg", "register_request"), these, run)
+              if lg.mode == "apply" else "预览：%s，修订以后要请书记员运行（发【%s】）：\n%s" % (what, spec.term("msg", "register_request"), run))
     return d.version
-
-
-def holds(it, f, raw):
-    """Does the work item hold this value in this field already? Compared as the text `workitem get` shows;
-    a date by its day."""
-    current = it.get("name") if f["field_key"] == "name" else (it.get("fields") or {}).get(f["field_key"])
-    if f.get("field_type") == "date" and isinstance(current, dict) and current.get("timestamp") is not None:
-        return str(current["timestamp"]) == str(core.utc_noon_ms(str(raw)))
-    return (core.plain(current) or "") == str(raw).strip()
 
 
 def update_command(item_id, asks):
@@ -1681,10 +1514,7 @@ def append(lg, item_id, path):
     mine = (lg.caller or {}).get("tag")
     if mine and mine not in first:
         raise core.LedgerError("交接记录第一行的会话标签要是自己的 %s：每个会话只记自己的交接" % mine)
-    if core.is_local(item_id):                         # a task without a work item: its package is the document
-        url = core.local_task(lg, item_id)[1].get("doc") if lg.mode != "offline" else "<#%s 的需求包链接>" % item_id
-    else:
-        url = lg.doc_url(item_id)
+    url = lg.doc_url(item_id)
     lg.lark("docs", "+update", "--doc", url, "--command", "append", "--doc-format", "markdown",
             "--content", "-", write=True, stdin=content)
 
@@ -1698,9 +1528,6 @@ def relink(lg, item_id):
     document is uploaded before the item exists, so it carries neither); the next revision does the same for a
     document nobody relinked. The block is replaced in place: the document keeps its identity and link."""
     item_id = core.item_id_of(item_id)
-    if core.is_local(item_id):
-        print("#%s 没有工作项：编号在上传时已经写进需求包的标题和“关联工作项”一行，不用 relink。" % item_id)
-        return
     it = lg.item(item_id)
     core.must_be(lg, "改 #%s 的主文档" % item_id, any_claim=True)      # 1.1.6: it writes an ID the ledger already has, nothing else
     url = lg.doc_url(item_id, it)
@@ -1763,10 +1590,34 @@ def existing_node(lg, space, parent, key, title):
     return (hits[0]["node_token"], hits[0].get("title")) if hits else None
 
 
+def keep_tenant(lg, node, out=None):
+    """1.2.0: the tenant domain the knowledge space's link is made of (ids.json wiki.tenant_domain), kept while the
+    scribe builds the knowledge-base nodes; until then it came from the first document, the research task init
+    registered, and init registers none now. +node-create answers without a link (lark-cli 1.0.98) and so does
+    +node-get, so the node's metadata is read once for one: drive metas batch_query with with_url answers with the
+    tenant's own host (drive +inspect rebuilds www.feishu.cn, 2026-12-17). Nothing is read once the domain is
+    known, nor outside --apply."""
+    if lg.tenant or lg.mode != "apply":
+        return
+    got = out
+    link = core._find(out, ("url",)) if out else None
+    if not link:
+        got = lg.lark("drive", "metas", "batch_query", "--data", json.dumps(
+            {"request_docs": [{"doc_token": node, "doc_type": "wiki"}], "with_url": True}))
+        link = core._find(got or {}, ("url",))
+    if not re.match(r"https?://[^/\s]+/", link or ""):
+        raise core.LedgerError("节点 %s 的信息里没有链接：知识空间的链接还没记下（它要用租户域名）。重跑 %sdocs.py ensure-node all --apply，"
+                               "节点都在的只读一次节点信息：%s" % (node, RUN, json.dumps(got, ensure_ascii=False)[:300]))
+    lg.remember_tenant(link)
+    print("租户域名 %s 记进 .solo-lab/feishu/ids.json：知识空间的链接是 https://%s/wiki/space/%s。" % (
+        lg.tenant, lg.tenant, (lg.ids.get("wiki") or {}).get("space_id") or "<space_id>"))
+
+
 def ensure_node(lg, key):
     core.must_be(lg, "建知识库节点", roles=(SCRIBE_ROLE,), why="知识库的节点由书记员建")
     if (lg.nodes.get(key) or {}).get("node_token"):
         print("节点 %s 已有：%s" % (key, lg.nodes[key].get("node_token")))
+        keep_tenant(lg, lg.nodes[key]["node_token"])
         return
     head, _, seq = key.partition("/")
     title = lg.spec.term("node", head) if not seq else lg.spec.term("seq", seq)
@@ -1809,6 +1660,7 @@ def ensure_node(lg, key):
             print("已建节点 %s：%s，写进 .solo-lab/feishu/ids.json。" % (key, record["node_token"]))
         else:
             print("写进 .solo-lab/feishu/ids.json。")
+        keep_tenant(lg, record["node_token"], out)
 
 
 def ensure_all_nodes(lg):
@@ -1830,12 +1682,8 @@ def ensure_all_nodes(lg):
 def main(argv=None):
     ap, sub = core.parser("写智能体组织的任务包文档")
     p = sub.add_parser("upload"); p.add_argument("draft")
-    p.add_argument("--source", help="来源工作项 ID：执行关系的需求包挂在它的主文档下面")
     p.add_argument("--doc", help="上次建文档没有拿到确定的结果时：已经建好的文档的链接，或者 new 重新建")
     p.add_argument("--replace", action="store_true", help="放弃网页上的改动，整篇覆盖")
-    p.add_argument("--apply", action="store_true")
-    p = sub.add_parser("accept"); p.add_argument("id", help="没建工作项的任务的编号，比如 2101-3")
-    p.add_argument("--result", required=True, help="通过 或 不通过"); p.add_argument("--note", help="一句话：不通过时写哪里不行")
     p.add_argument("--apply", action="store_true")
     p = sub.add_parser("attach"); p.add_argument("id"); p.add_argument("field"); p.add_argument("file")
     p.add_argument("--apply", action="store_true")
@@ -1846,7 +1694,7 @@ def main(argv=None):
     p.add_argument("--replace", action="store_true", help="放弃网页上的改动，整篇覆盖")
     p.add_argument("--apply", action="store_true")
     p = sub.add_parser("revise"); p.add_argument("id"); p.add_argument("draft")
-    p.add_argument("--note", required=True, help="这一版改了什么，记进交接记录")
+    p.add_argument("--note", required=True, help="这一版改了什么，记进交接记录；研究任务单的也记成工作项上的评论")
     p.add_argument("--replace", action="store_true", help="主文档开头在网页上被改过也覆盖")
     p.add_argument("--apply", action="store_true")
     for name in ("status-block", "append"):
@@ -1868,11 +1716,9 @@ def main(argv=None):
 
 def run_command(lg, args):
     if args.cmd == "upload":
-        upload(lg, args.draft, args.source, args.doc, args.replace)
+        upload(lg, args.draft, args.doc, args.replace)
     elif args.cmd == "pull":
         pull(lg, args.ref)
-    elif args.cmd == "accept":
-        accept(lg, args.id, args.result, args.note)
     elif args.cmd == "attach":
         attach(lg, args.id, args.field, args.file)
     elif args.cmd == "page":
