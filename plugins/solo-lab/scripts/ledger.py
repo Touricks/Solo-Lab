@@ -68,6 +68,27 @@ def step_lines(lg, wid, it, node, nodes, item_id="<任务 ID>"):
     return lines
 
 
+def fast_forward(lg, wid, it, node, nodes, item_id):
+    """The forward command `next` names in place of confirm (problem 67), or None. A research task is back from a
+    roll-back whose 回退 section listed steps whose output stands, or that went back past 签字冻结, and the step it is
+    at lies between the step gone back to and the fast-forward point: confirming step by step would do the listed
+    steps again and ask the researcher to sign again. Counted as forward counts it (core.basis_decision); None too
+    when 回退依据 is empty or names no registered decision, where forward itself stops."""
+    if wid not in lg.contract.flow.get("rollback_needs_decision", []):
+        return None
+    back = core.basis_decision(lg, wid, it, nodes)
+    if not back or not back["target"] or not back["point"] or not (back["kept"] or back["sign"]):
+        return None
+    at, point = nodes.index(node), nodes.index(back["point"])
+    if not nodes.index(back["target"]) <= at < point:
+        return None
+    kept = [n["name"] for n in back["kept"] if nodes.index(n) >= at]
+    parts = (["沿用%s" % "、".join("“%s”" % name for name in kept)] if kept else []) + (
+        ["“%s”填决策 #%s" % (back["sign"]["name"], back["did"])] if back["sign"] and nodes.index(back["sign"]) >= at else []) + [
+        "停在快进点“%s”" % back["point"]["name"]]
+    return "forward %s --by <会话名>（快进：%s；回退依据 #%s）" % (item_id, "，".join(parts), back["did"])
+
+
 def next_step(lg, item_id):
     """`ledger.py next`: where an item is and what its step still needs. Reads only."""
     it, wid = core.typed_item(lg, item_id)
@@ -87,7 +108,7 @@ def next_step(lg, item_id):
         lines.append("  流程已经走完。" if all(n["status"] == "finished" for n in nodes) else "  没有进行中的节点：工作项可能已终止。")
     for node in doing:
         lines += step_lines(lg, wid, it, node, nodes, item_id)
-        cmd = "archive %s" % item_id if core.is_last(node) else "confirm %s --by <会话名>" % item_id
+        cmd = "archive %s" % item_id if core.is_last(node) else fast_forward(lg, wid, it, node, nodes, item_id) or "confirm %s --by <会话名>" % item_id
         lines.append("  书记员推进：workitem.py %s" % cmd)
     return "\n".join(lines)
 SHOWN = (("urgency", "紧急程度"), ("due", "回复期限"), ("deadline", "截止时间"), ("executor", orgspec.EXECUTOR),

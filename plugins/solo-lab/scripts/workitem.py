@@ -866,7 +866,7 @@ def check_sign(lg, task_id, decision_id, what, since=None, again=None):
     is when the step it is used on began: a decision made before that was made for an
     earlier step, so one decision passes one gate once. again (1.2.0, 批一次) is given for
     签字冻结 alone: the decision 回退依据 names when the roll-back it approved went back past
-    签字冻结 (basis_decision). The researcher approved the new versions with it, so it signs
+    签字冻结 (core.basis_decision). The researcher approved the new versions with it, so it signs
     签字冻结 though made before the step began. Once: going back past 签字冻结 again takes
     another decision, which 回退依据 names from then on."""
     gate = lg.contract.flow["sign_gate"]
@@ -1183,7 +1183,7 @@ def confirm_step(lg, item_id, by=None, pairs=None, node=None, wid_hint=None, opt
     freeze = lg.contract.flow["freeze"]
     for slot, key in core.sign_slots(lg, wid, cur):
         value = given.get(key) or core.plain(it["fields"].get(key))
-        back = basis_decision(lg, wid, it, nodes) if slot == freeze["sealed_by"] else None     # 批一次
+        back = core.basis_decision(lg, wid, it, nodes) if slot == freeze["sealed_by"] else None     # 批一次
         again = back["did"] if back and back["sign"] else None
         check_sign(lg, item_id, value, "“%s”" % spec.field_name(slot), cur.get("started_at"), again)
     if (lg.field_keys.get(wid) or {}).get(freeze["checked_before"]) in {r["field_key"] for r in cur["required"]}:
@@ -1340,19 +1340,6 @@ def rollback(lg, item_id, to, reason, by=None, decision=None, wid_hint=None):
 # its values, its acceptor changes what is to change (a new version, update --by --note, once 冻结签字 is empty);
 # the listed steps keep theirs. 回退依据 takes the decision's main document, and a comment on the task says where to,
 # what is not done again and the fast-forward point. Until 1.2.0 every step from the one gone back to on was cleared.
-def fast_forward_point(nodes, start, keep, sign):
-    """(the nodes after nodes[start] the listed names keep, the first one after it that is neither listed nor the
-    signing node sign, or None): where a research task fast-forwards to, by the names alone."""
-    kept = []
-    for n in nodes[start + 1:]:
-        if n is sign:
-            continue
-        if n["name"] not in keep:
-            return kept, n
-        kept.append(n)
-    return kept, None
-
-
 def main_line_plan(lg, wid, item_id, did, nodes, target, end):
     """What a research task's roll-back does, as the 回退 section of decision did says: {clears: the field_keys it
     empties, basis: the 回退依据 entry, note: the comment, next: the line for the scribe, which names forward when
@@ -1369,7 +1356,7 @@ def main_line_plan(lg, wid, item_id, did, nodes, target, end):
     keep, start = list(back.get("keep") or []), nodes.index(target)
     seal = (lg.field_keys.get(wid) or {}).get(lg.contract.flow["freeze"]["sealed_by"])
     sign = next((n for n in nodes if seal in {r["field_key"] for r in n["required"]}), None)
-    kept, point = fast_forward_point(nodes, start, keep, sign)
+    kept, point = core.fast_forward_point(nodes, start, keep, sign)
     names = [n["name"] for n in nodes]
     problems = []
     for name in keep:
@@ -1424,7 +1411,7 @@ def forward(lg, item_id, by, wid_hint=None):
     if not basis:
         raise core.LedgerError("#%s 的“%s”是空的：没有研究员批准的回退，不能快进；各步照常请书记员确认" % (item_id, lg.spec.field_name(ref)))
     nodes = lg.flow_nodes(item_id)
-    back = basis_decision(lg, wid, it, nodes)
+    back = core.basis_decision(lg, wid, it, nodes)
     if not back:
         raise core.LedgerError("“%s”里的 %s 找不到登记回执：快进照批准回退的那条决策登记时记下的“%s”一节走，这里登记的决策没有一条主文档是它、又记着这一节。%s" % (
             lg.spec.field_name(ref), basis, orgspec.ROLLBACK, BASIS_BY_HAND))
@@ -1485,27 +1472,6 @@ def forward(lg, item_id, by, wid_hint=None):
     print("“%s”这一步的验收方：%s。" % (point["name"], core.responsible(lg, wid, it, now)[0]))
     for line in step_notice(lg, wid, it, item_id, now, by):
         print(line)
-
-
-def basis_decision(lg, wid, it, nodes):
-    """The roll-back a research task is back from, as its 回退依据 names it: {did: the decision, to: the 退到 of its 回退
-    section, target: that node, point: the fast-forward point, sign: the signing node when the roll-back went back
-    past it and forward signs it with the decision (批一次), else None}, counted as the roll-back counted them. From
-    the registration receipt that keeps the decision's main document and that section: a roll-back writes 回退依据
-    on such a decision alone, and no other command of the scribe's writes it (parse_sets). None when 回退依据 is
-    empty or no such receipt keeps it, as for a link written on the web page."""
-    link = lg.text_of(it, lg.contract.flow["rollback"]["basis"])
-    rec = next((r for r in core.receipts(lg, "") if r.get("type") == "decision" and r.get("work_item_id") and r.get("rollback")
-                and core.same_doc(r.get("doc"), link)), None) if link else None
-    if not rec:
-        return None
-    back = rec["rollback"]
-    seal = (lg.field_keys.get(wid) or {}).get(lg.contract.flow["freeze"]["sealed_by"])
-    sign = next((n for n in nodes if seal in {r["field_key"] for r in n["required"]}), None)
-    target = next((n for n in nodes if back.get("to") in (n["name"], n["key"])), None)
-    point = fast_forward_point(nodes, nodes.index(target), back.get("keep") or [], sign)[1] if target else None
-    passed = bool(sign and point) and nodes.index(target) <= nodes.index(sign) < nodes.index(point)
-    return {"did": str(rec["work_item_id"]), "to": back.get("to"), "target": target, "point": point, "sign": sign if passed else None}
 
 
 def reopen(lg, item_id):

@@ -1912,30 +1912,6 @@ def put_receipt(lg, rec, values):
     outside_lock(lg, put)
 
 
-class LastLine:
-    """A stream that writes through to another and keeps the last line that was not blank."""
-
-    def __init__(self, out):
-        self.out, self.last, self.part = out, "", ""
-
-    def write(self, text):
-        if self.out is not None:                       # stdout closed: Python's print writes nothing, and so does this
-            self.out.write(text)
-        lines = (self.part + text).split("\n")
-        self.part = lines[-1]
-        done = [line for line in lines[:-1] if line.strip()]
-        if done:
-            self.last = done[-1]
-        return len(text)
-
-    def flush(self):
-        if self.out is not None:
-            self.out.flush()
-
-    def line(self):
-        return self.part if self.part.strip() else self.last
-
-
 def tasks_after(lg):
     """After a write of the local decision state or of a 简版决策's receipt: the Feishu tasks follow once the command
     is done and has let go of the write lock (finish_tasks), or at once when the command is called directly."""
@@ -2386,6 +2362,42 @@ def _select(lg, wid, cond, extra=()):
 QUERY_FIELDS = {"queue": ("urgency",), "open": ("due",), "cross": ("due",)}
 
 
+# Problem 67: where a rolled-back research task fast-forwards to is counted here, once, for the roll-back, the
+# fast-forward and `ledger.py next` (which names forward in place of confirm while there are steps to pass over).
+def fast_forward_point(nodes, start, keep, sign):
+    """(the nodes after nodes[start] the listed names keep, the first one after it that is neither listed nor the
+    signing node sign, or None): where a research task fast-forwards to, by the names alone."""
+    kept = []
+    for n in nodes[start + 1:]:
+        if n is sign:
+            continue
+        if n["name"] not in keep:
+            return kept, n
+        kept.append(n)
+    return kept, None
+
+
+def basis_decision(lg, wid, it, nodes):
+    """The roll-back a research task is back from, as its 回退依据 names it: {did: the decision, to: the 退到 of its 回退
+    section, target: that node, kept: the nodes after it whose output stands, point: the fast-forward point, sign: the signing node when the roll-back went back
+    past it and forward signs it with the decision (批一次), else None}, counted as the roll-back counted them. From
+    the registration receipt that keeps the decision's main document and that section: a roll-back writes 回退依据
+    on such a decision alone, and no other command of the scribe's writes it (parse_sets). None when 回退依据 is
+    empty or no such receipt keeps it, as for a link written on the web page."""
+    link = lg.text_of(it, lg.contract.flow["rollback"]["basis"])
+    rec = next((r for r in receipts(lg, "") if r.get("type") == "decision" and r.get("work_item_id") and r.get("rollback")
+                and same_doc(r.get("doc"), link)), None) if link else None
+    if not rec:
+        return None
+    back = rec["rollback"]
+    seal = (lg.field_keys.get(wid) or {}).get(lg.contract.flow["freeze"]["sealed_by"])
+    sign = next((n for n in nodes if seal in {r["field_key"] for r in n["required"]}), None)
+    target = next((n for n in nodes if back.get("to") in (n["name"], n["key"])), None)
+    kept, point = fast_forward_point(nodes, nodes.index(target), back.get("keep") or [], sign) if target else ([], None)
+    passed = bool(sign and point) and nodes.index(target) <= nodes.index(sign) < nodes.index(point)
+    return {"did": str(rec["work_item_id"]), "to": back.get("to"), "target": target, "kept": kept, "point": point, "sign": sign if passed else None}
+
+
 def receipt_of(lg, item_id):
     """The registration receipt of a work item: .solo-lab/packages/sent/<ID>.json, or <ID>-<draft file>.json; {} when none."""
     num = str(item_id)
@@ -2537,22 +2549,16 @@ def run(ap, argv, command):
               "再加 --apply；在这以前账本脚本不读也不写飞书。" % (moved, m["space_name"]))
         return 1
     lock = write_lock(lg.root) if mode == "apply" else contextlib.nullcontext()
-    said = LastLine(sys.stdout)
     try:
         with lock:
             if mode == "apply":
                 lg.tasks_due = False                   # 1.1.12: the Feishu tasks follow once the command is done
-            with contextlib.redirect_stdout(said):
-                command(lg, args)
+            command(lg, args)
     except (LedgerError, orgspec.OrgSpecError, space.SpaceError, ET.ParseError, OSError) as e:
         print("出错：%s" % e)
         finish_tasks(lg)                               # what the command wrote before it stopped (none without the lock)
         return 1
-    after = LastLine(sys.stdout)
-    with contextlib.redirect_stdout(after):
-        finish_tasks(lg)
-    if after.line() and said.line():                   # the command's last line stays the last line, as its readers expect
-        print(said.line())
+    finish_tasks(lg)                                   # problem 69: its lines follow the command's, and no line is said twice
     if mode == "preview" and lg.planned:
         print("这是预览，没有写飞书。核对后加 --apply 执行。")
     return 0

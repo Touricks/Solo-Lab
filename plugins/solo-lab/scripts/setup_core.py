@@ -992,7 +992,7 @@ def pmo_file(spec, name, task, policy):
                        "report": spec.term("msg", "report"), "entry": entry})
         return render(scaffold("agents/router.md.tmpl"), common)
     # 1.2.0: init registers no research task, so after a flow's first one the scribe reads the space again (算法, 2026-12-17)
-    intake = ("每条写命令先不加 `--apply` 预览，核对后再加。写完给请求方回 `%s：<写了什么>`，下面列出异常（账本和文档对不上、写入失败、归属不明的信息），不贴整段命令输出。写操作都用 `workitem.py`，不直接拼 meegle 写命令；`docs.py` 你只用来建知识库节点（`ensure-node`）。"
+    intake = ("`workitem.py` 的写命令只有 `register` 先不加 `--apply` 预览，核对后再加：建出来的工作项命令行删不掉。其余七条（`update`、`comment`、`reply`、`confirm`、`rollback`、`forward`、`archive`）直接加 `--apply` 写，写之前脚本照样核对，对不上就不写。写完给请求方回 `%s：<写了什么>`，下面列出异常（账本和文档对不上、写入失败、归属不明的信息），不贴整段命令输出。写操作都用 `workitem.py`，不直接拼 meegle 写命令；`docs.py` 你只用来建知识库节点（`ensure-node`）。"
               "登记的输出写着“接着重读空间”的，自己跑它给的 `space.py snapshot` 命令，不转告别人。") % (
         msg_head(spec, "register_receipt", sender=scribe, receiver="<请求方会话名>"),)
     common.update({"description_json": yaml_str(prefix + "项目管理 +0（书记员）。走流程的四类工作项只由它写：按登记请求建工作项、写字段和评论、确认和回滚节点、归档；文档由各会话自己上传，书记员不上传、不修订、不删；研究员待办由各会话用 todo.py 写。"),
