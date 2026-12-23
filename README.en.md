@@ -6,9 +6,9 @@
 
 Solo-Lab is a Claude plugin that lets a researcher hand a multi-week project over to Claude sessions, each with its own role.
 
-Promo video (4 min 20 s, Chinese narration; the player starts muted, so turn the sound on):
+Click the cover to watch the promo video (4 min 20 s, Chinese narration):
 
-https://github.com/user-attachments/assets/aa936db1-b751-4ea5-bac5-780798b105dd
+[![Solo-Lab promo video cover](docs/images/promo-cover.jpg)](https://www.github.com/user-attachments/assets/aa936db1-b751-4ea5-bac5-780798b105dd)
 
 The plugin itself runs in Chinese: role definitions, skills, script output and the Feishu template. This page explains it in English, but using the plugin requires reading Chinese.
 

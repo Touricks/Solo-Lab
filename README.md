@@ -6,9 +6,9 @@
 
 Solo-Lab 是一个 Claude 插件，让研究者把一个要做几周的项目交给各有分工的 Claude 会话去做。
 
-宣传片（4 分 20 秒，播放时请打开声音）：
+点击封面观看宣传片（4 分 20 秒）：
 
-https://github.com/user-attachments/assets/aa936db1-b751-4ea5-bac5-780798b105dd
+[![Solo-Lab 宣传片封面](docs/images/promo-cover.jpg)](https://www.github.com/user-attachments/assets/aa936db1-b751-4ea5-bac5-780798b105dd)
 
 直接用 Claude 时，一个会话在做什么、做到哪了、做出了什么，都靠用户记着。会话信息本身会随上下文压缩部分丢失。Solo-Lab 给每个会话一个固定的角色，用飞书项目维护任务账本，用飞书文档保存任务产出。下面是插件依赖的三个组件各自的功能：
 
