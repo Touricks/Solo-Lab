@@ -44,7 +44,7 @@ def redact(args):
             a = a.split("=", 1)[0] + "=***"
         a = re.sub(r"(?i)bearer\s+\S+", "Bearer ***", a)
         if len(a) > MAX_VALUE:
-            a = a[:MAX_VALUE] + "…（共 %d 字）" % len(a)
+            a = a[:MAX_VALUE] + "… (%d characters in all)" % len(a)
         out.append(a)
     return out
 
@@ -64,15 +64,13 @@ CLAIM_RUN = re.compile(r"pool\.py['\"]?\s+claim(?![\w-])")
 
 
 def finish_claim(data, policy, root, command):
-    """The second step of a claim: the pending entry this session's pool.py claim left."""
+    """The second step of a claim: the pending entry this session's pool.py claim left. What the command printed is not read."""
     if (data.get("agent_id") or not CLAIM_RUN.search(command)
             or data.get("hook_event_name") != "PostToolUse"):
         return
-    response = data.get("tool_response") or {}
-    stdout = response.get("stdout", "") if isinstance(response, dict) else str(response)
-    if "待转正" not in stdout:
-        return
     sid = data.get("session_id") or ""
+    if not pool.pending_for(pool.load(root)[0], sid):
+        return
     done = []
     with pool.locked(root) as pl:
         for pend in pool.pending_for(pl, sid):
@@ -80,7 +78,7 @@ def finish_claim(data, policy, root, command):
                 claim = pl["claims"].get(pend.get("name"))
                 other = pool.claim_by_desk(pl, pend.get("desk"))
                 if claim and other not in (None, claim):
-                    done.append(("desk_conflict", claim["name"], "桌面会话 ID 已属于 %s" % other["name"]))
+                    done.append(("desk_conflict", claim["name"], "the desktop session ID belongs to %s already" % other["name"]))
                 elif claim and pend["kind"] == "desk" and claim.get("session_id") == sid:
                     claim["desk"] = pend.get("desk") or claim.get("desk")
                     done.append(("desk", claim["name"], None))
@@ -122,8 +120,8 @@ def main():
             return 0
         if policy:
             finish_claim(data, policy, root, command)
-        parsed = fc.parse(command, data.get("cwd") or root)
         risk = fc.load_json(os.path.join(HERE, "lark-risk.json"), {"commands": {}})
+        parsed = fc.parse(command, data.get("cwd") or root, root, risk)
         event = data.get("hook_event_name") or "PostToolUse"
         response = data.get("tool_response") or {}
         stdout = response.get("stdout", "") if isinstance(response, dict) else str(response)
@@ -145,7 +143,7 @@ def main():
                 "command_key": c["key"],
                 "tier": c["tier"],
                 "dry_run": c["dry_run"],
-                "args": redact(inv.args),
+                "args": redact([a.replace(fc.QUOTED_DOLLAR, "$") for a in inv.args]),
                 "ok": not failed,
                 "error": (data.get("error") or stderr or "")[:500] if failed else None,
                 "ids": harvest(stdout, ID_KEYS),

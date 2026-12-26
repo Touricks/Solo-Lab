@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Time an initialisation by stage: python3.12 -I onboarding.py begin | start <阶段> | end <阶段> | finish | status
+"""Time an initialisation by stage: python3.12 -I onboarding.py begin | start <stage> | end <stage> | finish | status
 
 The clock belongs to the project, not to a session: the initialising session and the scribe
 both write it. What a stage counts as is fixed here, so no session decides it:
@@ -26,14 +26,14 @@ sys.path.insert(0, HERE)
 import project_paths  # noqa: E402
 
 BUDGET_SECONDS = 300
-CATEGORIES = (("feishu", "飞书操作"), ("claude", "Claude 平台"), ("local", "本机"), ("human", "等人"))
+CATEGORIES = (("feishu", "Feishu"), ("claude", "Claude platform"), ("local", "This machine"), ("human", "Waiting for a person"))
 STAGES = {
-    "project_space": ("feishu", "项目空间查找与创建"), "wiki_space": ("feishu", "知识空间查找与新建"),
-    "binding": ("feishu", "结构绑定"), "nodes": ("feishu", "知识库节点"), "readback": ("feishu", "最终飞书回读"),
-    "sessions": ("claude", "开会话"), "claims": ("claude", "认领核对"), "detach": ("claude", "移到顶层"),
-    "section": ("claude", "归入分区"), "prompts": ("claude", "目录信任和客户端确认"),
-    "precheck": ("local", "前置检查"), "init": ("local", "生成项目文件"), "env": ("local", "写 .env"),
-    "login": ("human", "等人扫码登录"), "resume": ("human", "等研究员回话接着开池"),
+    "project_space": ("feishu", "finding or making the project space"), "wiki_space": ("feishu", "finding or making the knowledge space"),
+    "binding": ("feishu", "binding"), "nodes": ("feishu", "knowledge base nodes"), "readback": ("feishu", "last read back of Feishu"),
+    "sessions": ("claude", "opening sessions"), "claims": ("claude", "checking the claims"), "detach": ("claude", "moving to the top level"),
+    "section": ("claude", "filing in the section"), "prompts": ("claude", "trust and confirmations in the app"),
+    "precheck": ("local", "precheck"), "init": ("local", "generating the project files"), "env": ("local", "writing .env"),
+    "login": ("human", "waiting for the QR code to be scanned"), "resume": ("human", "waiting for the researcher to say go on"),
 }
 
 
@@ -82,7 +82,7 @@ def seconds(start, end):
 def open_run(rec):
     run = rec["runs"][-1] if rec["runs"] else None
     if not run or run.get("finished_at"):
-        raise ClockError("没有在计时的初始化：先运行 onboarding.py begin；配置结束以后补不了耗时")
+        raise ClockError("No initialisation is being timed: run onboarding.py begin first; once a setup is over its time cannot be added")
     return run
 
 
@@ -112,7 +112,7 @@ def clock(target, action, stage=None, at=None):
     """Apply one action and return the summary of the run it touched."""
     at = (at or now()).isoformat()
     if stage is not None and stage not in STAGES:
-        raise ClockError("没有阶段 %s；可选：%s" % (stage, "、".join(STAGES)))
+        raise ClockError("There is no stage %s; the stages are: %s" % (stage, ", ".join(STAGES)))
     with record(target) as rec:
         if action == "begin":
             if not rec["runs"] or rec["runs"][-1].get("finished_at"):       # an open run goes on: begin is idempotent
@@ -124,53 +124,53 @@ def clock(target, action, stage=None, at=None):
         running = [s for s in run["stages"] if not s.get("end")]
         if action == "start":
             if any(s["stage"] == stage for s in running):
-                raise ClockError("阶段 %s 已经在计时，先 end" % stage)
+                raise ClockError("The stage %s is already being timed; end it first" % stage)
             run["stages"].append({"stage": stage, "start": at})
         elif action == "end":
             hit = next((s for s in running if s["stage"] == stage), None)
             if not hit:
-                raise ClockError("阶段 %s 没有在计时：先 start" % stage)
+                raise ClockError("The stage %s is not being timed: start it first" % stage)
             hit["end"] = at
         elif action == "finish":
             if running:
-                raise ClockError("还有没结束的阶段：%s；先 end" % "、".join(s["stage"] for s in running))
+                raise ClockError("Stages that have not ended: %s; end them first" % ", ".join(s["stage"] for s in running))
             run["finished_at"] = at
         return summary(run, at)
 
 
 def text(result):
-    kind = "首次" if result["kind"] == "first" else "补齐"
-    done = "，已结束" if result.get("finished_at") else "，还在计时"
-    lines = ["初始化计时（%s%s）：全程 %s 秒。" % (kind, done, result["elapsed_seconds"])]
+    kind = "first" if result["kind"] == "first" else "repair"
+    done = ", finished" if result.get("finished_at") else ", still running"
+    lines = ["Time of the initialisation (%s%s): %s seconds in all." % (kind, done, result["elapsed_seconds"])]
     for cat, cn in CATEGORIES:
         names = [n for n in STAGES if STAGES[n][0] == cat and n in result["stages"]]
-        parts = "、".join("%s %s%s" % (STAGES[n][1], result["stages"][n]["seconds"],
-                                     "（%d 次）" % result["stages"][n]["count"] if result["stages"][n]["count"] > 1 else "")
-                         for n in names) or "没有记录"
-        head = "%s %s 秒" % (cn, result["categories"][cat]["seconds"])
+        parts = ", ".join("%s %s%s" % (STAGES[n][1], result["stages"][n]["seconds"],
+                                     " (%d times)" % result["stages"][n]["count"] if result["stages"][n]["count"] > 1 else "")
+                         for n in names) or "nothing recorded"
+        head = "%s %s seconds" % (cn, result["categories"][cat]["seconds"])
         if cat == "feishu":
-            head += "（指标 %d 秒以内：%s）" % (BUDGET_SECONDS, "达到" if result["timing_pass"] else "超过")
-        lines.append("%s：%s" % (head, parts))
+            head += " (target: within %d seconds, %s)" % (BUDGET_SECONDS, "met" if result["timing_pass"] else "exceeded")
+        lines.append("%s: %s" % (head, parts))
     if not result["timing_pass"]:
-        lines.append("最慢的 3 段：%s" % "、".join("%s %s 秒" % (STAGES[n][1], result["stages"][n]["seconds"]) for n in result["slowest"]))
-    lines.append("飞书操作这一项只是指标，不影响 check.py check 的结论；Claude 平台、本机和等人的时间不计入。")
+        lines.append("The 3 slowest: %s" % ", ".join("%s %s seconds" % (STAGES[n][1], result["stages"][n]["seconds"]) for n in result["slowest"]))
+    lines.append("The Feishu figure is only a target and does not change what check.py check says; the time of the Claude platform, of this machine and of waiting for a person is not counted.")
     return "\n".join(lines)
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="按阶段给一次初始化计时")
+    ap = argparse.ArgumentParser(description="Time an initialisation stage by stage")
     ap.add_argument("action", choices=("begin", "start", "end", "finish", "status"))
-    ap.add_argument("stage", nargs="?", help="start、end 要给阶段：%s" % "、".join(STAGES))
-    ap.add_argument("--target", help="项目目录；不写就用当前项目")
+    ap.add_argument("stage", nargs="?", help="start and end take a stage: %s" % ", ".join(STAGES))
+    ap.add_argument("--target", help="project directory; without it, the current project")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     if (args.action in ("start", "end")) != bool(args.stage):
-        print("出错：start 和 end 要给阶段，其余不给。阶段：%s" % "、".join("%s（%s）" % (n, STAGES[n][1]) for n in STAGES))
+        print("Error: start and end take a stage, the others take none. Stages: %s" % ", ".join("%s (%s)" % (n, STAGES[n][1]) for n in STAGES))
         return 2
     try:
         result = clock(os.path.abspath(args.target) if args.target else project_paths.project_root(), args.action, args.stage)
     except (ClockError, OSError, ValueError) as e:
-        print("出错：%s" % e)
+        print("Error: %s" % e)
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2) if args.json else text(result))
     return 0

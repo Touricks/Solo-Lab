@@ -1,180 +1,176 @@
-# 账本结构
+# How the ledger is built
 
-> 有哪些流程、节点怎么排、每一步的验收方和必填项、有哪些字段，都在飞书空间里，脚本运行时读，这里不抄。这里只写不随空间变的部分：工作项类型和各自的主文档、槽位、知识库节点树。“工作项类型”的表和“文档放在哪里”的清单由 `orgspec.py show work-items`、`orgspec.py show docs-tree` 生成，测试会检查它们和规则文件一致。槽位表对着约定文件 `orgspec/contract.json`（`contract_version` 1）和术语表 `orgspec/terms.zh.json` 列出，约定改了以约定文件为准。
+> Which flows there are, how their steps are ordered, who accepts each step, which fields it requires and which fields there are: all that is in the Feishu space, the scripts read it when they run, and it is not copied here. Here is only what does not change with the space: the types of work item and the main document of each, the slots, the node tree of the knowledge base. The table under “Types of work item” and the beginning of “Where documents go” are made by `orgspec.py show work-items` and `orgspec.py show docs-tree`. The tables of slots are listed from the contract `orgspec/contract.json` and the terms `orgspec/terms.en.json`; when the contract changes, the contract counts.
 
-## 工作项类型
+## Types of work item
 
-| 工作项类型 | 主文档 | 挂在下面的答复 | 由谁创建 |
+| Work item type | Main doc | Answers that hang under it | Who creates it |
 | --- | --- | --- | --- |
-| 研究任务 | 研究任务单 | 无 | 书记员 |
-| 同序列需求 | 需求包 | 交付包 | 书记员 |
-| 跨序列需求 | 需求包 | 交付包 | 书记员 |
-| 决策 | 决策包 | 无 | 书记员 |
-| 研究员待办 | 研究员待办的背景文档 | 无 | 提出的会话（todo.py） |
+| Project task | The charter | none | Scribe |
+| Same-team request | Request package | Delivery doc | Scribe |
+| Cross-team request | Request package | Delivery doc | Scribe |
+| Decision | Decision package | none | Scribe |
+| Researcher to-do | The background doc of the researcher to-do | none | The session that raises it (todo.py) |
 
-- 一份包对应一条工作项。登记需求包、决策包或研究任务单，就是新建一条对应类型的工作项，作者传好的那份文档是它的主文档。交付包是答复，不新建工作项，链接填进它答复的那条需求的“交付包”字段。
-- 研究任务是主线，一个空间可以有多条。同一个类型可以有不止一个流程，新建时选定；参考模板里研究任务有正式实验和探索两个流程，其余三类各一个。
-- 需求和决策用“所属研究任务”指向一条研究任务。后续的工作项用“来源工作项”指向引出它的那一条。
-- 四类都是节点流程，每个流程以书记员确认的“归档”节点收尾，“归档”是唯一的正常终态。飞书自带的“已终止”不算一步，命令行做不了，要研究员在网页上做。
-- 没有“阻塞”这个状态，也没有记它的字段。卡在哪、等谁，写在研究任务的状态包和消息里，状态包由路由维护。
+- One package is one work item. To register a request package, a decision package or a charter is to make a new work item of the matching type, and the document its author put up is its main document. A delivery is an answer and makes no work item: its link goes into the field “Delivery doc” of the request it answers. Each of them is written as two files, the text and the data file; which work item a draft becomes goes by the data file (`commands.md`, “The data file” and “register”).
+- Project tasks are the main line, and a space can have several. A type can have more than one flow, picked when the work item is made; in the reference template a project task has two, formal experiment and General, and the other three types have one each. A task of the flow “General” is called a general task here.
+- A request or a decision points to a project task with “Source task”. What a request or a decision came out of (`raised_by`) stands at the top of its document alone. A project task's own “Source task” is the project task it goes on from, empty when there is none.
+- All four types are flows of steps. Each flow ends with the step “Archive”, which the scribe confirms, and “Archived” is the only normal last state. The state for terminated work items that Feishu itself has is no step: the command line cannot do it, the researcher has to do it on the web page.
+- There is no state “blocked” and no field to record one. Where something is stuck and whom it waits for goes into the status block of the project task and into messages; the router keeps the status block.
 
-## 去哪里看这个项目的流程和字段
+## Where to look up the flows and fields of this project
 
-| 想知道 | 看哪里 |
+| What you want to know | Where to look |
 | --- | --- |
-| 一条工作项现在在哪一步、验收方是谁、还缺什么 | `python3.12 -I .claude/solo-lab/bin/ledger.py next <工作项 ID>`。现读，以它为准 |
-| 每个流程有哪些节点，各自的验收方和必填项 | `.solo-lab/feishu/space.md` 的“流程”一节；或者 `python3.12 -I .claude/solo-lab/bin/space.py show --target . flows` |
-| 一个类型有哪些字段和选项、角色、状态，新建时必填什么 | `.solo-lab/feishu/space.md` 里这个类型的一节；或者 `python3.12 -I .claude/solo-lab/bin/space.py show --target . fields` |
-| 研究任务各流程的对照和推进规则 | `.solo-lab/org/phases.md` |
-| 约定的槽位各绑到了空间里的哪个对象，还缺什么 | `.solo-lab/feishu/binding.md`；或者 `python3.12 -I .claude/solo-lab/bin/space.py show --target . binding` |
-| 快照是什么时候读的 | `.solo-lab/feishu/space.md` 开头的读取时间 |
+| Which step a work item is at now, who accepts it, what is still missing | `python3.12 -I .claude/solo-lab/bin/ledger.py next <work item ID>`. It reads Feishu when it runs, and it is what counts |
+| Which steps each flow has, with who accepts each and what it requires | The section “Flows” of `.solo-lab/feishu/space.md`, or `python3.12 -I .claude/solo-lab/bin/space.py show --target . flows` |
+| Which fields and options, roles and states a type has, and what is required when one is made | The section of this type in `.solo-lab/feishu/space.md`, or `python3.12 -I .claude/solo-lab/bin/space.py show --target . fields` |
+| How the flows of a project task compare, and the rules for moving it on | `.solo-lab/org/phases.md` |
+| Which object of the space each slot of the contract is bound to, and what is missing | `.solo-lab/feishu/binding.md`, or `python3.12 -I .claude/solo-lab/bin/space.py show --target . binding` |
+| When the snapshot was read | The time of reading at the top of `.solo-lab/feishu/space.md` |
 
-- `.solo-lab/feishu/space.md` 和 `space.py show` 读的都是快照 `.solo-lab/feishu/space.json`。空间配置改过以后要重读，用技能 `solo-lab:space-read`。
-- 流程图只能从一条工作项读出来。某个流程还没有工作项时，快照里没有它的节点，登记第一条以后重读。`ledger.py next` 不受这个限制，它读的是这条工作项自己的节点。
+- `.solo-lab/feishu/space.md` and `space.py show` both read the snapshot `.solo-lab/feishu/space.json`. After the configuration of the space changed it has to be read again, with the skill `solo-lab:space-read`.
+- A flow can be read only from a work item. While a flow has none, the snapshot does not have its steps: read the space again once the first is registered. `ledger.py next` does not have this limit, it reads the steps of the work item itself.
 
-## 槽位
+## Slots
 
-脚本要按含义处理的东西叫槽位：主线是哪个类型，主文档的链接存在哪个字段，这一步的验收方是谁，哪个状态算归档。槽位列在约定文件 `orgspec/contract.json` 里，项目里的副本在 `.claude/solo-lab/orgspec/contract.json`，只有英文标识。每个槽位对应这个空间里的哪个类型、字段、角色和状态，记在项目的 `.solo-lab/feishu/ids.json`，这叫绑定。
+What the scripts have to handle by its meaning is called a slot: which type is the main line, which field has the link of the main document, who accepts this step, which state counts as archived. The slots are listed in the contract `orgspec/contract.json`, with a copy in the project at `.claude/solo-lab/orgspec/contract.json`, by their identifiers in English alone. Which type, field, role and state of this space each slot stands for is recorded in `.solo-lab/feishu/ids.json` of the project; that is called the binding.
 
-槽位以外的字段，脚本按空间里的名字读写；流程和节点每次现读。所以模板加字段、改流程、改必填项，只要槽位都在，插件不用改。槽位增减时 `contract_version` 加一。决策的“执行方”和“研究员要做的事”就是这样的字段：登记决策时脚本按名字把包头的这两行写进去，空间里没有就不写；修订改了这两行时，`docs.py revise` 打印一条 `workitem.py update` 命令，由作者转给书记员。
+Fields that are no slots the scripts read and write by their name in the space; flows and steps are read each time. So the template can add fields and change flows and required fields without a change to the plugin, as long as the slots are all there. When slots are added or taken away, `contract_version` goes up by one.
 
-命令里写槽位标识和写空间里的字段名是一回事：`--set main_doc=…` 和 `--set 主文档=…` 写的是同一个字段。
+In commands write the identifier of the slot, such as `--set main_doc=…`; the name of the field in the space goes too, and means the same field.
 
-### 类型槽位
+### Slots for types
 
-| 槽位 | 名字 | 字段槽位 | 角色槽位 | 状态槽位 |
+| Slot | Name | Field slots | Role slots | State slots |
 | --- | --- | --- | --- | --- |
-| `research_task` | 研究任务，主线 | 13 | 6 | 1 |
-| `same_seq` | 同序列需求 | 8 | 3 | 5 |
-| `cross_request` | 跨序列需求 | 7 | 3 | 6 |
-| `decision` | 决策 | 6 | 2 | 3 |
+| `project_task` | Project task, the main line | 21 | 9 | 1 |
+| `same_seq` | Same-team request | 6 | 3 | 5 |
+| `cross_request` | Cross-team request | 6 | 3 | 6 |
+| `decision` | Decision | 6 | 2 | 3 |
 
-### 字段槽位
+### Slots for fields
 
-| 槽位 | 名字 | 类型 | 脚本要用的选项 | 用在哪些类型 | 脚本拿它做什么 |
+| Slot | Name | Kind | Options the scripts need | Types that have it | What the scripts do with it |
 | --- | --- | --- | --- | --- | --- |
-| `sender` | 发出方 | 单选 | 产品、算法、工程、基础设施、质量、项目管理、运营、研究员 | 研究任务、同序列需求、决策；研究员待办叫“提出方” | 登记时填发出方的序列，会话名只记在回执里；“发出方”角色认这个序列的 +1。`--sequence` 按它筛查询，归档时移到这个序列的归档节点。“研究员”只用在研究员自己加的研究员待办上 |
-| `main_doc` | 主文档 | 链接 |  | 四类都有 | 作者传好的主文档的链接，登记时填；读状态包、追加交接记录、归档都靠它找文档 |
-| `source_item` | 来源工作项 | 单行文本 |  | 研究任务、同序列需求、跨序列需求、决策 | `trace` 和 `query source:<ID>` 沿着它查 |
-| `task_ref` | 所属研究任务 | 单行文本 |  | 同序列需求、跨序列需求、决策 | 核对签字的决策是不是这条研究任务的 |
-| `due` | 截止时间 | 日期 |  | 同序列需求、跨序列需求 | 同序列需求登记时把需求包的回复期限写在这里；跨序列需求的由承接方在“接单”这一步填 |
-| `owner_session` | 负责会话 | 单行文本 |  | 同序列需求 | 同序列需求的“承接方”角色认它 |
-| `delivery_link` | 交付包 | 链接 |  | 同序列需求、跨序列需求 | 承接方传好交付包以后，`reply` 把它的链接写在这里 |
-| `from_sequence` | 发起序列 | 单选 | 产品、算法、工程、基础设施、质量、项目管理、运营 | 跨序列需求 | 登记时填发出方的序列；跨序列需求的“发出方”角色认它 |
-| `to_sequence` | 承接序列 | 单选 | 产品、算法、工程、基础设施、质量、项目管理、运营 | 跨序列需求 | 跨序列需求的“承接方”角色认它；`--sequence` 按它筛，归档时移到这个序列的归档节点 |
-| `urgency` | 紧急程度 | 单选 |  | 决策 | 登记时照决策包包头填 |
-| `sign_result` | 签字结果 | 单选 | 批准、退回 | 决策 | 签字的决策要是“批准” |
-| `success_criteria` | 成功标准 | 单行文本 |  | 研究任务 | 冻结清单里的：签字以后脚本不改 |
-| `eval_set_version` | 评测集版本 | 单行文本 |  | 研究任务 | 冻结清单里的：签字以后脚本不改 |
-| `eval_protocol` | 评测协议 | 链接 |  | 研究任务 | 冻结清单里的：签字以后脚本不改 |
-| `spec_doc` | 规格 | 链接 |  | 研究任务 | 冻结清单里的：签字以后脚本不改 |
-| `spec_version` | 规格版本 | 单行文本 |  | 研究任务 | 冻结清单里的：签字以后脚本不改 |
-| `noise_estimate` | 波动估计 | 单行文本 |  | 研究任务 | 冻结清单里的：签字以后脚本不改 |
-| `total_budget` | 总预算 | 数字 |  | 研究任务 | 冻结清单里的：签字以后脚本不改 |
-| `freeze_signoff` | 冻结签字 | 单行文本，签字字段 |  | 研究任务 | 填签字的决策的 ID；有值以后，它和冻结清单里的字段脚本都不改，只有回退过了这一步时清空 |
-| `rollback_basis` | 回退依据 | 链接 |  | 研究任务 | 研究任务回滚时，脚本写进批准这次回退的决策的主文档链接；快进照它找到这条决策。不手填，`update` 和 `confirm --set` 写它都停下 |
-| `conclusion` | 结论 | 单选 |  | 研究任务 | 确认要求它的那一步之前，读操作记录核对冻结清单里的字段在签字以后有没有被改 |
+| `sender` | From | single choice | Product, Algorithm, Engineering, Infrastructure, Quality, PMO, Comms, Researcher | Project task, Same-team request, Decision, Researcher to-do | Filled with the team of the sender at registration; the session name is only in the receipt. The role “Issuer” is the coordinator of this team. `--sequence` filters queries by it. “Researcher” is used only for the researcher to-dos that the researcher adds |
+| `main_doc` | Main doc | link |  | all four | The link of the main document that the author put up, filled in at registration; reading the status block, adding to the Activity log and archiving all find the document by it |
+| `source_item` | Related work item | one line of text |  | Researcher to-do | The work item that the to-do holds up, written when it is made |
+| `task_ref` | Source task | one line of text |  | Project task, Same-team request, Cross-team request, Decision | To check whether the decision that approves a roll-back is one of this project task. On a project task: the one it goes on from, written at registration when its `source_task` names one; `trace` follows it |
+| `delivery_link` | Delivery doc | link |  | Project task, Same-team request, Cross-team request | Once the one that took it on has put the delivery up, `reply` writes its link here. `reply` never writes the one of a project task |
+| `from_sequence` | From | single choice | Product, Algorithm, Engineering, Infrastructure, Quality, PMO, Comms | Cross-team request | Filled with the team of the sender at registration; the role “Issuer” of a cross-team request goes by it |
+| `to_sequence` | To | single choice | Product, Algorithm, Engineering, Infrastructure, Quality, PMO, Comms | Cross-team request | The role “Assignee” of a cross-team request goes by it; `--sequence` filters by it |
+| `eval_protocol` | Eval protocol | link |  | Project task | On the list of what is frozen: no script changes it after the signature |
+| `spec_doc` | Experiment spec | link |  | Project task | On the list of what is frozen: no script changes it after the signature |
+| `total_budget` | Total budget | number |  | Project task | On the list of what is frozen: no script changes it after the signature |
+| `freeze_signoff` | Sign-off decision | one line of text, the signature field |  | Project task | The decision by which the researcher signed; its confirmation fills it. Once it has a value, as long as step 3 is finished, the scripts change neither it nor the fields on the list of what is frozen. Going back does not touch it |
+| `conclusion` | Conclusion | single choice |  | Project task | Before the step that asks for it is confirmed, what the researcher signed is held against what the task has now |
+| `requirements_doc` | Requirements doc | link |  | Project task | The document of a step, filled when the step is confirmed |
+| `context_doc` | Context doc | link |  | Project task | Same |
+| `experiment_plan` | Experiment plan | link |  | Project task | Same. Not frozen: a new version can replace it after the signature |
+| `smoke_run_id` | Smoke run ID | one line of text |  | Project task | Filled when the step that requires it is confirmed |
+| `run_ids` | Run IDs | one line of text |  | Project task | Same |
+| `conclusion_doc` | Conclusion doc | link |  | Project task | The document of a step. The card `settled` prints links to it |
+| `next_tasks` | Next tasks | one line of text |  | Project task | The project tasks that go on from this one |
+| `code_spec` | Code spec | link |  | Project task | The document that says what the code must do |
+| `code_plan` | Implementation plan | link |  | Project task | How the code will be written, and why that way |
+| `code_tasks` | Task list | link |  | Project task | The code work, one small task after another |
+| `code_review` | Code review doc | link |  | Project task | What the review of the code found |
+| `decided_text` | Decision text | several lines of text |  | Decision | The researcher's words, written when “Decide” is confirmed; `settled` prints them |
+| `decision_status` | Decision status | single choice | PROPOSED, ACCEPTED, SUPERSEDED, DEPRECATED | Decision | Whether the decision still counts. The scripts alone write it. A decision that signs has to be “ACCEPTED” |
+| `script_data` | SoloLab data | several lines of text |  | Project task, Same-team request, Cross-team request, Decision | What only the scripts read, as JSON: the keys of the data file that they need later, and what they add (`commands.md`, “The data file”). They write it whole; it takes no `--set` |
 
-“脚本要用的选项”一栏空着的单选字段，选项以空间为准。
+For a single-choice field with nothing under “Options the scripts need”, the options are as the space has them.
 
-### 角色槽位
+### Slots for roles
 
-节点的角色就是这一步的验收方，签这一步通过；要是下面八个之一，每个节点正好一个。脚本按它判断谁可以请书记员确认或回滚这一步。
+The role of a step is who accepts it and signs that it passes. It has to be one of the eleven below, exactly one for each step. By it, the scripts tell who may ask the scribe to confirm or roll back the step.
 
-| 槽位 | 名字 | 对应谁 | 用在哪些类型 |
+| Slot | Name | Who it stands for | Types that have it |
 | --- | --- | --- | --- |
-| `product` | 产品 | 产品序列的 +1 | 研究任务 |
-| `alg` | 算法 | 算法序列的 +1 | 研究任务 |
-| `rnd` | 工程 | 工程序列的 +1 | 研究任务 |
-| `infra` | 基础设施 | 基础设施序列的 +1 | 研究任务 |
-| `issuer` | 发出方 | 工作项的“发出方”字段记的那个序列的 +1；跨序列需求看“发起序列” | 研究任务、同序列需求、跨序列需求 |
-| `assignee` | 承接方 | 同序列需求看“负责会话”字段，跨序列需求看“承接序列”字段 | 同序列需求、跨序列需求 |
-| `researcher` | 研究员 | 研究员本人 | 决策 |
-| `scribe` | 书记员 | 书记员 | 四类都有 |
+| `product` | Product | The coordinator of the Product team | Project task |
+| `alg` | Algorithm | The coordinator of the Algorithm team | Project task |
+| `rnd` | Engineering | The coordinator of the Engineering team | Project task |
+| `infra` | Infrastructure | The coordinator of the Infrastructure team | Project task |
+| `issuer` | Issuer | The coordinator of the team in the field “From” of the work item | Project task, Same-team request, Cross-team request |
+| `assignee` | Assignee | Of a same-team request a task session or the coordinator of the team in “From”, of a cross-team request the coordinator of the team in “To” | Same-team request, Cross-team request |
+| `maker` | Maker | The coordinator of the team that does the work of a General task, as the task's roster names it | Project task |
+| `reviewer` | Reviewer | The same, for the team that reviews it: never the Maker's | Project task |
+| `publisher` | Publisher | The same, for the team that ships it | Project task |
+| `researcher` | Researcher | The researcher in person | Decision |
+| `scribe` | Scribe | The scribe | all four |
 
-### 状态槽位
+### Slots for states
 
-查询要知道哪些状态算待决定、待验收、归档，所以这几个状态按名字绑定。别的状态脚本只照空间里的名字显示。
+The queries have to know which states count as to be decided, to be accepted and archived, so these few are bound by name. Any other state the scripts only show by its name in the space.
 
-| 类型 | 状态槽位 |
+| Type | State slots |
 | --- | --- |
-| 研究任务 | 归档（`archived`） |
-| 同序列需求 | 待开工（`queued`）、执行中（`doing`）、待验收（`verifying`）、已验收（`accepted`）、归档（`archived`） |
-| 跨序列需求 | 已退回（`returned`）、待接单（`waiting`）、执行中（`doing`）、待验收（`verifying`）、已验收（`accepted`）、归档（`archived`） |
-| 决策 | 待决定（`pending`）、待执行（`decided`）、归档（`archived`） |
+| Project task | Archived (`archived`) |
+| Same-team request | To start (`queued`), In progress (`doing`), To accept (`verifying`), Delivery accepted (`accepted`), Archived (`archived`) |
+| Cross-team request | Returned (`returned`), To pick up (`waiting`), In progress (`doing`), To accept (`verifying`), Delivery accepted (`accepted`), Archived (`archived`) |
+| Decision | To decide (`pending`), To carry out (`decided`), Archived (`archived`) |
 
-### 约定里的流程规则
+### The rules for flows in the contract
 
-| 规则 | 内容 |
+| Rule | What it says |
 | --- | --- |
-| 归档节点 | 每个流程正好一个末尾节点，验收方是书记员，完成后状态是“归档” |
-| 签字 | 签字字段里填一条决策的 ID。这条决策的状态要是“待执行”或“归档”，“签字结果”是“批准”，“所属研究任务”是正在确认的这条工作项，并且是在任务走到这一步之后决定的：一条决策只过一次关。例外是批一次：“回退依据”记着的决策在这次回退以后能给签字冻结用一次 |
-| 冻结 | 冻结清单：成功标准、评测集版本、评测协议、规格、规格版本、波动估计、总预算。“冻结签字”有值以后，`update`、`confirm --set` 和 `docs.py attach` 不改它们，也不改“冻结签字”，要改走回退；确认要求“结论”的那一步之前，读操作记录核对网页上对它们和“冻结签字”的改动 |
-| 回滚 | 研究任务的回滚要带一条研究员批准的决策，照它的决策包“回退”一节退：只清空“冻结签字”（退过签字那一步时）和快进点起各步的必填字段，决策的主文档链接写进“回退依据”。改完以后快进：逐步确认到快进点之前，原来填的沿用，签字冻结填这条决策 |
-| 已关闭的状态 | “已验收”“归档”，加上飞书自带的“已终止”。路由按它判断一条信息还能不能续到这条工作项上 |
+| The archive step | Each flow has exactly one last step; the scribe accepts it, and once it is finished the state is “Archived” |
+| The signature | What the researcher signed is kept in “SoloLab data” of the task (`approved.sign_off`): the links of “Experiment spec” and “Eval protocol”, the total budget, the version of the eval set, the decision and their words. “Sign off” is confirmed when the task has the same now |
+| What is frozen | The list: the experiment spec, the eval protocol, the total budget, and the version of the eval set in “SoloLab data”. When “Sign-off decision” has a value and step 3 “Design experiment” is finished, `update`, `confirm --set` and `docs.py attach` do not change them, nor “Sign-off decision”; to change them, first go back to step 3. Before the step that requires “Conclusion” is confirmed, the four that were signed are held against what is there now once more, and what was changed on the web page stops here |
+| Going back | Any flow, without a decision: `rollback --to <step> --reason <why> --by <session>`, for a project task with `--keep` for the steps that are not done again. Their values stay, those of the steps done again are cleared, “Sign-off decision” stays. Then `forward` confirms up to the first step that is done again, and stops at “Sign off” when something that was signed has changed |
+| Closed states | “Delivery accepted”, “Archived”, and the state for terminated work items that Feishu itself has. By it the router tells whether a message can still go on under this work item |
 
-## 文档放在哪里
+## Where documents go
 
-- 空间：每个项目建一个独立的知识空间。
-- 一级节点：研究任务、同序列需求包、跨序列需求包、决策包、简版决策、研究员待办、汇报文档、经验库、归档文档。
-- 按序列再分一层的节点：同序列需求包、归档文档。
-- 研究任务放在研究任务节点；各步的产出文档挂在研究任务单下面。
-- 下发关系的需求包放在同序列需求节点下的本序列节点。
-- 交付包放在它答复的那份主文档。
-- 跨序列关系的需求包放在跨序列需求节点。
-- 决策包放在决策节点。
-- 研究员待办放在研究员待办节点，放的是每条的背景文档，解决以后不移动。
-- 要研究员挑或点头、又不用写决策包的事写成简版决策，一事一份，放在简版决策节点下，不建工作项，不进决策队列；研究员的回答写回同一份文档，定了以后升级的才登记成决策工作项。
-- 跨研究任务的踩坑经验放在经验库节点下：待审、否决各一份，各序列审过的各一份“<序列名>经验库”，节点自己的文档是脚本生成的索引；条目由 `docs.py lesson` 写，研究员明确说“通过”才进经验库，不建工作项。
-- 文档由写它的会话自己上传；归档时的移动由书记员做。
-- 归档时，把主文档的整棵子树移到归档节点下对应的序列，再确认“归档”节点；移动的是原节点，文档身份和链接都不变。
-- 需求包按验收标准划分，不按运行次数划分；每次运行靠运行 ID 记录。
+The knowledge space of a project has 7 nodes at the top: “Project tasks”, “Constraints”, “API docs”, “Releases”, “Lessons”, “Researcher to-dos”, “Archived tasks”.
 
-### 节点树
+Each project task has 7 of its own under its main document: “Requirements”, “Specs”, “Plans and tasks”, “Decisions”, “Handoffs”, “Working notes”, “Results”.
 
-右边一列是节点的键，`docs.py ensure-node <键>` 和 `.solo-lab/feishu/ids.json` 里用的就是它。
+A session puts its documents up itself, and the script picks the place:
+
+| Document | Under |
+| --- | --- |
+| One-pager or Charter | “Project tasks”, at the top |
+| Request package | “Handoffs” |
+| Delivery doc | “Handoffs”, under the request that it answers |
+| Decision package | “Decisions” |
+| Quick decision | “Decisions” |
+| “Requirements doc” of a project task | “Requirements” |
+| “Context doc” of a project task | “Requirements” |
+| “Experiment spec” of a project task | “Specs” |
+| “Code spec” of a project task | “Specs” |
+| “Eval protocol” of a project task | “Specs” |
+| “Experiment plan” of a project task | “Plans and tasks” |
+| “Implementation plan” of a project task | “Plans and tasks” |
+| “Task list” of a project task | “Plans and tasks” |
+| “Code review doc” of a project task | “Handoffs” |
+| “Delivery doc” of a project task | “Results” |
+| “Conclusion doc” of a project task | “Results” |
+| Working note | “Working notes” |
+| Report | “Results” |
+| Handoff notes | “Handoffs” |
+| Background of a Researcher to-do | “Researcher to-dos”, at the top. It stays there |
+| Lesson | “Lessons”, at the top |
+
+- What the researcher has to pick or nod at, when it takes no Decision package, goes into a quick decision, one for each matter, under “Decisions” of the project task it names. It is no work item and not in the decision queue. The researcher's answer is written into the same document. Only one that is promoted afterwards is registered as a Decision: its Decision package goes under the same node, and the quick decision stays where it is.
+- What one project task learned and the others can use goes under Lessons: “To approve” and “Rejected”, and for each team that has one “<team> lessons”. The document of the node itself is an index that a script writes. `docs.py lesson` writes the entries. One goes in only after the researcher has said so, and none is a work item.
+- When a project task is archived, its main document moves under Archived tasks with everything below it. The nodes themselves are moved, so every link stays. Requests and decisions are in the nodes of their task: archiving one of them moves nothing.
+- One Request package covers one set of acceptance criteria, not one run. Runs are told apart by their run IDs.
+
+On a request the work plan (`docs.py attach`) and working notes (`docs.py page`) go under its main document, and so do working notes on a decision. With `--field` a working note goes under the document in that field. Once the scribe has filled a field with a next version, the version before it goes under the one in the field. An advisor cross-reference is a working note of the project task that it is closest to.
+
+The title of a main document is `<kind> (<session>): <title>`. After the registration its author runs `docs.py relink`, which makes it `#<ID> | <kind> (<session>): <title>`.
+
+The keys below are what `docs.py ensure-node <key>` takes and what `.solo-lab/feishu/ids.json` has. The nodes of a project task have no key: its registration makes them and keeps their links in its receipt.
 
 ```text
-知识空间
-├─ 研究任务            research_task
-├─ 同序列需求包        same_seq
-│  ├─ 产品             same_seq/product
-│  ├─ 算法             same_seq/alg
-│  ├─ 工程             same_seq/rnd
-│  ├─ 基础设施         same_seq/infra
-│  ├─ 质量             same_seq/quality
-│  ├─ 项目管理         same_seq/pmo
-│  └─ 运营             same_seq/comms
-├─ 跨序列需求包        cross_request
-├─ 决策包              decision
-├─ 简版决策            brief
-├─ 研究员待办          todo
-├─ 汇报文档            report
-├─ 经验库              lessons
-└─ 归档文档            archive
-   ├─ 产品             archive/product
-   ├─ 算法             archive/alg
-   ├─ 工程             archive/rnd
-   ├─ 基础设施         archive/infra
-   ├─ 质量             archive/quality
-   ├─ 项目管理         archive/pmo
-   └─ 运营             archive/comms
+Knowledge space
+├─ Project tasks      project_task
+├─ Constraints         constraints
+├─ API docs            api_docs
+├─ Releases            releases
+├─ Lessons             lessons
+├─ Researcher to-dos   todo
+└─ Archived tasks      archive
 ```
-
-一共 23 个节点：一级 9 个，“同序列需求包”和“归档文档”下面各 7 个序列节点。没启用的序列不建它的节点。
-
-| 上传或归档的东西 | 放在 | 节点的键 |
-| --- | --- | --- |
-| 研究任务单 | “研究任务”节点下 | `research_task` |
-| 下发关系的需求包 | “同序列需求包”下发出方序列的节点 | `same_seq/<序列标识>` |
-| 交付包 | 它答复的那条需求的主文档下 | 不占节点 |
-| 一步的产出文档（`docs.py attach`） | 这条工作项的主文档下；书记员填进字段以后，字段现在的那一版留在主文档下，其他版本挂到它下面 | 不占节点 |
-| 过程文档（`docs.py page`） | 这条工作项的主文档下；带 `--field` 时挂在那个字段现在的文档下 | 不占节点 |
-| 跨序列的需求包 | “跨序列需求包”节点下 | `cross_request` |
-| 决策包 | “决策包”节点下 | `decision` |
-| 简版决策（`docs.py brief`） | “简版决策”节点下；不建工作项 | `brief` |
-| 研究员待办的背景文档（`todo.py add`） | “研究员待办”节点下；解决以后不移动 | `todo` |
-| 经验候选和经验（`docs.py lesson`） | “经验库”节点下的“待审”“否决”和各序列的“<序列名>经验库”，第一次用到时建；节点自己的文档是脚本生成的索引 | `lessons` |
-| 归档的工作项 | “归档文档”下这条工作项所属序列的节点（发出方的序列，跨序列需求是承接序列），整棵子树一起移 | `archive/<序列标识>` |
-
-“汇报文档”节点账本脚本不往里写：运营的材料是交付包，挂在入口那份跨序列需求的主文档下面。导师意见对照是过程文档，挂在最相关的那条研究任务的主文档下面。主文档上传时的标题是 `<包名>（<作者会话名>）：<任务名>`，登记以后作者 `relink`，标题变成 `工作项 <工作项 ID>｜<包名>（<作者会话名>）：<任务名>`；挂在下面的交付包是 `交付包（<作者会话名>）：<任务名>`。

@@ -5,16 +5,16 @@ Every org role runs as a desktop session the researcher can see and talk
 to. A session becomes a role by claiming it, and a claim needs a permit:
 - a pre-registration (pool.py expect) by the session that opened it, keyed by the new
   session's desktop ID (or, in a terminal, its session ID); or
-- the opening line the researcher pastes into a new top-level session,
-  "认领 <角色>（会话名 <名字>）…", for +1 roles only.
+- the opening line the researcher sends in a session they opened by hand,
+  "claim <role> (session name <name>) …", for coordinator roles only.
 Hooks turn a permit into a claim; the commands (pool_cmd.py) only write permits and pending entries.
 
-A claim belongs to one session ID. Its desktop ID moves it to a new session ID only after
-/clear: the old session's SessionEnd(clear) and the new session's SessionStart(clear) with
-the same desktop ID (or, without it, a pairing by time). A resume keeps the session ID, so
-it needs no move. Any other process that shows the same desktop ID, such as a claude
-started (or resumed) from that session's shell, is a desk conflict: it holds no role and
-no write right.
+A claim belongs to one session ID. Its desktop ID moves it to a new session ID only when the
+app goes on with the session in a new process, after its context was cleared or a turn was
+rewritten and re-sent: the old process has ended and the new one starts with the same desktop
+ID (may_reattach). A resume keeps the session ID, so it needs no move. Any other process that
+shows the same desktop ID, such as a claude started (or resumed) from that session's shell, is
+a desk conflict: it holds no role and no write right.
 
 Every prompt starts a turn, and turn_origin says who started it: another agent session
 (agent: its message, the report of a session this one opened, or the first turn the session
@@ -51,27 +51,33 @@ import json
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))      # python -I leaves the script's directory out
 import project_paths  # noqa: E402
 
-# Session names, from 1.1.0. A sequence's lead (+1) is named without a number, Alg-p1: there is one. Its members
-# (+0) are pool slots, Alg-p0-01; on a package or a work item a member goes by a work name after the work item,
-# Alg-p0-2101. The PMO's lead is the entry, PMO-p1, and its two fixed members are
-# PMO-p0-router and PMO-p0-ledger (the scribe).
-# A name from before 1.1.0 is read where an old message, package or work item still carries one (current_name).
-OPENING_RE = re.compile(r"^\s*认领\s*([a-z]+-p1)\s*[（(]\s*会话名\s*[：:]?\s*([A-Za-z]+-[pP][0-2][\w-]*)\s*[)）]")
-# 1.1.9: the researcher takes a claim back into the session he types in, the whole message this one line.
-TAKE_BACK_RE = re.compile(r"^\s*接回\s*[：:]?\s*([A-Za-z]+-[pP][0-2][\w-]*)\s*[。.]?\s*$")
+# Session names, from 1.3.0. A team's lead is its coordinator, Alg-coordinator: there is one. The PMO's is the entry,
+# PMO-coordinator, and its two fixed members are PMO-router and PMO-ledger (the scribe). The other members are task
+# sessions, and each has two names. Its seat, Alg-01, is the key of its claim: it stays, and is seen on this machine
+# alone. Its work name, Alg-google-auth, is the team and the short name of the task: the title of the session, and what
+# messages and Feishu call it. It changes with the task. pool.json keeps the work name of each work item (names) and
+# the last one of each seat (works_as). A role is the team in small letters and the word of the rank: alg-task.
+RANK_WORDS = {1: "coordinator", 0: "task"}
+RANK_NAMES = {1: "coordinator", 0: "task session"}              # as a sentence says them
+TEAMS = "PMO|Product|Alg|RnD|Infra|Quality|Comms"             # the abbreviations of rules.json, which the hooks do not read
 FIXED_WORDS = ("router", "ledger")
-NAME_RE = re.compile(r"^([A-Za-z]+)-[pP](?:(1)|(0)-(router|ledger|\d+))$")
-NAME_IN_TEXT = r"[A-Za-z]+-[pP](?:1(?![\w-])|0-(?:router|ledger)(?![\w-])|[0-2]-\d+)"
-FORMER_NAME = re.compile(r"^([A-Za-z]+)-[pP]([12])-(\d+)$")
+# what a short name is made of: no blank and no sign but a hyphen inside it, and a letter somewhere. -2 at its end is the team's second session on one task
+SHORT = r"(?=[^\s:\uff1a\u2192]*[^\W\d_])[\w.+][\w.+-]*"
+SEAT_IN_TEXT = r"(?i:%s)-(?i:coordinator|router|ledger|\d\d)(?![\w-])" % TEAMS
+NAME_IN_TEXT = r"(?:%s|(?i:%s)-%s)" % (SEAT_IN_TEXT, TEAMS, SHORT)
+NAME_RE = re.compile(r"^(?i:(%s))-(?:(?i:(coordinator)|(router|ledger|\d\d))|(%s))$" % (TEAMS, SHORT))
+# The words in these two lines are filled in from policy.json (said_re).
+OPENING_LINE = r"^\s*%%s\s*([a-z]+-(?:coordinator|router|scribe|task))\s*[\uff08(]\s*%%s\s*[\uff1a:]?\s*(%s)\s*[)\uff09]" % SEAT_IN_TEXT
+# 1.1.9: the researcher takes a claim back into the session he types in, the whole message this one line.
+TAKE_BACK_LINE = r"^\s*%%s\s*[\uff1a:]?\s*(%s)\s*[\u3002.]?\s*$" % SEAT_IN_TEXT
 # A work item ID (1.2.0: every task has one; the numbers <ID>-<n> of the tasks without one are gone)
 ITEM_IN_TEXT = r"\d{3,}"
 HEADER_LINES = 5                      # a message header starts one of the first non-empty lines
-# 1.2.0: the 【委托】 with which the router hands 运营 +1 the advisor's words names no work item; its text says this
-CROSSREF = "导师意见对照"
 STALE_BUSY = datetime.timedelta(minutes=15)
 FOCUS_IDLE = datetime.timedelta(minutes=30)
 OFFLINE_LONG = datetime.timedelta(hours=24)
@@ -80,20 +86,24 @@ OFFLINE_LONG = datetime.timedelta(hours=24)
 # is not told to read the rest. So both limits are that number, and the plugin cuts what it injects itself.
 INJECT_LIMIT = 10000                  # the role text with its opening, the open items and the line after a compaction
 # 1.1.2: a role file has two parts. What a session keeps to in every turn is injected; how a thing is done that
-# it does now and then (handing work to a +0, putting a decision to the researcher) comes under this heading and
+# it does now and then (handing work to a task session, putting a decision to the researcher) comes under this heading and
 # is read from the file when the session is about to do it. A real pool read a skill only when its role text named
 # it for an act; a rule in the last fifth of 9000 injected characters went unread.
-ON_DEMAND = "## 做下面的事之前先读"
+ON_DEMAND = "## Read before you do one of these"
+# The sections of a role file that a hook or a command names. They are written here alone:
+# the role files are made with these titles. CROSS and STEP are in the file of a coordinator of a sequence, COMPACT in every one.
+CROSS, STEP, COMPACT = "Cross-team requests", "Carrying a step of a project task", "After a compaction"
 CONTEXT_LIMIT = 10000                 # everything the inbox hook injects in one turn, blank lines included
 ROLE_FLOOR = 2000                     # of it, what the role text is left at least in the turn that opens a session
 JOIN = "\n\n"                         # the hooks put a blank line between the paragraphs they inject
-LEFT_OUT = "其余提示这一轮放不下，下一轮显示。"
+LEFT_OUT = "The other notes do not fit into this turn; they come in the next one."
 ITEMS_SHOWN = 20
+ERROR_SHOWN = 300                      # characters of an error a message repeats: what to do about it stands at its end
 BYPASS_MODES = ("bypassPermissions", "dontAsk")
 DESK_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
 LIST_KEYS = ("permits", "pending", "tombstones", "refills", "todos")    # a "reattach" list left by 1.1.8 is not read (1.1.9)
-DICT_KEYS = ("owners", "focus", "wake")
+DICT_KEYS = ("owners", "names", "focus", "wake")
 
 
 class PoolError(Exception):
@@ -173,7 +183,7 @@ POOL_VERSION = 2                      # 2: sessions are named as 1.1.0 names the
 
 
 def empty():
-    return {"version": POOL_VERSION, "claims": {}, "permits": [], "pending": [], "tombstones": [], "owners": {},
+    return {"version": POOL_VERSION, "claims": {}, "permits": [], "pending": [], "tombstones": [], "owners": {}, "names": {},
             "refills": [], "focus": {}, "todos": [], "wake": {}}
 
 
@@ -191,27 +201,18 @@ def save_json(path, obj):
 # he can: on a message he sends in a session there, the app asks "Trust this workspace?". Whether he has is not
 # read from Claude's files (they could say trusted while sessions still failed to start, 11-30): `init --apply`
 # records "pending" when it writes the plugin's hooks into a directory for the first time, with the session that
-# runs it. 1.2.0: that session goes on with the space and the binding and stops once, before it opens the pool
-# (setup.py trust-wait). The first desktop session that then starts in the project from scratch (SessionStart,
+# runs it. The first desktop session that then starts in the project from scratch (SessionStart,
 # source startup, a desktop session ID: a terminal's claude goes by a trust of its own)
 # shows that the app let it in: its hook turns the record into "trusted". The initialising session's own
 # compaction or resumption starts nothing new, so it counts for nothing, and neither does its own ID.
 # 1.2.0: the app's own log says it first. pool.py trust (pool_open.py) finds the line the app writes when it saves
 # his trust of the directory, later than the last write of the settings (or than the directory going back to waiting
-# for it, when a session opened later failed for want of trust), and records it here (note_saved_trust); the pool is
-# then opened with no session opened first to probe. The session start counts when the log cannot tell.
+# for it, when a session opened later failed for want of trust), and records it here (note_saved_trust). The session
+# start counts when the log cannot tell.
+# 1.3.0: the app trusts a directory, and trust.json goes along when the project is moved or copied. The record says
+# where it was made (path, the real path): a trust confirmed anywhere else reads as a wait (trust_record). While it
+# waits, pool.py open lists no session.
 TRUST_PENDING, TRUST_DONE = "pending", "trusted"
-# 1.2.0 (problem 61): the app keeps its answer to "is this directory trusted?" 5 minutes, in its main process and in
-# its window each, and writing the settings clears neither (运维 12-17): a message the researcher sends meanwhile may go
-# out on the trust from before the hooks went in, with no dialog (12-06, 12-16; 12-17 on 19.28495.1: none 47 s after
-# the write, the dialog each of three times 7 to 9 minutes after). Both times below count from settings_written;
-# pool.py trust's from the directory going back to waiting, when a session opened later failed for want of trust: from
-# that session's pre-registration (pool_open.trust_lost).
-# TRUST_WAIT: setup.py trust-wait gives the guidance message no sooner, one cache's 5 minutes and a minute to spare.
-# TRUST_STALE: both caches have surely run out, the window's taken from the main process's at its last moment lasting
-# some 10 minutes from the write at worst (运维's inference), and a minute to spare (算法 12-17). Till then pool.py trust
-# takes a log with neither a save nor a check that found no trust for an app not refreshed yet, and asks for no click.
-TRUST_WAIT, TRUST_STALE = 360, 11 * 60
 
 
 def settings_written(root):
@@ -230,8 +231,14 @@ def trust_path(root):
 
 
 def trust_record(root):
+    """The record as it holds for root. A trust confirmed in another directory, or that does not say where, reads as a
+    wait for trust, with that directory in moved_from; the file is left as it is."""
     rec = load_json(trust_path(root), {})
-    return rec if isinstance(rec, dict) else {}
+    if not isinstance(rec, dict):
+        return {}
+    if rec.get("state") == TRUST_DONE and rec.get("path") != os.path.realpath(root):
+        return {"state": TRUST_PENDING, "moved_from": rec.get("path")}
+    return rec
 
 
 def trust_pending(root):
@@ -262,7 +269,7 @@ def await_trust(root, session=None, desk=None, since=None):
     with trust_locked(root) as rec:
         rec.clear()
         rec.update({"state": TRUST_PENDING, "since": stamp(since), "initializer": session or None,
-                    "initializer_desk": desk or None})
+                    "initializer_desk": desk or None, "path": os.path.realpath(root)})
 
 
 def note_trusted(root, sid, source, desk=None):
@@ -273,7 +280,8 @@ def note_trusted(root, sid, source, desk=None):
     with trust_locked(root) as rec:
         if rec.get("state") != TRUST_PENDING or sid == rec.get("initializer") or desk == rec.get("initializer_desk"):
             return False
-        rec.update(state=TRUST_DONE, trusted_at=stamp(), session_id=sid, desk=desk)
+        rec.pop("moved_from", None)
+        rec.update(state=TRUST_DONE, trusted_at=stamp(), session_id=sid, desk=desk, path=os.path.realpath(root))
     log_event(root, {"event": "trusted", "session_id": sid, "desk": desk})
     return True
 
@@ -282,9 +290,9 @@ def note_saved_trust(root, at, log, settings_at):
     """pool.py trust: the app's log (log, a file) has the trust of the project saved at at, after its settings were
     last written at settings_at. Recorded whatever the record said before."""
     with trust_locked(root) as rec:
-        for key in ("session_id", "desk"):                    # a session start's, recorded before: this one is the log's
+        for key in ("session_id", "desk", "moved_from"):      # of the trust recorded before: this one is the log's
             rec.pop(key, None)
-        rec.update(state=TRUST_DONE, trusted_at=stamp(at), log=log, settings_at=stamp(settings_at))
+        rec.update(state=TRUST_DONE, trusted_at=stamp(at), log=log, settings_at=stamp(settings_at), path=os.path.realpath(root))
     log_event(root, {"event": "trusted", "log": log, "at": stamp(at)})
 
 
@@ -293,7 +301,7 @@ def note_saved_trust(root, at, log, settings_at):
 # session stays in the sidebar, marked failed, and holds no claim. The session that initialises looks at the ones it
 # opened with get_session, records each that failed (pool.py failed --add, pool_open.py), opens one of the same name in
 # its place (for want of trust, once the trust is confirmed), and at hand-over asks the researcher once whether to
-# archive them (the researcher 12-17: 交接时问一次); archive_session is called on his yes alone, each one archived is
+# archive them (the researcher 12-17: asked once at the hand-over); archive_session is called on his yes alone, each one archived is
 # marked (--done), and once he has answered the rest are marked asked (--asked): neither comes up again. Only that
 # session writes the file, one command at a time: no lock.
 def failed_path(root):
@@ -308,8 +316,11 @@ def failed_starts(root):
 
 
 def failed_unasked(root):
-    """The failed starts the hand-over is to ask the researcher about: neither archived nor asked about."""
-    return [r for r in failed_starts(root) if not r.get("archived_at") and not r.get("asked_at")]
+    """The failed starts the hand-over is to ask the researcher about: neither archived nor asked about, and holding no
+    claim. One that does started after all (he trusted the directory in it) and is a session of the pool (1.3.0)."""
+    pl, _ = load(root)
+    return [r for r in failed_starts(root)
+            if not r.get("archived_at") and not r.get("asked_at") and not claim_by_desk(pl, r["id"])]
 
 
 def failed_names(root, pl):
@@ -345,8 +356,9 @@ def note_archived(root, sid):
 def note_asked(root):
     """The researcher answered the question at hand-over: every failed start he was asked about (failed_unasked) is
     marked asked, and the hand-over and the check bring it up no more. The rows marked."""
+    asked = {r["id"] for r in failed_unasked(root)}
     rows = failed_starts(root)
-    marked = [r for r in rows if not r.get("archived_at") and not r.get("asked_at")]
+    marked = [r for r in rows if r["id"] in asked]
     if marked:
         at = stamp()
         for r in marked:
@@ -397,49 +409,7 @@ def load(root):
     for key, value in empty().items():
         if key != "version":
             data.setdefault(key, value)
-    if data.get("version", 1) < POOL_VERSION:
-        renamed_1_1_0(data)
     return data, True
-
-
-def renamed_1_1_0(data):
-    """A pool written before 1.1.0, with its sessions as they are called now; whoever next writes pool.json
-    under the lock saves it so. A lead keeps its claim under its new name and role (Alg-p2-01, alg-p2: Alg-p1,
-    alg-p1), and so do the entry, the router and the scribe; a +0 keeps its name. A session of the middle rank
-    sequences had until then has no role any more: its claim goes, and the session is told so as one whose claim
-    was released. The work items it held are its lead's."""
-    def middle(name):
-        m = FORMER_NAME.match(name or "")
-        return bool(m) and m.group(2) == "1" and m.group(1).lower() != "pmo"
-
-    def role_now(role):
-        return role[:-1] + "1" if (role or "").endswith("-p2") else role
-
-    def entry_now(e):
-        e = dict(e)
-        for key in ("name", "by", "card_in"):
-            if isinstance(e.get(key), str):
-                e[key] = current_name(e[key])
-        if isinstance(e.get("name"), str):
-            e["short"] = short_name(e["name"]) if "short" in e else e.get("short")
-        if "role" in e:
-            e["role"] = role_now(e["role"])
-        return {k: v for k, v in e.items() if not (k == "short" and v is None)}
-
-    claims = {}
-    for name, claim in data["claims"].items():
-        if middle(name):
-            data["tombstones"].append(dict(claim, released_at=stamp(), released_by="1.1.0"))
-        else:
-            claims[current_name(name)] = entry_now(claim)
-    data["claims"] = claims
-    for key in ("permits", "pending"):
-        data[key] = [entry_now(e) for e in data[key] if not middle(e.get("name"))]
-    # a request for another session of a role that is gone (alg-p1 then) is dropped; one for a +0 stays
-    data["refills"] = [entry_now(r) for r in data["refills"] if not re.search(r"-p[12]$", r.get("role") or "")]
-    data["owners"] = {item: current_name(name) if isinstance(name, str) else name for item, name in data["owners"].items()}
-    data["focus"] = {current_name(name): value for name, value in data["focus"].items()}
-    data["version"] = POOL_VERSION
 
 
 @contextlib.contextmanager
@@ -451,7 +421,7 @@ def locked(root):
         try:
             data, ok = load(root)
             if not ok:
-                raise PoolError("读不出 .claude/state/pool.json；请研究员先看这个文件，不要让会话去改它")
+                raise PoolError(".claude/state/pool.json cannot be read; ask the researcher to look at this file first, and do not have a session change it")
             data["permits"] = [p for p in data.get("permits", []) if not card_expired(p)]   # 1.1.10: they wait for nobody
             yield data
             save_json(pool_path(root), data)
@@ -604,29 +574,20 @@ def mode_class(mode):
 
 
 # ---------------------------------------------------------------- names
-def current_name(name):
-    """A session name as it is written from 1.1.0 on, for one written before: Alg-p2-01 was the lead, now Alg-p1;
-    Alg-p1-02 was a session of the middle rank sequences had then, and its work is the lead's now; PMO-p2-01 was
-    the entry (PMO-p1), PMO-p1-01 the router (PMO-p0-router), PMO-p0-01 the scribe (PMO-p0-ledger). Any other
-    text comes back as it is."""
-    name = (name or "").strip()
-    m = FORMER_NAME.match(name)
-    if m:
-        if m.group(2) == "1" and m.group(1).lower() == "pmo":
-            return "%s-p0-router" % m.group(1)
-        return "%s-p1" % m.group(1)
-    if name.lower() == "pmo-p0-01":
-        return name[:3] + "-p0-ledger"
-    return name
+def role_id(seq, rank):
+    """alg-coordinator, alg-task: the role of a team's lead and of its other sessions. The router and the scribe go by
+    their own names."""
+    return "%s-%s" % (seq, RANK_WORDS[rank])
 
 
 def parse_name(name):
     """(abbreviation as written, rank, rest) of a session name: rest is None for a lead, router or ledger for the
-    PMO's fixed members, else a member's slot or work number. None when the text is no session name."""
-    m = NAME_RE.match(current_name(name))
+    PMO's fixed members, else a member's seat (two digits) or the short name of its task as written. None when the text
+    is no session name."""
+    m = NAME_RE.match((name or "").strip())
     if not m:
         return None
-    return (m.group(1), 1, None) if m.group(2) else (m.group(1), 0, m.group(4))
+    return (m.group(1), 1, None) if m.group(2) else (m.group(1), 0, (m.group(3) or "").lower() or m.group(4))
 
 
 def role_named(policy, name):
@@ -645,42 +606,56 @@ def role_named(policy, name):
 
 
 def canonical(policy, name):
-    """Alg-p0-01 for alg-p0-01 or ALG-P0-01, Alg-p1 for alg-p1, and for Alg-p2-01 as the lead was called before
-    1.1.0; None when the name names no role."""
+    """Alg-01 for alg-01 or ALG-01, Alg-coordinator for alg-coordinator;
+    None when the name names no role."""
     role = role_named(policy, name)
     if not role:
         return None
     _, rank, rest = parse_name(name)
-    return "%s-p%d%s" % (policy["agents"][role]["abbrev"], rank, "" if rest is None else "-" + rest)
+    return "%s-%s" % (policy["agents"][role]["abbrev"], RANK_WORDS[rank] if rest is None else rest)
 
 
 def role_of(policy, name):
     return role_named(policy, name)
 
 
+def is_work_name(name):
+    """Alg-google-auth: the name of a task session by its task, and neither a seat (Alg-01) nor a fixed name."""
+    parsed = parse_name(name)
+    return bool(parsed) and parsed[1] == 0 and parsed[2] not in FIXED_WORDS and not parsed[2].isdigit()
+
+
 def is_slot(name):
-    """A lead's name, the router's and the scribe's are pool slots; a +0 name is a slot with two digits
-    (Alg-p0-01) and a work name with three or more (Alg-p0-2101, after the work item ID)."""
-    parsed = parse_name(name)
-    if not parsed:
-        return False
-    _, rank, rest = parsed
-    return rank == 1 or rest in FIXED_WORDS or len(rest) == 2
+    """A name a claim is held under: a coordinator's, the router's, the scribe's or a seat."""
+    return bool(parse_name(name)) and not is_work_name(name)
 
 
-def work_item_of(name):
-    """The work item ID in a +0 work name (Alg-p0-2101 → 2101); None for any other name."""
-    parsed = parse_name(name)
-    if parsed and parsed[1] == 0 and parsed[2] not in FIXED_WORDS and len(parsed[2]) >= 3:
-        return parsed[2]
-    return None
+def item_named(pool, name):
+    """The work item a work name stands for, case aside; None when the table has none."""
+    return next((item for item, given in (pool.get("names") or {}).items() if given.lower() == (name or "").lower()), None)
+
+
+def new_name(pool, abbrev, short, item):
+    """The work name of a work item: the team and the short name of the task, with -2 and so on when another work item of
+    the team has it. Asked again for the same item it stays."""
+    if str(item) in (pool.get("names") or {}):
+        return pool["names"][str(item)]
+    base, n = "%s-%s" % (abbrev, short), 1
+    while item_named(pool, base if n == 1 else "%s-%d" % (base, n)):
+        n += 1
+    return base if n == 1 else "%s-%d" % (base, n)
+
+
+def called(claim):
+    """What people call a session: its work name when it has one, else the name of its claim."""
+    return (claim or {}).get("works_as") or (claim or {}).get("name")
 
 
 def slot_name(pol, n):
     """The name of a role's n-th session: a lead and the PMO's fixed members have one name each."""
     if pol.get("fixed_session"):
         return pol["fixed_session"]
-    return "%s-p1" % pol["abbrev"] if pol["rank"] == 1 else "%s-p0-%02d" % (pol["abbrev"], n)
+    return "%s-%s" % (pol["abbrev"], RANK_WORDS[1] if pol["rank"] == 1 else "%02d" % n)
 
 
 def short_name(name):
@@ -688,15 +663,14 @@ def short_name(name):
 
 
 def resolve(policy, pool, name, item=None):
-    """The claim a name in a header or a ledger field stands for: the claim itself, or for a +0
-    work name (Alg-p0-2101) the claim that owns that work item. Other names come back canonical."""
+    """The claim a name in a header or a ledger field stands for: the claim itself, or for a work name (Alg-google-auth) the
+    claim that answers for that work item. Other names come back canonical."""
     c = canonical(policy, name)
     if not c:
         return name or None
     if c in pool["claims"]:
         return c
-    wid = work_item_of(c)
-    owner = (pool.get("owners") or {}).get(wid) if wid else None
+    owner = (pool.get("owners") or {}).get(item_named(pool, c))
     if owner and owner in pool["claims"]:
         return owner
     return c
@@ -759,7 +733,7 @@ def tombstoned(pool, sid, desk):
 
 
 def single_roles(policy):
-    return policy.get("single_claim_roles") or [policy.get("entry_role", "pmo-p1"), policy.get("scribe_role", "pmo-scribe")]
+    return policy.get("single_claim_roles") or [policy.get("entry_role", "pmo-coordinator"), policy.get("scribe_role", "pmo-scribe")]
 
 
 def role_limit(policy, role):
@@ -768,9 +742,9 @@ def role_limit(policy, role):
 
 
 def opens(policy, role):
-    """The roles whose sessions a session of this role opens (1.1.1): the entry the router and the scribe,
-    another +1 the +0s of its sequence, a +0 none. Whom a role hands work to is its policy's spawn, and the
-    two differ in the project management sequence: the router hands work to every +1 and opens no session."""
+    """The roles whose sessions a session of this role opens on a refill (1.1.1): the entry the router and the scribe,
+    another coordinator the task sessions of its sequence, a task session none. Whom a role hands work to is its policy's spawn, and the
+    two differ in the project management sequence: the router hands work to every coordinator and opens no session."""
     agents = policy.get("agents") or {}
     mine = agents.get(role) or {}
     if role == policy.get("entry_role"):
@@ -798,21 +772,21 @@ def promote(pool, policy, permit, sid, desk, at=None):
     role = permit.get("role")
     pol = policy["agents"].get(role)
     if not pol:
-        return None, "没有角色 %s" % role
+        return None, "there is no role %s" % role
     held = claims_of(pool, role)
     if len(held) >= role_limit(policy, role):
-        return None, "%s 已有 %d 条认领（%s），上限 %d；要换会话，研究员先 release 旧的" % (
-            role, len(held), "、".join(c["name"] for c in held), role_limit(policy, role))
+        return None, "%s has %d claims already (%s), and the limit is %d; to put another session in the place of one, the researcher releases the old claim first" % (
+            role, len(held), ", ".join(c["name"] for c in held), role_limit(policy, role))
     name, note = permit.get("name"), None
     fixed = pol.get("fixed_session")
     if fixed:
         if name != fixed:
-            note = "%s 的会话名固定是 %s" % (role, fixed)
+            note = "the session name of %s is always %s" % (role, fixed)
         name = fixed
         if name in pool["claims"]:
-            return None, "会话名 %s 已被占用" % name
+            return None, "the session name %s is taken already" % name
     elif name in pool["claims"]:                     # 1.1.9: a name that is held is not swapped for a free one
-        return None, "会话名 %s 已有认领；要换会话，研究员先 release 旧的；要开新的 +0，换一个空着的会话名" % name
+        return None, "the session name %s has a claim already; to put another session in its place, the researcher releases the old claim first; to open a new task session, take a session name that is free" % name
     elif not name:
         n = 1
         while slot_name(pol, n) in pool["claims"]:
@@ -821,8 +795,10 @@ def promote(pool, policy, permit, sid, desk, at=None):
     claim = {"name": name, "short": short_name(name), "role": role, "session_id": sid,
              "desk": desk or permit.get("desk"), "claimed_at": stamp(at), "via": permit.get("via"),
              "by": permit.get("by")}
+    if permit.get("works_as"):
+        claim["works_as"] = permit["works_as"]
     pool["claims"][name] = claim
-    # the permit that was used, and any other one for this same session: a +1 opened by the researcher's
+    # the permit that was used, and any other one for this same session: a coordinator opened by the researcher's
     # session is pre-registered by its desktop ID and may claim through its opening line first
     pool["permits"] = [p for p in pool["permits"] if p is not permit
                        and not (sid and p.get("session_id") == sid) and not (claim["desk"] and p.get("desk") == claim["desk"])]
@@ -858,11 +834,12 @@ def promote_session(root, policy, sid, desk, how):
     return claim
 
 
-def reattach(root, name, sid, desk, how, still=None):
-    """The claim `name` moves to session sid, its desktop ID kept (1.1.9): after the desktop app cleared the
-    context (how desk, at SessionStart; see may_reattach) or when the researcher said so in that session (how
-    researcher). Under the lock the claim must still record this desktop ID and another session, sid must hold
-    no claim, and still(claim) must hold. Returns the claim, or None and nothing changed."""
+def reattach(root, name, sid, desk, how, still=None, source=None):
+    """The claim `name` moves to session sid, its desktop ID kept (1.1.9): when the desktop app went on with the
+    session in a new process (how desk, at the SessionStart that source came with; see may_reattach) or when the
+    researcher said so in that session (how researcher). Under the lock the claim must still record this desktop ID
+    and another session, sid must hold no claim, and still(claim) must hold. Returns the claim, or None and nothing
+    changed."""
     try:
         with locked(root) as pool:
             claim = pool["claims"].get(name)
@@ -874,7 +851,8 @@ def reattach(root, name, sid, desk, how, still=None):
             claim["reattached_at"] = stamp()
     except (PoolError, OSError):
         return None
-    log_event(root, {"event": "reattach", "how": how, "name": name, "old_session_id": old, "session_id": sid, "desk": desk})
+    rec = {"event": "reattach", "how": how, "name": name, "old_session_id": old, "session_id": sid, "desk": desk}
+    log_event(root, dict(rec, source=source) if source else rec)
     mark_claimed(root, sid, claim)
     return claim
 
@@ -902,7 +880,7 @@ class Identity:
     @property
     def label(self):
         """What a message calls the caller: its session name, or what kind of caller it is (1.1.9: until then the
-        researcher's own session read "（researcher）" in its prompts)."""
+        researcher's own session read " (researcher)" in its prompts)."""
         return self.name or ORIGIN_LABEL.get(self.origin) or self.role
 
 
@@ -923,16 +901,42 @@ def claim_identity(policy, pool, claim):
     return Identity(role, pol, "claim", claim.get("name"), False, claim)
 
 
+# How long the SessionStart of a forked process waits for the old one's end, and how often it looks (seconds). In the
+# app's log of 13 re-sent turns the old process ended about 2 seconds after the new one began twice. The hook's timeout is 30.
+REATTACH_WAIT, REATTACH_STEP = 5, 0.2
+
+
 def may_reattach(root, claim, data, sid):
     """1.1.9: a claim found by this session's desktop ID alone moves to it at its SessionStart when the claim's
-    session is offline and this one started fresh (startup or clear, not resume). The desktop app clears a
-    context by stopping the session's process and starting a new one at the next message, with a new session ID
-    and the same desktop ID, source startup; the old one's SessionEnd has marked it offline by then. A desktop
-    session runs one process at a time, so a second one with its ID while the first runs is one started inside
-    it (claude in its Bash), which stays a desk conflict; resumed later, its source is resume. How the old one
-    ended is not looked at: the app reports a clear as other."""
-    return (data.get("hook_event_name") == "SessionStart" and (data.get("source") or "startup") in ("startup", "clear")
+    session is offline and this one is the app's next process (startup, clear or fork, not resume). The desktop app
+    clears a context by stopping the session's process and starting a new one at the next message, with a new
+    session ID and the same desktop ID, source startup; the old one's SessionEnd has marked it offline by then. A
+    turn that is rewritten and re-sent goes on in a new process too, source fork, which may begin before the old
+    one's end (move_claim). A desktop session runs one process at a time, so a second one with its ID while the first
+    runs is one started inside it (claude in its Bash), which stays a desk conflict; resumed later, its source is
+    resume. How the old one ended is not looked at: the app reports a clear as other."""
+    return (data.get("hook_event_name") == "SessionStart" and (data.get("source") or "startup") in ("startup", "clear", "fork")
             and claim.get("session_id") != sid and offline(root, claim))
+
+
+def move_claim(root, data, sid, desk):
+    """The claim of desktop session desk, moved to sid if may_reattach lets it, or None. At the SessionStart of a
+    forked process it is tried again until the claim's process has ended, for REATTACH_WAIT at most and without the
+    pool's lock in between. The claim is read anew each time: when a turn is rewritten twice in a row, the first new
+    process may have got it meanwhile, and its end is the one to wait for."""
+    fork = data.get("hook_event_name") == "SessionStart" and data.get("source") == "fork"
+    for left in range(round(REATTACH_WAIT / REATTACH_STEP) if fork else 0, -1, -1):
+        claim = claim_by_desk(load(root)[0], desk)
+        if claim is None:                                # released meanwhile
+            return None
+        if may_reattach(root, claim, data, sid):
+            claim = reattach(root, claim["name"], sid, desk, "desk", lambda c: may_reattach(root, c, data, sid),
+                             source=data.get("source") or "startup")
+            if claim:
+                return claim
+        if left:
+            time.sleep(REATTACH_STEP)
+    return None
 
 
 def offline(root, claim):
@@ -956,16 +960,16 @@ def identify(data, policy, root, env=None, promote_permits=True):
     if not ok:
         return Identity("unknown", policy["default_agent"], "pool_unreadable")
     claim, moved = claim_by_session(pool, sid), False
+    if claim is None and promote_permits and claim_by_desk(pool, desk):
+        claim = move_claim(root, data, sid, desk)
+        moved = claim is not None
+        pool, ok = load(root)
+        if not ok:
+            return Identity("unknown", policy["default_agent"], "pool_unreadable")
     if claim is None:
         other = claim_by_desk(pool, desk)
         if other is not None:
-            if promote_permits and may_reattach(root, other, data, sid):
-                claim = reattach(root, other["name"], sid, desk, "desk", lambda c: may_reattach(root, c, data, sid))
-            if claim is None:
-                return Identity("desk_conflict", policy["default_agent"], "desk_conflict", conflict=other.get("name"))
-            moved = True
-            pool, _ = load(root)
-    if claim is None:
+            return Identity("desk_conflict", policy["default_agent"], "desk_conflict", conflict=other.get("name"))
         permit = permit_for(pool, sid, desk)
         if permit and promote_permits:
             claim = promote_session(root, policy, sid, desk, "hook")
@@ -987,17 +991,22 @@ def identify(data, policy, root, env=None, promote_permits=True):
 
 
 # --------------------------------------------------------------- opening
+def said_re(policy, key):
+    """A pattern for a word the researcher types, in any of the ways policy.json lists, capitalized or not."""
+    return "(?i:%s)" % "|".join(re.escape(word) for word in policy["said"][key])
+
+
 def opening_permit(root, policy, sid, desk, prompt):
-    """The researcher's opening line in a new top-level session: a permit for a +1 role."""
-    m = OPENING_RE.match(prompt or "")
+    """The researcher's opening line in a session opened by hand: a permit for the role it names."""
+    m = re.match(OPENING_LINE % (said_re(policy, "claim"), said_re(policy, "name")), prompt or "")
     if not m:
         return None, None
     role, name = m.group(1), canonical(policy, m.group(2))
     pol = policy["agents"].get(role)
-    if not pol or pol["rank"] != 1 or role_of(policy, name) != role:
-        return None, "开局句里的角色 %s 和会话名 %s 对不上，或者不是 +1；只有 +1 能用开局句认领" % (role, m.group(2))
+    if not pol or role_of(policy, name) != role or not is_slot(name):
+        return None, "the role %s and the session name %s of the opening line do not go together" % (role, m.group(2))
     if pol.get("fixed_session") and name != pol["fixed_session"]:
-        return None, "%s 的会话名固定是 %s，开局句写错了；改成“认领 %s（会话名 %s）”再开一个会话" % (
+        return None, "the session name of %s is always %s, and the opening line has it wrong; change it to “Claim %s (session name %s)” and open another session" % (
             role, pol["fixed_session"], role, pol["fixed_session"])
     try:
         with locked(root) as pool:
@@ -1020,28 +1029,29 @@ def opening_permit(root, policy, sid, desk, prompt):
 
 
 def take_back(root, policy, sid, desk, text):
-    """1.1.9: the researcher's "接回 <会话名>" in a session whose claim did not move to it after a clear, because the
-    old process left no end (the app was quit by force, say). The claim moves when this session holds none and
-    the claim records this session's desktop ID; whether the old one is offline is not asked: he says so.
+    """1.1.9: the researcher's "take back <session name>" in a session whose claim did not move to it after a clear or a re-sent
+    turn, because the old process left no end (the app was quit by force, say) or ended too late. The claim moves
+    when this session holds none and the claim records this session's desktop ID; whether the old one is offline is
+    not asked: the researcher says so.
     (claim, None), (None, why not) with nothing changed, or (None, None) when text is not that line."""
-    m = TAKE_BACK_RE.match(text or "")
+    m = re.match(TAKE_BACK_LINE % said_re(policy, "take_back"), text or "")
     if not m:
         return None, None
     name = canonical(policy, m.group(1)) or m.group(1)
     pl, ok = load(root)
     why = None
     if not ok:
-        why = "认领表 .claude/state/pool.json 读不出来，接不回 %s。" % name
+        why = "The claims table .claude/state/pool.json cannot be read, so %s cannot be taken back." % name
     elif claim_by_session(pl, sid):
-        why = "本会话已经是 %s，不用接回。" % claim_by_session(pl, sid)["name"]
+        why = "This session is %s already and need not take it back." % claim_by_session(pl, sid)["name"]
     elif name not in pl["claims"]:
-        why = "认领表里没有 %s：它的认领已经释放，或者名字写错了。要重新开这个角色，照开局句或预登记重新认领。" % name
+        why = "The claims table has no %s: its claim is released, or the name is wrong. To open this role again, claim it again with the opening line or a pre-registration." % name
     elif not desk or pl["claims"][name].get("desk") != desk:
-        why = ("%s 的认领记的不是本会话的桌面会话 ID，接不回来：它属于另一个会话。换了新会话的，研究员先运行 pool.py release %s，"
-               "再照开局句或预登记重新认领。" % (name, name))
+        why = ("The claim of %s has the desktop session ID of another session, not of this one, so it cannot be taken back. When a new session is to take its place, the researcher first runs pool.py release %s, "
+               "and then it is claimed again with the opening line or a pre-registration." % (name, name))
     claim = None if why else reattach(root, name, sid, desk, "researcher")
     if not why and not claim:
-        why = "没接上 %s：认领表刚刚变了，用 pool.py show 核对以后再说一次。" % name
+        why = "%s was not taken back: the claims table changed just now; check it with pool.py show and say it once more." % name
     if why:
         log_event(root, {"event": "reattach_refused", "how": "researcher", "name": name, "session_id": sid,
                          "desk": desk or None, "note": why})
@@ -1051,14 +1061,14 @@ def take_back(root, policy, sid, desk, text):
 # -------------------------------------------------------------- messages
 def header_re(policy):
     names = sorted((policy.get("msg") or {}).values(), key=len, reverse=True)
-    return re.compile(r"^\s*(?:\*\*)?(?:[（(【]重发[^）)】]*[）)】]\s*)?【(%s)(?:\s*#(%s))?[^】]*】\s*(?:(%s)\s*(?:→|->)\s*(%s))?" % (
+    return re.compile(r"^\s*(?:\*\*)?(?:[\uff08(【]\u91cd\u53d1[^\uff09)】]*[\uff09)】]\s*)?【(%s)(?:\s*#(%s))?[^】]*】\s*(?:(%s)\s*(?:→|->)\s*(%s))?" % (
         "|".join(re.escape(n) for n in names), ITEM_IN_TEXT, NAME_IN_TEXT, NAME_IN_TEXT))
 
 
 def parse_message(policy, text):
     """The message header that starts one of the first non-empty lines: kind, work item ID, sender,
     receiver. A header quoted inside a sentence is not a message. None if there is none. id is the first
-    work item the header names and ids all of them; crossref: the text says CROSSREF."""
+    work item the header names and ids all of them."""
     if not text or not policy.get("msg"):
         return None
     kinds = {v: k for k, v in policy["msg"].items()}
@@ -1068,11 +1078,10 @@ def parse_message(policy, text):
         m = rx.match(line)
         if not m:
             continue
-        p0 = re.search(r"会话名[：:]\s*(%s)" % NAME_IN_TEXT, text)
-        named = re.search(r"【%s[^】]*】" % re.escape(m.group(1)), line)       # 【登记回执 #2140 / #2141】: one answer for several items
+        named = re.search(r"【%s[^】]*】" % re.escape(m.group(1)), line)       # 【Registration receipt #2140 / #2141】: one answer for several items
         return {"kind": kinds[m.group(1)], "id": m.group(2), "ids": re.findall(r"#(%s)" % ITEM_IN_TEXT, named.group(0)) if named else [],
                 "from": canonical(policy, m.group(3)) or m.group(3), "to": canonical(policy, m.group(4)) or m.group(4),
-                "p0_name": canonical(policy, p0.group(1)) if p0 else None, "line": line.strip()[:200], "crossref": CROSSREF in text}
+                "line": line.strip()[:200]}
     return None
 
 
@@ -1084,8 +1093,8 @@ ATTR_RE = re.compile(r"""([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 SIDE_EVENT_RE = re.compile(r"<side-sessions-event[\s>]")
 STARTED_BY = "Background (from the session that started this one):"
 GENERATED = re.compile(r"\s*<[a-z]+(?:-[a-z]+)+[\s>]")     # <task-notification> and other text the app writes
-FROM_MY_SESSIONS = "本会话开出的会话"
-FROM_MY_OPENER = "开出本会话的会话"
+FROM_MY_SESSIONS = "the sessions this one opened"
+FROM_MY_OPENER = "the session that opened this one"
 
 
 def strip_reminders(text):
@@ -1144,20 +1153,18 @@ def turn_origin(policy, prompt):
 
 
 def addressed_to(policy, pool, msg, me):
-    """Is this message addressed to the claim me? A +0 work name of my own role counts as me."""
+    """Is this message addressed to the claim me? A work name of my own role that no other session answers for counts as me."""
     to = msg.get("to")
-    if not to:
+    if not to or to == me["name"]:
         return True
-    if to == me["name"]:
-        return True
-    return bool(work_item_of(to)) and role_of(policy, to) == me.get("role")
+    return is_work_name(to) and role_of(policy, to) == me.get("role") and (pool.get("owners") or {}).get(item_named(pool, to), me["name"]) == me["name"]
 
 
 def _matches(policy, spec, role):
-    """An end of an edge names a role, or a rank: p1 and p0 stand for the sequences' own roles, and the
+    """An end of an edge names a role, or a rank: coordinator and task stand for the sequences' own roles, and the
     router and the scribe go by their names (orgspec._edge_targets reads the graph the same way)."""
     pol = policy["agents"].get(role)
-    return bool(pol) and (spec == role or (spec == "p%d" % pol["rank"] and role == "%s-p%d" % (pol["sequence"], pol["rank"])))
+    return bool(pol) and (spec == role or (spec == RANK_WORDS[pol["rank"]] and role == role_id(pol["sequence"], pol["rank"])))
 
 
 def edge_ok(policy, edge, a, b):
@@ -1204,32 +1211,20 @@ def receive_checks(policy, root, pool, msg, me):
     kind, item, sender = msg["kind"], msg.get("id"), msg.get("from")
     sender_claim = pool["claims"].get(sender) if sender else None
     if sender and not sender_claim:
-        out.append("发出方 %s 不在会话池的认领表里；先用 pool.py show 核对是谁发的" % sender)
+        out.append("the sender %s is not in the claims table of the session pool; check first with pool.py show who sent it" % sender)
     if not addressed_to(policy, pool, msg, me):
-        out.append("抬头写的接收方是 %s，不是本会话 %s；确认是不是发错了" % (msg["to"], me["name"]))
-    entry_role, hub = policy.get("entry_role"), policy.get("router_role")
-    ends = {sender_claim["role"], me["role"]} if sender_claim else set()
-    if hub in policy["agents"] and entry_role in ends and not ends <= {entry_role, hub, policy.get("scribe_role")}:
-        # 1.1.0: the entry talks to the researcher and the router only
-        fixed = policy["agents"][hub].get("fixed_session") or hub
-        out.append("入口只和研究员、路由往来，这条越过了路由 %s：%s" % (fixed, (
-            "进展、交付和要研究员拍板的事该发给路由，由它改状态包、把里程碑告诉你；这条转给路由，并请发出方以后直接发给它"
-            if me["role"] == entry_role else "研究员的话该由入口记成文件交给路由，路由转给你；这条照常处理，回话发给路由，不发入口")))
-    elif sender_claim and not kind_allowed(policy, kind, sender_claim["role"], me["role"]):
-        out.append("派发图里 %s（%s）不给 %s（%s）发【%s】；照规范该走本序列 +1，跨序列的该由两边的 +1 往来，接不接先和发出方确认" % (
+        out.append("the heading is addressed to %s, not to this session %s; check whether it came to the wrong one" % (msg["to"], me["name"]))
+    if sender_claim and not kind_allowed(policy, kind, sender_claim["role"], me["role"]):
+        out.append("in the dispatch graph %s (%s) sends %s (%s) no 【%s】; by the rules it goes through the coordinator of its own team, and between teams the two coordinators deal with each other; settle with the sender first whether you take it on" % (
             sender, sender_claim["role"], me["name"], me["role"], names.get(kind, kind)))
     mine = policy["agents"].get(me["role"]) or {}
     routing = sender_claim and sender_claim["role"] == policy.get("entry_role") and me["role"] == policy.get("router_role")
-    # 1.2.0: the router hands 运营 +1 the advisor's words for its 导师意见对照. No work item is that lead's to own: with
-    # the research task's ID the hook would make it the task's owner
-    crossref = (msg.get("crossref") and sender_claim and sender_claim["role"] == hub
-                and mine.get("sequence") == "comms" and mine.get("rank") == 1)
     if kind == "assign" and item and not receipt_exists(root, item):
-        out.append("#%s 在 .solo-lab/packages/sent/ 里没有登记回执；委托要先登记，先跟委托方确认" % item)
-    if kind == "assign" and not item and not routing and not crossref:
-        out.append("委托消息没写工作项 ID；先跟委托方确认是否已登记")
-    if kind == "assign" and mine.get("rank") == 0 and not mine.get("fixed_session") and not msg.get("p0_name"):
-        out.append("委托 +0 的消息要单独写一行“会话名：<简写>-p0-<工作项 ID>”；先按需求包里的工作项 ID 定会话名")
+        out.append("#%s has no registration receipt in .solo-lab/packages/sent/; an assignment must be registered first, so check with the one that assigned it" % item)
+    if kind == "assign" and not item and not routing:
+        out.append("the assignment has no work item ID; check first with the one that assigned it whether it is registered")
+    if kind == "assign" and mine.get("rank") == 0 and not mine.get("fixed_session") and not is_work_name(msg.get("to")):
+        out.append("an assignment to a task session is addressed by its work name, <team>-<short name of the task>, as the registration receipt has it; settle the name with the one that assigned it first")
     if kind == "report" and item:
         owner = (pool.get("owners") or {}).get(item)
         if owner and sender and owner != sender:
@@ -1237,10 +1232,10 @@ def receive_checks(policy, root, pool, msg, me):
             if owner_claim and sender_claim:
                 o, s = policy["agents"].get(owner_claim["role"]) or {}, policy["agents"].get(sender_claim["role"]) or {}
                 above = s.get("sequence") == o.get("sequence") and s.get("rank", 0) > o.get("rank", 0)
-            # the owner's own +1 passing the result up, and whoever reports to the entry, is the normal
+            # the owner's own coordinator passing the result up, and whoever reports to the entry, is the normal
             # way; a report from elsewhere may be a late one from the session the item was taken from
             if not above and me["role"] != policy.get("entry_role"):
-                out.append("#%s 的负责会话是 %s，这条交付是 %s 发的；可能是重新委托后旧会话迟到的交付，先核对再用" % (item, owner, sender))
+                out.append("the session responsible for #%s is %s, and this delivery is from %s; it may be a late one from the old session after the work was assigned again, so check it before you use it" % (item, owner, sender))
     return out
 
 
@@ -1273,8 +1268,8 @@ def all_open_items(root, owners=None):
             if theirs.get(item) == to:
                 theirs.pop(item)
             elif item in theirs and rec.get("in_graph"):
-                # delivered to somebody else, along an edge of the graph: a 跨序列需求 the entry passed on before
-                # 1.0.12 is answered to the +1 that asked for it, and the entry is owed nothing more
+                # delivered to somebody else, along an edge of the graph: a cross-team request the entry passed on before
+                # 1.0.12 is answered to the coordinator that asked for it, and the entry is owed nothing more
                 waiting = theirs.pop(item)
                 if sent.get(waiting, {}).get(item) == frm:
                     sent[waiting].pop(item)
@@ -1288,37 +1283,32 @@ def open_items(root, name, owners=None):
     return sorted(sent.items()), sorted(owed.items())
 
 
-# ----------------------------------------------- research tasks of held items
+# ----------------------------------------------- project tasks of held items
 # A session whose context was compacted still knows the work items it holds, not where they sit in their
-# research task: which decision the task waits on, which conditions of the experiment are settled, what is
-# paused. The task's main document keeps that in its 状态包 (`ledger.py status <研究任务 ID>`; the entry keeps it
-# current). So what is injected after a compaction names the research tasks of the items the session holds,
+# project task: which decision the task waits on, which conditions of the experiment are settled, what is
+# paused. The task's main document keeps that in its Status block (`ledger.py status <project task ID>`; the entry keeps it
+# current). So what is injected after a compaction names the project tasks of the items the session holds,
 # as far as the registration receipts say (.solo-lab/packages/sent/<ID>.json, written by ledger.py: type, task, source),
-# with the command that prints a task's 状态包, given once. Local files only: nothing here calls Feishu, and
+# with the command that prints a task's Status block, given once. Local files only: nothing here calls Feishu, and
 # whatever cannot be found becomes one line that says so, never an error. The line shares the injection's
 # limit with the role text and the open items, and the entry's role text nearly fills it: the line names the
 # tasks, not every item again, and the open items are written by session (items_text).
-TASK_TYPE = "research_task"            # the contract's main-line type, as a receipt names it
-TASK_HOPS = 5                          # how far up 来源工作项 the receipts are followed
-TASKS_SHOWN = 4                        # research tasks named in the line, at most
-TASK_ITEMS_SHOWN = 6                   # work items named for one research task, at most
+TASK_TYPE = "project_task"            # the contract's main-line type, as a receipt names it
+TASKS_SHOWN = 4                        # project tasks named in the line, at most
+TASK_ITEMS_SHOWN = 6                   # work items named for one project task, at most
 STATUS_CMD = "python3.12 -I .claude/solo-lab/bin/ledger.py status %s"
-COMPACTED = "上下文刚压缩过，接着干活之前先读所属研究任务的状态包（规矩照角色说明里“压缩上下文以后”那一条）："
-NOTHING_HELD = ("上下文刚压缩过。派发记录里本会话没有未了的工作项：手上确实没有的，说一句“跳过”再继续；"
-                "有的，照角色说明里“压缩上下文以后”那一条找到它所属的研究任务，先运行 %s 读状态包。" % (STATUS_CMD % "<研究任务 ID>"))
-TASK_UNKNOWN = ("%s 在本地回执里查不到所属研究任务：用 ledger.py get <工作项 ID> 看“所属研究任务”字段，"
-                "没有就用 ledger.py trace <工作项 ID> 沿“来源工作项”往上找，找到了%s；找不到就说一句“跳过”再继续")
-# 1.2.0 (算法 12-17): a request may hang under no research task; its receipt says 无 (workitem.register)
-NO_TASK = "无"
-REQUEST_TYPES = ("same_seq", "cross_request")    # the types whose receipt may say 无
-UNDER_NO_TASK = ("%s：这件活没挂研究任务，读它自己的需求包", "%s：这几件活没挂研究任务，各读自己的需求包")
-EACH_TASK = "逐条运行 %s" % (STATUS_CMD % "<研究任务 ID>")
-# The router keeps the 状态包 of every research task that is not archived and the entry answers the researcher from
+COMPACTED = "Your context was just compacted. Before you go on, read the status blocks of the project tasks your work belongs to (the rule is in “%s” of your role file): " % COMPACT
+NOTHING_HELD = ("Your context was just compacted. The dispatch log has no open work item for this session: when you really have none in hand, say “skipped” and go on; "
+                "when you have, find the project task it belongs to, by “%s” of your role file, and first run %s to read its status block." % (COMPACT, STATUS_CMD % "<project task ID>"))
+TASK_UNKNOWN = ("the receipts here do not say to which project task %s belongs: when what you have in hand is itself a project task, read its own block; for anything else, look at the field “Source task” with ledger.py get <work item ID>, "
+                "and when you have found it, %s; when you cannot find it, say “skipped” and go on")
+EACH_TASK = "run %s for each" % (STATUS_CMD % "<project task ID>")
+# The router keeps the Status block of every project task that is not archived and the entry answers the researcher from
 # them (1.1.0; until then the entry kept them), so both read them all, whatever they hold.
-ENTRY_COMPACTED = COMPACTED.replace("所属研究任务的", "研究任务的")
-ENTRY_TASKS = ENTRY_COMPACTED + "未了事项属于研究任务 %s；连同其余没归档的（ledger.py query tasks 列出），" + EACH_TASK + "。"
-ENTRY_NOTHING = ENTRY_COMPACTED + "用 ledger.py query tasks 列出没归档的研究任务，" + EACH_TASK + "；一条都没有，说一句“跳过”再继续。"
-HINT_FAILED = "上下文刚压缩过。没能从本地回执查出手上工作项所属的研究任务（%s）：照角色说明里“压缩上下文以后”那一条自己找，找不到就说一句“跳过”再继续。"
+ENTRY_COMPACTED = "Your context was just compacted. Before you go on, read the status blocks of the project tasks (the rule is in “%s” of your role file): " % COMPACT
+ENTRY_TASKS = ENTRY_COMPACTED + "your open items belong to project task %s; for these and for the others that are not archived (ledger.py query tasks lists them), " + EACH_TASK + "."
+ENTRY_NOTHING = ENTRY_COMPACTED + "list the project tasks that are not archived with ledger.py query tasks, and " + EACH_TASK + "; when there is none, say “skipped” and go on."
+HINT_FAILED = "Your context was just compacted. The receipts here could not be searched for the project tasks of the work items in hand (%%s): find them yourself, by “%s” of your role file; when you cannot find them, say “skipped” and go on." % COMPACT
 
 
 # <ID>.json, <ID>-<draft file>.json; not reply-<ID>-….json
@@ -1340,7 +1330,7 @@ def receipt_files(root):
     return out
 
 
-AT_REGISTRATION = "登记即执行"   # 1.2.0 (D1): decided_by of a decision its 默认动作 settled as it was registered
+AT_REGISTRATION = "registration"   # 1.2.0 (D1): decided_by of a decision its default action settled as it was registered
 
 
 def registration_receipt(root, item_id, files=None, seen=None):
@@ -1365,57 +1355,38 @@ def registration_receipt(root, item_id, files=None, seen=None):
     return found
 
 
-def research_task_of(root, item_id, files=None, seen=None):
-    """The ID of the research task a work item belongs to, by the registration receipts alone: the item
-    itself when it is a research task, else the task its receipt names (所属研究任务), else the same for the
-    item it came from (来源工作项), TASK_HOPS items up at most. NO_TASK when the item is a request whose receipt
-    says it hangs under none; None when the receipts do not say, and when 无 is reached by 来源工作项 (a decision
-    on what such a request turned up has no 需求包 of its own to read)."""
-    item, walked = str(item_id or "").lstrip("#"), set()
-    files = receipt_files(root) if files is None else files
-    for hop in range(TASK_HOPS):
-        if not re.fullmatch(r"\d+", item) or item in walked:
-            return None
-        walked.add(item)
-        rec = registration_receipt(root, item, files, seen)
-        if rec.get("type") == TASK_TYPE:
-            return item
-        task = str(rec.get("task") or "").lstrip("#")
-        if task.isdigit():
-            return task
-        if task == NO_TASK:
-            return NO_TASK if not hop and rec.get("type") in REQUEST_TYPES else None
-        item = str(rec.get("source") or "").lstrip("#")
-    return None
+def project_task_of(root, item_id, files=None):
+    """The ID of the project task a work item belongs to, by its registration receipt alone: the item itself when it
+    is a project task, else the task the receipt names. None when there is no receipt."""
+    item = str(item_id or "").lstrip("#")
+    rec = registration_receipt(root, item, files)
+    return item if rec.get("type") == TASK_TYPE else rec.get("task")
 
 
 def listed(ids, shown):
-    """#1、#2 … for the first IDs, then how many there are when more."""
-    text = "、".join("#%s" % i for i in ids[:shown])
-    return text + (" 等 %d 条" % len(ids) if len(ids) > shown else "")
+    """#1, #2 … for the first IDs, then how many there are when more."""
+    text = ", ".join("#%s" % i for i in ids[:shown])
+    return text + (" and more, %d in all" % len(ids) if len(ids) > shown else "")
 
 
 def status_hint(root, items, entry=False):
-    """What a session is told once its context was compacted: the research tasks of the work items it holds
-    (items: their IDs, the ones it is working on first) and the command that prints a task's 状态包, written
+    """What a session is told once its context was compacted: the project tasks of the work items it holds
+    (items: their IDs, the ones it is working on first) and the command that prints a task's Status block, written
     once: with the task's ID when there is one task, with a placeholder when there are several. For an item
-    whose research task the receipts do not give, how to find it and that it may be skipped; for one under no
-    research task, that it reads its own request; with no item, that there is nothing to read. The entry (entry)
-    keeps the 状态包 of every research task that is not archived: it is told to list those and read each, whatever
-    it holds, and its own items are named by their tasks alone (the open items above the line have the IDs). One
-    paragraph; never raises."""
+    whose project task the receipts do not give, how to find it and that it may be skipped; with no item, that
+    there is nothing to read. The entry keeps the Status block of every project task that is not archived: it is
+    told to list those and read each, whatever it holds, and its own items are named by their tasks alone (the open
+    items above the line have the IDs). One paragraph; never raises."""
     try:
         ids = []
         for i in items or []:
             i = str(i or "").lstrip("#")
             if re.fullmatch(r"\d+", i) and i not in ids:
                 ids.append(i)
-        tasks, unknown, alone, files, seen = {}, [], [], receipt_files(root) if ids else {}, {}   # the folder is listed once
+        tasks, unknown, files = {}, [], receipt_files(root) if ids else {}       # the folder is listed once
         for i in ids:
-            task = research_task_of(root, i, files, seen)
-            if task == NO_TASK:
-                alone.append(i)
-            elif task:
+            task = project_task_of(root, i, files)
+            if task:
                 tasks.setdefault(task, []).append(i)
             else:
                 unknown.append(i)
@@ -1428,24 +1399,22 @@ def status_hint(root, items, entry=False):
         parts = []
         for task, held in shown:
             held = [i for i in held if i != task]
-            parts.append("%s研究任务 #%s%s" % ("%s 属于" % listed(held, TASK_ITEMS_SHOWN) if held else "手上的是", task,
-                                            "，运行 %s" % (STATUS_CMD % task) if one else ""))
+            parts.append("%sproject task #%s%s" % ("%s: part of " % listed(held, TASK_ITEMS_SHOWN) if held else "in hand: ", task,
+                                            ", run %s" % (STATUS_CMD % task) if one else ""))
         if len(tasks) > TASKS_SHOWN:
-            parts.append("另有 %d 条研究任务，用 ledger.py query tasks 列出" % (len(tasks) - TASKS_SHOWN))
+            parts.append("%d more project tasks, which ledger.py query tasks lists" % (len(tasks) - TASKS_SHOWN))
         if not one and tasks:
             parts.append(EACH_TASK)
         if unknown:
             parts.append(TASK_UNKNOWN % (listed(unknown, TASK_ITEMS_SHOWN),
-                                         "运行 %s" % (STATUS_CMD % "<研究任务 ID>") if one or not tasks else "照上面的命令读"))
-        if alone:
-            parts.append(UNDER_NO_TASK[len(alone) > 1] % listed(alone, TASK_ITEMS_SHOWN))
-        return (COMPACTED if tasks or unknown else "上下文刚压缩过。") + "；".join(parts) + "。"
+                                         "run %s" % (STATUS_CMD % "<project task ID>") if one or not tasks else "read it with the command above"))
+        return COMPACTED + "; ".join(parts) + "."
     except Exception as e:                           # a hint, never a reason to fail the hook
-        return HINT_FAILED % (str(e)[:120] or type(e).__name__)
+        return HINT_FAILED % (str(e)[:ERROR_SHOWN] or type(e).__name__)
 
 
 def reads_every_task(policy, role):
-    """The two sessions that read the 状态包 of every research task that is not archived, whatever they hold: the
+    """The two sessions that read the Status block of every project task that is not archived, whatever they hold: the
     router keeps them (1.1.0; until then the entry did), and the entry answers the researcher from them."""
     return role in (policy.get("entry_role"), policy.get("router_role"))
 
@@ -1457,7 +1426,7 @@ def compaction_hint(root, policy, claim, owners=None, current=None):
         sent, owed = open_items(root, claim.get("name"), owners)
         return status_hint(root, held_items(sent, owed, current), entry=reads_every_task(policy, claim.get("role")))
     except Exception as e:
-        return HINT_FAILED % (str(e)[:120] or type(e).__name__)
+        return HINT_FAILED % (str(e)[:ERROR_SHOWN] or type(e).__name__)
 
 
 def role_body(root, role):
@@ -1480,27 +1449,38 @@ def role_core(body):
     return body[:at].rstrip() if at >= 0 else body
 
 
+def title_of(root, claim):
+    """The title of a session: the name of the project in brackets, then what the session is called."""
+    plan = load_json(os.path.join(root, ".claude", "solo-lab", "pool-plan.json"), {}) or {}
+    return "[%s] %s" % (plan.get("label") or "", called(claim))
+
+
+def tag_of(policy, claim):
+    """What a comment on Feishu and an entry in the activity log begin with: the name people know the session by."""
+    return "[%s]" % called(claim) if called(claim) else (policy["agents"].get((claim or {}).get("role")) or {}).get("tag", "")
+
+
 def describe(policy, claim):
-    pol = policy["agents"].get(claim.get("role")) or {}
-    return "%s（%s +%s，角色 %s，标签 %s）" % (claim.get("name"), pol.get("sequence_cn") or pol.get("sequence", ""),
-                                       pol.get("rank", "?"), claim.get("role"), pol.get("tag", ""))
+    works = ", working as %s" % claim["works_as"] if claim.get("works_as") else ""
+    return "%s%s (role %s, tag %s)" % (claim.get("name"), works, claim.get("role"), tag_of(policy, claim))
 
 
 def items_text(pairs, fmt, more):
-    """The first ITEMS_SHOWN of [(#ID, session)], the items of one session written together (#1、#2→X；#3→Y):
+    """The first ITEMS_SHOWN of [(#ID, session)], the items of one session written together (#1, #2→X; #3→Y):
     a session that assigned many items to a few others sees them all in little room."""
     groups = {}
     for item, other in pairs[:ITEMS_SHOWN]:
         groups.setdefault(other, []).append("#%s" % item)
-    shown = [fmt % ("、".join(ids), other) for other, ids in groups.items()]
+    shown = [fmt % (", ".join(ids), other) for other, ids in groups.items()]
     if len(pairs) > ITEMS_SHOWN:
         shown.append(more % (len(pairs) - ITEMS_SHOWN))
-    return "；".join(shown)
+    return "; ".join(shown)
 
 
 def held_items(sent, owed, current=None):
     """The IDs of the work items a session holds, the ones it works on first: what it still owes, the item
-    its last 【委托】 or 【继续】 named (current), then what it assigned and has not got back."""
+    its last 【Assignment】 or 【Go ahead】 named, or the general task the scribe wrote to it about (current), then what it assigned and
+    has not got back."""
     ids = [i for i, _ in owed] + [current] + [i for i, _ in sent]
     return [i for n, i in enumerate(ids) if i and i not in ids[:n]]
 
@@ -1509,32 +1489,32 @@ def injection(root, policy, claim, reason="", limit=INJECT_LIMIT, owners=None, c
     """Role text injected after a claim, a resume, a compaction or a /clear: the role definition
     without frontmatter, the open items and a pointer, at most limit units (units): what does not fit is cut
     from the end of the role text, with a pointer to the file. After a compaction (compacted) it ends with
-    the research tasks of the items the session holds and the command that reads a task's 状态包
+    the project tasks of the items the session holds and the command that reads a task's Status block
     (status_hint); current is the work item the session's status file names."""
     name, role = claim.get("name"), claim.get("role")
     sent, owed = open_items(root, name, owners)
     items = []
     if sent:
-        items.append("委托出去还没交付：" + items_text(sent, "%s→%s", "另有 %d 条，用 pool.py show --recover 看全"))
+        items.append("assigned and not delivered yet: " + items_text(sent, "%s→%s", "%d more, which pool.py show --recover lists in full"))
     if owed:
-        items.append("还欠交付：" + items_text(owed, "%s（交付给 %s）", "另有 %d 条"))
-    head = "%s本会话是 %s。下面的角色说明就是本会话的工作说明。" % (reason, describe(policy, claim))
-    tail = "未了事项：%s。账本和状态包是正本：开工前用 ledger.py get 读工作项，找人用 pool.py show。完整说明在 .claude/agents/%s.md，角色说明里点了名的小节，做那件事之前到这个文件里读。" % (
-        "；".join(items) or "无", role)
+        items.append("still to be delivered: " + items_text(owed, "%s (to %s)", "%d more"))
+    head = "%sThis session is %s. The role text below tells you your work." % (reason, describe(policy, claim))
+    tail = "Open items: %s. The ledger and the status blocks are the record: read a work item with ledger.py get before you start on it, and find a session with pool.py show. The full role text is .claude/agents/%s.md: before you do something that the text above names a section for, read that section in the file." % (
+        "; ".join(items) or "none", role)
     if compacted:
         tail += "\n\n" + status_hint(root, held_items(sent, owed, current), entry=reads_every_task(policy, role))
     body = role_core(role_body(root, role))
     room = limit - units(head) - units(tail) - 2 * units(JOIN)
     if units(body) > room:
-        cut = "……（下文略，见 .claude/agents/%s.md）" % role
+        cut = "… (the rest is in .claude/agents/%s.md)" % role
         body = clip(body, room - units(cut)) + cut
     return clip(JOIN.join(x for x in (head, body, tail) if x), limit)
 
 
 def reminder_line(policy, claim):
     pol = policy["agents"].get(claim.get("role")) or {}
-    return "你是 %s（%s +%s），标签 %s。委托、交付、登记都发消息，抬头照 CLAUDE.md 的格式；找人先跑 pool.py show。" % (
-        claim.get("name"), pol.get("sequence_cn") or pol.get("sequence", ""), pol.get("rank", "?"), pol.get("tag", ""))
+    return "You are %s%s (%s %s), tag %s. Work is assigned, delivered and registered by message, with the headings of CLAUDE.md; before you write to a session, find it with pool.py show." % (
+        claim.get("name"), ", working as %s" % claim["works_as"] if claim.get("works_as") else "", pol.get("sequence_cn") or pol.get("sequence", ""), RANK_NAMES.get(pol.get("rank"), "?"), tag_of(policy, claim))
 
 
 # ------------------------------------------------------------------ view
@@ -1550,9 +1530,40 @@ def focus_expired(st, at=None):
     return st.get("status") in ("idle", "idle_bg", "offline") and bool(since) and at - since > FOCUS_IDLE
 
 
+NOT_REATTACHED = ("NOT RE-ATTACHED: %(name)s. Its process %(end)s; the process in that desktop session now (source %(source)s, "
+                  "started %(began)s) holds no role. The researcher sends “%(word)s %(name)s” alone, as one message, in that session.")
+
+
+def not_reattached(policy, pool, claim, st, sessions):
+    """The line about a claim whose desktop session went on in a new process without it, or None. st is the status of
+    the claim's process. A new process is one of the same desktop session, not offline and without a claim, that was
+    active after the claim's process ended; or a forked one (a turn rewritten and re-sent) when the claim's process
+    began before it and did nothing since, but for what it still wrote within REATTACH_WAIT as it was stopped. The
+    times leave out a claude started inside a session that goes on, and files left by processes without an end."""
+    held = {c.get("session_id") for c in pool["claims"].values()}
+    end = parse_time(st.get("status_at")) if st.get("status") == "offline" else None
+    began, active = parse_time(st.get("started_at")), last_activity(dict(st, status_at=st.get("prev_status_at")) if end else st)
+    found = []
+    for new in sessions.values():
+        start, seen = parse_time(new.get("started_at")), last_activity(new)
+        if not claim.get("desk") or new.get("desk") != claim["desk"] or new.get("session_id") in held \
+                or new.get("status") == "offline" or not start or not seen:
+            continue
+        earlier = not began or began <= start
+        quiet = not active or active <= start + datetime.timedelta(seconds=REATTACH_WAIT)
+        if (new.get("source") == "fork" and earlier and quiet) or (end and seen > end):
+            found.append((start, new.get("source")))
+    if not found:
+        return None
+    start, source = max(found)
+    return NOT_REATTACHED % {"name": claim.get("name"), "end": "ended at %s" % stamp(end) if end else "has no end on record",
+                             "source": source, "began": stamp(start), "word": policy["said"]["take_back"][0]}
+
+
 def session_view(root, policy, pool, sessions=None, at=None):
     """One row per claim: name, role, status (with uncertain for a busy session gone quiet), work
-    items, last activity, desktop ID, permission mode, focus flag, quota pause, status before the end."""
+    items, last activity, desktop ID, permission mode, focus flag, quota pause, status before the end, and the line
+    about a claim its session did not get back (not_reattached)."""
     at = at or now()
     sessions = all_sessions(root) if sessions is None else sessions
     owners = {}
@@ -1572,13 +1583,14 @@ def session_view(root, policy, pool, sessions=None, at=None):
                 focus = None
             elif st.get("status") in ("idle", "idle_bg", "offline") and parse_time(st.get("status_at")):
                 focus_left = int((FOCUS_IDLE - (at - parse_time(st["status_at"]))).total_seconds() // 60)
-        rows.append({"name": name, "short": claim.get("short"), "role": claim.get("role"), "status": status,
+        rows.append({"name": name, "called": called(claim), "short": claim.get("short"), "role": claim.get("role"), "status": status,
                      "work_items": sorted(owners.get(name, [])), "last": stamp(last) if last else None,
                      "desk": claim.get("desk"), "permission_mode": st.get("permission_mode"), "cwd": st.get("cwd"),
                      "version": st.get("version"), "plugin_version": st.get("plugin_version"),
                      "denied": st.get("denied", 0), "focus": focus, "focus_left_min": focus_left,
                      "quota": st.get("quota"), "quota_at": st.get("quota_at"),
-                     "prev_status": st.get("prev_status"), "last_message": st.get("last_message")})
+                     "prev_status": st.get("prev_status"), "last_message": st.get("last_message"),
+                     "not_reattached": not_reattached(policy, pool, claim, st, sessions)})
     return rows
 
 
@@ -1654,15 +1666,15 @@ def inbox_mark_read(path, keys):
 def inbox_line(msg):
     head = str(msg.get("ts", ""))[:16]
     if msg.get("from"):
-        head += " 来自 %s" % msg["from"]
+        head += " from %s" % msg["from"]
     if msg.get("work_item"):
-        head += "，工作项 #%s" % msg["work_item"]
-    return "- %s：%s" % (head, str(msg.get("text") or "").strip())
+        head += ", work item #%s" % msg["work_item"]
+    return "- %s: %s" % (head, str(msg.get("text") or "").strip())
 
 
 def inboxes(root, policy, claim):
     """The inbox files of a session: its own, and its role's when the role has one session. One file where the
-    two are the same file: Alg-p1.jsonl and alg-p1.jsonl are, on a file system that does not tell upper case
+    two are the same file: Alg-coordinator.jsonl and alg-coordinator.jsonl are, on a file system that does not tell upper case
     from lower (macOS by default), and until 1.1.5 such a session was shown every message twice."""
     box = os.path.join(root, project_paths.HOME, "inbox")
     paths = [os.path.join(box, claim["name"] + ".jsonl")]
@@ -1673,12 +1685,10 @@ def inboxes(root, policy, claim):
     return paths
 
 
-# What the researcher says to end a focus at once. The note names the first; a session takes either.
-FOCUS_OFF = ("谈完了", "结束")
-FOCUS_NOTE = ("本会话现在是“研究员在用”：别的会话发来的任务只进收件箱，不会叫起我%s。我空闲满 %d 分钟这个状态自动解除，按现在算是 %s；"
-              "你到别的会话说话时我正空着，也会解除。要马上解除，说“%s”。")
-FOCUS_IDLE_OUT = "空闲满 %d 分钟" % (FOCUS_IDLE.total_seconds() // 60)
-FOCUS_LEFT = "研究员到 %s 说话了"
+FOCUS_NOTE = ("This session is in use by the researcher: tasks that other sessions send go only into its inbox and do not wake me%s. This ends by itself once I have been idle for %d minutes, which would be at %s; "
+              "it also ends when you speak in another session while I am idle. To end it now, say “%s”.")
+FOCUS_IDLE_OUT = "idle for %d minutes" % (FOCUS_IDLE.total_seconds() // 60)
+FOCUS_LEFT = "the researcher spoke in %s"
 
 
 def focus_note(root, policy, pl, claim, at=None):
@@ -1691,12 +1701,12 @@ def focus_note(root, policy, pl, claim, at=None):
         return None
     waiting = sum(len(inbox_unread(p)) for p in inboxes(root, policy, claim))
     until = ((at or now()) + FOCUS_IDLE).astimezone()
-    return FOCUS_NOTE % ("（现在压着 %d 条）" % waiting if waiting else "", FOCUS_IDLE.total_seconds() // 60,
-                         until.strftime("%H:%M"), FOCUS_OFF[0])
+    return FOCUS_NOTE % (" (%d messages are waiting)" % waiting if waiting else "", FOCUS_IDLE.total_seconds() // 60,
+                         until.strftime("%H:%M"), policy["said"]["focus_off"][0])
 
 
 def focus_over(root, policy, pl, me, at, here=False):
-    """[(session name, why)]: the other sessions whose 研究员在用 flag no longer holds, seen from the turn of me
+    """[(session name, why)]: the other sessions whose flag “in use by the researcher” no longer holds, seen from the turn of me
     (None: from a command nobody's turn runs).
     A flag stands for "the researcher is in that session". It is over once the session has been idle for
     FOCUS_IDLE, and, when the researcher types in this session (here), once it is idle at all: he is here, not
@@ -1749,11 +1759,12 @@ def append_inbox(root, role, msg):
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-ORIGIN_LABEL = {"researcher": "研究员的会话", "desk_conflict": "和已认领会话共用桌面会话 ID 的进程",
-                "tombstone": "已释放认领的会话", "permit": "还没转正的会话", "pending": "还没转正的会话",
-                "pool_unreadable": "认领表读不出时的会话", "outside": "别的目录的会话"}
+ORIGIN_LABEL = {"researcher": "a session of the researcher", "desk_conflict": "a process that shares its desktop session ID with a claimed session",
+                "tombstone": "a session whose claim is released", "permit": "a session that is not promoted yet", "pending": "a session that is not promoted yet",
+                "pool_unreadable": "a session, while the claims table cannot be read", "outside": "a session of another directory",
+                "no_session": "a process without a session ID"}
 # 1.1.9: what a command only the researcher runs says to anyone else who is not a pool session.
-RESEARCHER_HERE = "只许研究员做的命令，要在本项目目录里开的会话或终端里运行"
+RESEARCHER_HERE = "a command for the researcher alone, to be run in a terminal or in a session that was opened in this project directory"
 
 
 def sender_label(me, origin):
@@ -1762,8 +1773,8 @@ def sender_label(me, origin):
     if me:
         return me["name"]
     if origin == "researcher" and not os.environ.get(SESSION_ENV) and not os.environ.get(DESK_ENV):
-        return "终端里的进程（没有会话 ID）"
-    return ORIGIN_LABEL.get(origin, "未认领的会话")
+        return "a process in the terminal (without a session ID)"
+    return ORIGIN_LABEL.get(origin, "a session without a claim")
 
 
 # ------------------------------------------------------------------ pool
@@ -1774,9 +1785,10 @@ def load_policy(root):
 def caller(root, policy):
     """(claim, origin) of the session running this script, from its Bash environment. A desktop ID whose
     claim belongs to another session counts as a desk conflict, not as that claim: the hook moves a claim to
-    the session after a clear, at its SessionStart. A session the project's hooks have never seen (1.1.9: no
+    the session's next process, at its SessionStart. A session the project's hooks have never seen (1.1.9: no
     status file of it under .claude/state/sessions/) was opened in another directory and only cd'ed here: it is
-    not the researcher's (origin outside). A process without a session ID is a terminal, and is."""
+    not the researcher's (origin outside). A process without a session ID is a terminal, and is, unless Claude
+    started it (1.3.0: CLAUDECODE is set): a command took the session ID away, and it is nobody (origin no_session)."""
     sid = os.environ.get(SESSION_ENV) or ""
     desk = os.environ.get(DESK_ENV) or ""
     pl, ok = load(root)
@@ -1795,13 +1807,15 @@ def caller(root, policy):
         return None, "tombstone"
     if sid and not os.path.isfile(session_file(root, sid)):
         return None, "outside"
+    if not sid and os.environ.get("CLAUDECODE"):
+        return None, "no_session"
     return None, "researcher"
 
 
 def need_pool(root):
     policy = load_policy(root)
     if not policy:
-        raise SystemExit("读不到 .claude/hooks/policy.json：这个目录还没初始化")
+        raise SystemExit(".claude/hooks/policy.json cannot be read: this directory is not initialized yet")
     return policy
 
 
@@ -1810,7 +1824,7 @@ def open_todos(pl):
 
 
 def stale_todo(t):
-    """Was this line written before 1.1.6? It has no work item and lacks what a 研究员待办 is made of (why, and
+    """Was this line written before 1.1.6? It has no work item and lacks what a researcher to-do is made of (why, and
     when it counts as done), so nothing carries it to Feishu: whoever knows the matter writes it again."""
     return not t.get("work_item") and not ((t.get("why") or "").strip() and (t.get("done_when") or "").strip())
 

@@ -1,0 +1,13 @@
+{
+  "kind": "brief",
+  "title": "May this batch submit 47 jobs at a time instead of 48?",
+  "from": "Alg-coordinator",
+  "source_task": 4401,
+  "raised_by": null,
+  "options": [
+    {"name": "Go down to 47", "consequence": "One place stays free for a rerun; the batch ends about 10 minutes later"},
+    {"name": "Stay at 48", "consequence": "One run may fail to submit and has to be added by hand"}
+  ],
+  "executor": "Alg-coordinator",
+  "promote": true
+}

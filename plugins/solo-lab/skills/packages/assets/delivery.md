@@ -1,138 +1,132 @@
-# 交付包模板（需求包的接收方 → 发出方）
+# Delivery doc template (the receiver of a request to its sender)
 
-接收方答复需求包，关系和所答复的需求包相同。两种关系都列出授权内已做的决定。其余交代多少，和委托时给了多少自主权对应：下发关系要交代结论为什么成立、判断变了什么、哪些事要 +1 决定，再加上和方案的出入；跨序列关系交付时写判断的变化、偏差和使用限制。
+A delivery doc answers a request, within a team or from another one. How much it explains goes by how much the request left open. To its coordinator, a task session explains why the conclusion holds, what changed in the judgement, what the coordinator has to decide and what became of the plan. To another team, a coordinator says what changed in the judgement, where the result differs from the request and what limits its use. Both list what was decided within authority.
 
-| 关系 | 发出方 → 接收方 | 需要接收方做的事 | 存放 |
-| --- | --- | --- | --- |
-| 下发 | 本序列 +0 → +1 | 决定接着做什么：继续、转向、停止，或者向其他序列和研究员提出需求 | 挂在需求包的主文档下，链接写进同序列需求工作项的“交付包”字段 |
-| 跨序列 | 承接方 +1 → 发起方 +1 | 接收交付 | 挂在需求包的主文档下，链接写进跨序列需求工作项的“交付包”字段 |
+| Relation | From → to | What the reader does with it |
+| --- | --- | --- |
+| Assigned | task session → its coordinator | Decides what comes next: go on, change direction, stop, or turn to another team or the researcher |
+| Cross-team | The coordinator that took it on → the coordinator that asked | Accepts it |
 
-交付包里的结论对照验收标准写，证据列全：材料来源、每个变体的结果和运行 ID，失败的也列。实验方自己跑出的分数是开发分，只用来调试；要写进研究任务结论的正式分，只由质量序列在冻结的 Eval Set 上跑出。
+Write the conclusions against the acceptance criteria, and list all the evidence: the sources, and the result and the run ID of every variant, those that failed too. The scores of whoever runs the experiment are development scores, for debugging only. The official score, the one that goes into the conclusion of a project task, is run by the Quality team alone, on the frozen eval set.
 
-跨序列关系的接单不写交付包：承接方 +1 把对需求的逐条复述、承接范围和截止时间写进登记请求发给书记员，书记员确认“接单”这一步时填进去；确认以后把这三项直接告诉发起方。承接范围可以写得比请求窄，写明不接受的部分和理由；整个都接不了的，请书记员回滚到“提出”并写原因。下发关系不做接单确认：承接的 +0 先交方案，方案里有“对需求的理解”一节，发出方确认方案就是开工。
+## How to write it
 
-交付包写好自己上传（`docs.py upload <草稿路径> --apply`），再请书记员填“交付包”字段、确认“执行”这一步。发出方验收不通过时，请书记员把需求回滚到“执行”并写原因；交付包字段会被清空，改好后重新交。
+Write two files of one name in `.solo-lab/packages/drafts/<team>/`: `<draft>.md`, the text, from the template below, and `<draft>.json` beside it, what the scripts need, from the example `delivery.json`. Leave out the title, the lines at the top and the table of what was decided within authority: the script writes them.
 
-## 模板
+To check the two files, run `python3.12 -I .claude/solo-lab/bin/docs.py upload <draft>.md`. Without `--apply` it writes nothing. It names all that is wrong in the two files, or shows what the document will open with. With `--apply` it uploads them, and the output ends with what comes next: the scribe puts the link into the field “Delivery doc” of the request and confirms the step “Do the work”, and you tell the sender.
+
+| Key | What to write | When there is none |
+| --- | --- | --- |
+| `kind` | `"delivery"` | required |
+| `from` | Your session, `"Infra-coordinator"` for example | required |
+| `answers` | The ID of the request this answers, a number. The title and the place of the document come from it | required |
+| `made` | What you decided yourself within your authority, one entry each: `what` was decided, `why`, and `undo_cost`, what it costs to undo it or to do it the other way: `{"usd": 0, "hours": 1}`, the hours being machine time, or `"unsure"` | `[]` |
+
+When the delivery is not accepted, the request goes back to the step “Do the work” with the reason. Change the two files and upload them again. The script counts the version and makes a new document, the earlier one stays where it is, and the scribe puts the new link into the request.
+
+## Template
 
 ```markdown
-# 交付包：<任务名称>
+## In short
+<The conclusion first: done, done in part or not possible. Then what the reader has to decide.>
 
-- 包类型：交付包
-- 版本：第 1 版（<YYYY-MM-DD>）
-- 关系：下发 / 跨序列
-- 发出方：<序列> <职级>（会话名）
-- 接收方：<序列> <职级>
-- 关联工作项：<所答复的需求包的工作项>
-- 需要接收方做的事：决定接着做什么 / 接收交付
-- 回复期限：
-- 上下文范围：可以按事实依据继续检索
-
-## 认知层
-<先给结论：完成、部分完成或做不到，以及要接收方做什么决定。>
-
-## 逐条验收对照
-| 验收标准 | 结果 | 证据（运行 ID、链接） |
+## Acceptance criteria, one by one
+| Acceptance criterion | Result | Evidence (run ID, link) |
 | --- | --- | --- |
 
-## 证据和来源
-<材料来源、每个变体的结果和运行 ID，失败的也列。引用的分数写明是开发分还是正式分，正式分附质量序列交付的打分记录。>
+## Evidence and sources
+<The sources, the result and the run ID of every variant, those that failed too. Say of each score whether it is a development score or the official one; the official one comes with the score record of the Quality team.>
 
-## 结论与机制
-- 结论：<对照验收标准写；引用分数时写明出处>
-- 为什么成立：
-- 适用边界：
+## Conclusion and mechanism
+- Conclusion: <against the acceptance criteria; with a score, where it comes from>
+- Why it holds:
+- Where it holds:
 
-## 判断的变化
-<和上一次交付相比，对问题或需求的理解变了什么，因为什么。>
+## What changed in the judgement
+<What you now see differently in the problem or in the request, since the last delivery or since you took it on, and what made you.>
 
-## 授权内已做的决定
-| 决定 | 理由 | 撤销成本 |
-| --- | --- | --- |
+## Beyond my authority
+<What the coordinator has to decide, each with the options, what they cost and what you recommend.>
 
-## 超出授权的待决事项
-<要 +1 定的事，每件附选项、代价和建议。>
+## Changes to the plan
+<What you did otherwise within the plan after it was agreed to, one a line: what, and why. None if there is nothing.>
 
-## 和方案的出入
-<方案确认以后在方案范围内做的调整，一条一行：改了什么、为什么。没有写“无”。>
+## Deviations and limits
+- Deviations: <where it differs from the request, and why>
+- Limits of use:
 
-## 偏差和使用限制
-- 偏差及原因：<交付物和需求包的哪几条不一致>
-- 使用限制：
+## If it could not be done
+- What was tried:
+- Where it got stuck:
+- What is missing: <computing, time, data, permissions, or the method itself>
+- What would solve it:
 
-## 做不到时
-- 尝试了什么：
-- 卡在哪里：
-- 缺的是哪类资源或条件：<算力、时间、数据、权限，或方法本身>
-- 建议的解决办法：
+## Feedback on the standards
+<Where a template or a standard of the team falls short.>
 
-## 对本序列标准的反馈
-<模板或标准哪里不够用。>
+## Resources
+- Used:
+- Still needed:
 
-## 资源
-- 已用：
-- 预计还需：
+## Where things stand
+<Three short parts: how it is now; what changed lately, the latest in most detail; what may go wrong.>
 
-## 状态包
-### 简介
-### 当前状态
-### 近期变化
-<越近越细，越远越粗。>
-### 风险
-
-## 事实依据
-
+## References
+<Links and IDs only.>
 ```
 
-## 栏目随关系变化
+## Sections by relation
 
-适用的栏目一个不删，没有内容写“无”；下表标“不写”的栏目整节删掉；不临时加栏目。表里没列的栏目，两种关系都写。
+Keep every section that applies, and write None where there is nothing to say. Drop the ones that say so below. Add none. A section that is not in this table is in both relations.
 
-| 栏目 | 下发 | 跨序列 |
+| Section | Assigned | Cross-team |
 | --- | --- | --- |
-| 结论与机制 | 写 | 不写 |
-| 超出授权的待决事项 | 写 | 不写 |
-| 和方案的出入 | 写 | 不写 |
-| 偏差和使用限制 | 不写 | 写 |
-| 对本序列标准的反馈 | 写 | 不写 |
-| 状态包 | 四项都写 | 不写，由发起方在跨序列需求的主文档里维护 |
+| Conclusion and mechanism | Write it | Drop it |
+| Beyond my authority | Write it | Drop it |
+| Changes to the plan | Write it | Drop it |
+| Deviations and limits | Drop it | Write it |
+| Feedback on the standards | Write it | Drop it |
+| Where things stand | Write all three parts | Drop it: the sender keeps the “Status block” of the request |
 
-## 填写规则
+## Rules
 
-- 包头“版本”写第几版和日期，第一次交是“第 1 版（YYYY-MM-DD）”；验收不通过、改好后重新交的，版本号比上一次交的大 1。重新交时改原来那份草稿或者另写一份都行，再跑一次 `docs.py upload`：它新建一份文档挂在需求的主文档下，上一版的文档留在原处；版本号没有加 1 的，脚本停下并写明该写第几版。传好以后请书记员再跑一次 `workitem.py reply`，把“交付包”字段换成新链接。
-- 认知层先给结论。接收方要据此决定接着做什么，要点放在开头。
-- 逐条对照只对照需求包里的验收标准。
-- 结论里的分数写明出处：正式分引用质量序列交付的打分记录，自己跑的照实写是开发分。原始数据放进事实依据，正文不罗列。
-- “判断的变化”写承接方对问题的理解变了什么、为什么变。委托范围以外的观察也写在这里，只陈述，不展开。
-- “授权内已做的决定”写在授权范围内自己定了的事，一个决定一行：决定、理由、撤销成本。撤销成本是撤销这个决定、或者照别的做法重做要花的钱和机器时间，写“约 X 美元、Y 小时”，估不出来写“估不准”。超过门槛（20 美元、3 小时，以 `.solo-lab/org/org.md` 为准）或者估不准的，按规则该先写决策包交研究员定；已经定了的照实写，包检查会提示，交付照常上传，路由会标出来报给入口。路由把这一节逐条并进研究任务的状态包，需求没挂研究任务的不并，超过门槛或估不准的照样报给入口；运营写周报时按序列汇总。
-- 待决事项写成选项，接收方可以直接选。需要别的序列配合的事也写在这里，由 +1 决定是否发跨序列的需求包。
-- 跨序列关系交付时只交需求包要的东西，额外的发现写进“判断的变化”。
-- 做不到时写清缺什么、建议怎么办。写清楚的“做不到”算合格的交付。
-- 发现规格能被绕过、数据有问题这类情况，写进“判断的变化”，附复现步骤，不自己动手修。
+- Begin with the conclusion. The reader decides by it what comes next.
+- Answer the acceptance criteria of the request, and no others.
+- Say of every score where it comes from. An official score gives the score record of the Quality team; one you ran yourself is called a development score. Raw data stays out of the text: link it under “References”.
+- “What changed in the judgement” is also the place for what you noticed outside the request. State it, and leave it at that.
+- `made` has every decision you took within your authority, the small ones too: the entry answers the researcher from it. More than 20 USD or 3 hours to undo, or `"unsure"`, belongs in a decision package before it is done (`.solo-lab/org/org.md` has the threshold that counts). If it is done already, write it as it is. The upload goes through, and the router tells the entry of each such decision.
+- Write what is beyond your authority as options, so that the coordinator can pick one. What needs another team stands there too: the coordinator decides whether to send it a request.
+- Another team gets what the request asked for and nothing on top. Anything else you found goes under “What changed in the judgement”.
+- When it could not be done, say what is missing and what you suggest. A clear “not possible” is a delivery that counts.
+- When you find that the spec can be got around, or that something is wrong with the data, write it under “What changed in the judgement” with the steps to reproduce it. Do not fix it yourself.
 
-## 各序列的填写要点
+## What each team writes
 
-### 下发
+### Assigned
 
-| 序列 | 结论与机制 | 判断的变化的例子 | 常见的待决事项 |
+| Team | Conclusion and mechanism | What changed in the judgement, an example | What the coordinator often has to decide |
 | --- | --- | --- | --- |
-| 产品 | 需求文档草案、现状基线及其证据、试点结论 | 原以为工程师最在意速度，访谈后发现更在意改动能不能看懂 | 判据要不要改；试点要不要扩大 |
-| 算法 | 证伪结论、机制解释、适用边界 | 原以为优化效果来自搜索策略，消融后认为主要来自多次评测取平均 | 规格要不要修订；要不要上全量 |
-| 工程 | 实验流程、运行记录样例、可复现情况 | 原以为缓存能省下大部分重复评测，正式评测必须真跑后，节省有限 | 要不要沉淀成共享组件；技术债什么时候还 |
-| 基础设施 | 资源用量、工具失败分类、修订的工具封装 | 原以为工具失败主要来自限流，统计后发现多数是参数格式错误 | 要不要追加配额；权限策略要不要调整 |
-| 质量 | Eval Set 和打分脚本的审计结果、正式分和打分记录 | 原以为提升来自方法，红队检查发现一部分来自数据泄漏 | 评测协议要不要修订 |
-| 项目管理 | 关键路径、阻塞统计、交接失败案例 | 原以为阻塞多在等资源，统计后发现多在等人决定 | 决策队列要不要提高频次 |
-| 运营 | 材料草稿、每个结论对应的工作项、对导师承诺的进展 | 原以为读者关心进度，追问显示更关心和人工基线的对比 | 材料模板要不要调整 |
+| Product | The draft of the requirements doc, the state today with its evidence, the outcome of the pilot | Engineers seemed to care most about speed; the interviews show that they care more about whether they understand the change | Whether what counts as success has to change; whether to widen the pilot |
+| Algorithm | What was refuted, the mechanism, where it holds | The gain seemed to come from the search strategy; after the ablation most of it seems to come from averaging several evaluations | Whether the spec needs a change; whether to run at full scale |
+| Engineering | The pipeline, a sample of the run records, what can be reproduced | The cache seemed to save most repeated evaluations; an official one has to be run for real, so it saves little | Whether to turn it into a shared component; when to pay back technical debt |
+| Infrastructure | What was used, the tool failures by kind, the tool wrappers that were changed | Tools seemed to fail mostly at rate limits; the count shows that most calls had arguments in the wrong format | Whether to ask for more quota; whether the permission policy has to change |
+| Quality | What the audit of the eval set and of the scoring script found, the official scores with their records | The gain seemed to come from the method; the red-team check found that part of it comes from leaked data | Whether the eval protocol needs a change |
+| PMO | The critical path, what is blocked and how often, the handoffs that failed | Work seemed to wait mostly for resources; the count shows that it mostly waits for somebody to decide | Whether the decision queue has to be gone through more often |
+| Comms | The draft of the material, the work item behind each conclusion, where the promises to the advisor stand | Readers seemed to care about progress; their questions show that they care more about the comparison with the human baseline | Whether the material template has to change |
 
-### 跨序列
+### Cross-team
 
-| 承接序列 | 接单时要确认的 | 交付时的交付物 |
+| Taken on by | To make sure of when taking it on | What is delivered |
 | --- | --- | --- |
-| 算法（承接产品） | 需求文档里的约束怎样落进规格 | 签字后的规格，逐条对应需求文档的判据 |
-| 工程（承接算法） | 实现范围、和规格的对应关系 | 可重放的实验流程、运行记录样例；实现和规格的偏差 |
-| 基础设施（承接算法、工程） | 哪些约束能由运行环境强制执行，哪些不能 | 已就绪的资源和环境；约束有效性的测试结果 |
-| 质量（承接算法、工程） | 要建或要用的 Eval Set、评测协议、要出的正式分 | Eval Set 的版本和评测协议；阈值核对的结果；正式分和每次打分的运行 ID |
-| 算法等序列（承接质量） | 修订范围、对已有结果的影响 | 新版规格；受影响结果的处理办法 |
-| 项目管理（承接各序列） | 字段、模板、账本查询的改动范围，是否要走组织规则变更 | 生效的字段、模板或查询，以及生效时间 |
-| 运营（承接项目管理） | 材料的目的、读者和关注点 | 写好的材料，发出前由研究员签字 |
-| 产品（较少承接） | 按通用栏目填写 | 按通用栏目填写 |
+| Algorithm, for Product | How the constraints in the requirements doc become part of the experiment spec | The spec, signed, with each criterion of the requirements doc answered |
+| Engineering, for Algorithm | What is to be built, and which part of the spec each piece answers | A pipeline that can be run again, a sample of the run records, where it differs from the spec |
+| Infrastructure, for Algorithm or Engineering | Which constraints the environment can enforce and which it cannot | The resources and the environment, ready to use; the test that shows the constraints hold |
+| Quality, for Algorithm or Engineering | The eval set to build or to use, the eval protocol, the official scores to run | The version of the eval set and the eval protocol, the outcome of the threshold check, the official scores with the run ID of each |
+| Algorithm or another team, for Quality | What has to be revised, and what that does to earlier results | The new version of the spec, and what becomes of the results it affects |
+| PMO, for any team | Which fields, templates or ledger queries change, and whether that is a change of the organization's rules | The fields, the template or the query in use, and since when |
+| Comms, for PMO | What the material is for, who reads it and what they care about | The material, signed by the researcher before it goes out |
+| Product, seldom | As in the sections above | As in the sections above |
+
+## Before you hand it in
+
+Hold it against the template: every section is there and none was added, each says what it has to in as few words as it can, and no hint in angle brackets is left.

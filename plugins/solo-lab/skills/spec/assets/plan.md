@@ -1,41 +1,45 @@
-# 实验方案模板
+# Experiment plan template
 
-实验方案是正式实验第 3 步“技术方案设计”的产出，填进研究任务的“实验方案”字段；探索任务的技术方案也用它。由算法 +1 写，规格定下的范围里怎么做都写在这里：能改什么、花多少怎么计、怎么搜、跑哪些变体。它不在冻结的范围里，冻结以后照样能换新版，所以要冻住的只写进规格。
+The experiment plan is what step 4 “Finalize plan” of a formal experiment hands in, as “Experiment plan”. Alg-coordinator writes it. It says how the work is done inside what the spec fixes. It is not frozen and takes a new version after the signature too, so whatever has to be frozen belongs into the spec.
 
-草稿写到 `.solo-lab/packages/drafts/alg/YYYYMMDD-实验方案-<简称>.md`，自己运行 `docs.py attach <研究任务 ID> 实验方案 <草稿路径> --apply` 传到研究任务单下面，再请书记员填字段。每条写完照规格的做法在句末标来源，每节要弄清什么、先去哪里查，见 `../references/questions.md` 的“实验方案”。
+Write the draft to `.solo-lab/packages/drafts/alg/YYYYMMDD-experiment-plan-<short name>.md`, put it up with `docs.py attach <project task ID> experiment_plan <draft> --apply`, then ask the scribe to fill in the field. Every number says where it comes from, as in the spec. What to find out for each section, and where to look first, is under “Experiment plan” in `../references/questions.md`.
 
-## 模板
+## Template
 
 ```markdown
-# 实验方案：<简称>（第 <N> 轮）
+# Round <N>: <short name>
 
-## 可改范围
-<能改哪些模块、配置、超参或提示词；即使在可写路径里也不能碰的文件；一个候选是什么，比如一个 git 快照；从哪个版本起步，它的分数是多少；能用哪些依赖和外部服务。可写路径以 `.solo-lab/task.json` 的 `editable_paths` 为准，hook 按它管写权限；这里写清为什么这样划、边界上的东西怎么算>
+## What may be changed
+<Which modules, configurations, hyperparameters or prompts. Files nobody touches though they lie in an editable path. What a candidate is, a git snapshot for example. The version the search starts from, and its score. Which dependencies and outside services may be used. The hook goes by `editable_paths` in `.solo-lab/task.json`; here stands why the line is drawn there, and what about the cases at its edge.>
 
-## 实验资源
-<用什么计成本：GPU 小时、API 费用、token、墙钟时间，评测本身的花费也算；单个候选的上限；谁计量、记在哪；超了谁叫停。总预算写在规格里，签字以后冻结，这里各段加起来不超过它>
+## What it costs
+<What is counted: GPU hours, API fees, tokens, wall-clock time, and the evaluation itself. The most one candidate may use. Who measures and where it is written down. Who calls a halt.>
 
-## 搜索方法
-<外层怎样生成候选、怎样挑下一个要扩展的候选、什么时候停；失败的候选怎么记>
+## Search
+<How candidates are made, how the next one is picked, when it stops, how a failed one is recorded.>
 
-## 来自需求文档的约束
-<需求文档里约束做法的条目，一条一行；没有写“无”>
+## From the requirements doc
+<The lines of the requirements doc that limit how it is done, one each. None if there is none.>
 
-## 变体和对照
-<这一轮跑哪些变体，各自和什么对照；先跑最便宜、最先能证伪假设的>
+## Variants
+<What runs in this round, each against what. The cheapest one that could prove the hypothesis wrong comes first.>
 
-## 运行顺序和预算
-<先后顺序，每一段的预算>
+## Stages
+| Stage | What runs | Budget | What has to hold before the next stage begins |
+| --- | --- | --- | --- |
+| 1 | <…> | <number and unit> | <a number or a condition that can be checked, and what happens if it does not hold> |
 
-## 重复和种子
-<每个结果重复几次、用哪些种子，照规格和评测协议>
+<The stages together stay within the total budget of the spec.>
 
-## 正式分
-<开发集上看到什么结果，才把候选交质量序列出正式分；这一轮交哪一个。正式集每一轮只跑一次>
+## Repeats and seeds
+<How often each result is repeated and on which seeds, as the spec and the eval protocol have it.>
 
-## 运行记录
-<所有运行都进账本，失败的也算；每个变体的结果和运行 ID 列在交付包的“证据和来源”里>
+## Official score
+<Which result on dev sends a candidate to the quality team, and which one it is in this round. The test part runs once in each round.>
 
-## 经验库核对
-<先运行 `python3.12 -I .claude/solo-lab/bin/docs.py lesson show` 读本序列的经验库，再用 `docs.py lesson show --index` 找别的序列的。每条相关的经验写一行：编号、照默认期望做还是偏离、偏离的理由；没有相关的写“无”>
+## Run records
+<Where the runs are recorded. All of them, those that failed too. The delivery doc lists the result and the run ID of each variant.>
+
+## Lessons checked
+<Run `python3.12 -I .claude/solo-lab/bin/docs.py lesson show` for the lessons of your team, then `docs.py lesson show --index` for those of the others. One line for each that applies: its number, whether you go by it, and why not if you do not. None if none applies.>
 ```

@@ -1,35 +1,41 @@
-# {{project}} 实验规格
+# {{project}}: experiment spec
 
-> 状态：草稿，{{spec_drafting}}。照组织设计：“{{sign_rule}}”签字冻结时，把版本号填进研究任务的“规格版本”字段；签字以后规格就冻结了，要改走回退，研究员批准以后改完重新冻结。
+> State: a draft; {{spec_drafting}}. By the design of the organisation: “{{sign_rule}}” Once it is signed the spec is frozen. To change it, a session has the task rolled back to step 3 “Design experiment”, puts in the new version, and the researcher approves it once more.
 >
-> 研究问题、目标和成功标准写在研究任务单里；评测怎么做写在 `.solo-lab/spec/eval-protocol.md`。这份文档只写签字冻结的几样：目标指标、假设和阈值（含波动估计）、总预算，加上基线和签字。可改范围、实验资源、搜索方法这些怎么做的安排写在每一轮的实验方案里（模板在技能 `solo-lab:spec` 的 `assets/plan.md`），冻结以后照样能换新版，所以冻住规格不会连做法一起冻住。
+> The research question and the goal are in the charter; how the evaluation is done is in `.solo-lab/spec/eval-protocol.md`. This document has only what the signature freezes: the success criteria, the metric, the hypothesis and thresholds (with the noise estimate) and the total budget, and besides them the baseline and the signature. Fill it in from the table “Inputs for the experiment spec” at the end of the context doc first. How the work is done (what may be changed, what it costs, how to search) is in the experiment plan of each round (the template is `assets/plan.md` of the skill `solo-lab:spec`), which takes a new version after the freeze too, so freezing the spec does not freeze the way of working with it.
 >
-> 每条写完，在句末标来源：〔研究员确认〕、〔查到：文件路径或命令〕、〔推测，待确认〕。签字前把〔推测，待确认〕的条目逐条问清。访谈和起草的办法见技能 `solo-lab:spec`。
+> Each number and each item ends with where it comes from: [confirmed by the researcher], [found: path or command], [guess, to be confirmed]. Before the signature ask about every item marked [guess, to be confirmed]. How to interview and draft is in the skill `solo-lab:spec`.
 
-## 一句话
+## One sentence
 
-<一句话说清这个实验：检验什么假设、提高哪个指标、对照哪个基线、在多少预算内>
+<the experiment in one sentence: which hypothesis it tests, which metric it raises, against which baseline, within what budget>
 
-## 目标指标
+## Success criteria
+
+<what counts as success, as numbers or as conditions that can be checked, taken from the charter; for one that becomes a definite number once there is a baseline, say by which run it is computed>
+
+## Metric
 
 {{metric_seed}}
 
-## 假设和阈值
+## Hypothesis and thresholds
 
-<这条正式实验要检验的假设；判定成立的阈值，对照哪个基线；波动估计：基线的方差，或每个结果重复跑几次。阈值在出结果之前写下，由质量序列核对，签字以后冻结。>
+<The hypothesis this formal experiment tests; the thresholds for Supported, Not supported and Inconclusive, each against which baseline. The thresholds are written before there are results, checked by the Quality team, and frozen once they are signed.>
 
-## 总预算
+- Noise estimate: <how many runs of the baseline there were and what the variance is, or how many times each result is repeated; from which runs this comes>
 
-<数字和单位，比如 400 GPU 小时：签字冻结时填进研究任务的“总预算”字段，这个字段只收数字。每一段怎么分、单个候选的上限写在实验方案里。>
+## Total budget
 
-## 基线
+<The number and its unit, for example 400 GPU hours, and how it was worked out: step 3 puts it into the field “Total budget” of the project task, which takes only a number. How it is divided between the stages, and the limit for one candidate, are in the experiment plan.>
 
-<基线的运行 ID 和它用的评测集版本；还没有自己跑的基线，写公开数字和出处>
+## Baseline
 
-## 签字
+<the run ID of the baseline and the eval set version it used; while there is no baseline of your own yet, the published number and its source>
 
-- 版本：v0（草稿）
-- 签字人：
-- 日期：
+## Signature
 
-> 实验规格和评测协议合起来，描述的是一个约束优化问题：评测协议保持不变，在总预算以内，照实验方案改可改范围，提高目标指标。
+- Version: v0 (draft)
+- Signed by:
+- Date:
+
+> The experiment spec and the eval protocol together describe a constrained optimisation problem: with the eval protocol fixed and within the total budget, change what may be changed, by the experiment plan, to raise the metric.

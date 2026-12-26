@@ -1,61 +1,61 @@
-# {{project}} 评测协议
+# {{project}}: eval protocol
 
-> 状态：草稿，{{eval_drafting}}，随正式实验流程第 5 步的签字一起冻结，不另外签字；评测集的版本填进研究任务的“评测集版本”字段。优化过程中评测协议保持不变，冻结以后要改，由质量序列提出、研究员决定。
+> State: a draft; {{eval_drafting}}. It is frozen together with the signature at step 5 of the formal experiment flow and is not signed separately. While candidates are improved the eval protocol stays as it is; to change it once it is frozen, the Quality team proposes and the researcher decides.
 >
-> 能执行的部分写成脚本，或者用固定版本的数据和配置，这里写说明并指向它们。只读路径以 `.solo-lab/task.json` 的 `protected_paths` 为准，所有会话都会在 CLAUDE.md 里看到。
+> What can be run is a script, or data and configuration in a fixed version: explain it here and point to it. For the read-only paths go by `protected_paths` in `.solo-lab/task.json`; every session sees them in CLAUDE.md.
 >
-> 每条写完，在句末标来源：〔研究员确认〕、〔查到：文件路径或命令〕、〔推测，待确认〕。签字前把〔推测，待确认〕的条目逐条问清。访谈和起草的办法见技能 `solo-lab:spec`。
+> Each item ends with where it comes from: [confirmed by the researcher], [found: path or command], [guess, to be confirmed]. Before the signature ask about every item marked [guess, to be confirmed]. How to interview and draft is in the skill `solo-lab:spec`.
 
-## 一句话
+## One sentence
 
 {{eval_seed}}
 
-## 这个分数代表什么
+## What the score stands for
 
-<分数回答什么问题；对哪些场景有效，哪些不适用>
+<which question the score answers; in which situations it holds, and where it does not>
 
-## 数据
+## Data
 
-<来源、规模、标注方式和质量、已知问题>
+<source, size, how it was labelled and how well, known problems>
 
-## 存放和版本
+## Where it is, and the versions
 
-<每份数据放在哪、是哪个版本：项目里的路径加校验和；放在项目目录以外的，写明在哪个系统、ID 和固定的版本号；正本放在哪；谁能改，改了怎么定新版本、要谁签字>
+<where each piece of data is and in which version: the path in the project with a checksum; for what is outside the project directory, in which system, its ID and the fixed version number; where the original is; who may change it, how a change gets a new version and who has to sign it>
 
-## 划分和可见性
+## Split, and who sees what
 
-<dev、test 怎么划，用哪个脚本、哪个随机种子；外层优化器能看到什么；test 由谁、在什么时候跑；防泄漏的检查，比如去重、按时间切分>
+<how dev and test are split, by which script and which random seed; what the outer optimiser can see; who runs test, and when; the checks against leaks, such as removing duplicates or splitting by time>
 
-## 接入方式
+## How a candidate is run
 
-<评测入口命令和参数：从哪里取数据，被测对象怎么调用，字段映射、提示词、生成参数、并发和重试；在别的系统上跑评测的，写清那里的配置>
+<the command that starts the evaluation and its arguments: where the data comes from, how what is evaluated is called, how fields are mapped, the prompts, generation settings, concurrency and retries; when it runs on another system, the configuration there>
 
-## 打分
+## Scoring
 
-<指标怎么算、怎么聚合；用 LLM 评审时，写明评审模型和提示词的版本，以及和人工标注的一致性>
+<how the metric is computed and aggregated; when an LLM judges, the version of the judging model and of the prompt, and how well it agrees with human labels>
 
-## 重复和不确定性
+## Repeats and uncertainty
 
-<重复几次、种子怎么定、置信区间或标准误怎么算>
+<how many repeats, how the seeds are chosen, how the confidence interval or the standard error is computed>
 
-## 证据标准
+## Evidence
 
-<什么样的结果能当结论用：要附哪些证据、核查到什么深度>
+<which results can be used for a conclusion: what evidence has to come with them, and how deep it is checked>
 
-## 成本
+## Cost
 
-<跑一次完整评测要花多少，计进实验方案的“实验资源”；总预算以实验规格为准>
+<what one full evaluation costs, counted in “What it costs” of the experiment plan; for the total budget go by the experiment spec>
 
-## 运行记录
+## Run records
 
-<每次评测记下代码 commit、配置、数据版本、实验 ID，逐条输出放在哪>
+<for each evaluation note the commit of the code, the configuration, the version of the data and the experiment ID, and where the single outputs are>
 
-## 已知局限
+## Known limits
 
-<这个协议测不到的东西、已知的偏差>
+<what this protocol cannot measure, and its known biases>
 
-## 签字
+## Signature
 
-- 版本：v0（草稿）
-- 签字人：
-- 日期：
+- Version: v0 (draft)
+- Signed by:
+- Date:

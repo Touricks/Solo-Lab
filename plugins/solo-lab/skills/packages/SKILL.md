@@ -1,102 +1,104 @@
 ---
 name: packages
-description: 为智能体组织（产品、算法、工程、基础设施、质量、项目管理、运营七个序列，agent 职级 +0 到 +1，研究员 +2）编写、补全或审查任务包。三类包：需求包（关系分下发、跨序列）、答复需求包的交付包、交研究员拍板或签字的决策包（要研究员亲手做的事也写在决策包里）。先按发出方和接收方判断包和关系，再复制模板填写，写完自检。把任务委托给下一级、交付执行结果、跨序列提需求、请质量序列出正式分、请运营序列出材料、请研究员决定、签字或亲手做某件事，或者审查别人写的包时使用。包写成草稿，作者自己用 docs.py 上传；建工作项由书记员做，命令见 ledger 技能。研究任务单不是任务包，用 solo-lab:charter。
+description: Write, complete or check a task package: a request package (assigned to a task session, or cross-team to another coordinator), the delivery doc that answers it, or a decision package for the researcher to decide or sign. Use it to hand work down inside your team, deliver a result, ask another team for something, ask the Quality team for official scores or Comms for material, or bring something to the researcher, and to check a package somebody else wrote. The researcher says for example, in any language, “write a request package”, “turn this into a decision package”, “write a delivery doc” or “check whether this package is right”. The author uploads the draft with docs.py; the scribe makes the work item, see solo-lab:ledger. A charter is no task package: use solo-lab:charter.
 ---
 
-# 任务包
+# Task packages
 
-一次交接写成一份任务包。包的内容由接收方要做的事决定：同一个产品 +1，写给本序列 +0 的需求包和写给算法 +1 的需求包，填的栏目和重点都不同。
+Each handoff is written as one task package. What it says is settled by what the receiver has to do: the request package that Product-coordinator writes for its own task session and the one it writes for Alg-coordinator differ in their sections and in what matters.
 
-`assets/` 放三类包的模板、方案的模板（`plan.md`）、简版决策的模板（`brief.md`）和研究员待办背景文档的模板（`todo.md`），用的时候复制一份再填，不改模板文件。`references/principles.md` 是设计依据，第一次用或拿不准某个栏目时先读；`references/interfaces.md` 是七个序列之间约定的接口；`references/examples.md` 是以一个代码优化器课题为例填好的包。
+`assets/` has the templates: one for each of the three packages, `plan.md` for the plan of a task session, `brief.md` for a quick decision, `todo.md` for the background of a researcher to-do. Beside the template of a package or a quick decision is an example of its data file, `request.json` for example. Copy what you need and fill in the copy; leave the files in `assets/` as they are. `references/principles.md` says why the packages are the way they are: read it the first time, or when you are not sure what a section is for. `references/interfaces.md` has what the seven teams usually hand each other. `references/examples.md` has four packages filled in, each with its data file: a request, a delivery, a decision with options and one that asks for an approval.
 
-## 先判断包和关系
+## First see which package and which relation
 
-| 发出方 | 接收方 | 包 | 关系 | 怎么送到 | 模板 |
+| Sender | Receiver | Package | Relation | How it gets there | Template |
 | --- | --- | --- | --- | --- | --- |
-| 本序列 +1 | 本序列 +0 | 需求包 | 下发 | 委托（建工作项；承接方先交方案，+1 确认以后执行） | `assets/request.md`，方案用 `assets/plan.md` |
-| 本序列 +1 | 其他序列 +1 | 需求包 | 跨序列 | 发起方上传，路由查重、登记后，发起方直接委托 | `assets/request.md` |
-| 需求包的接收方 | 需求包的发出方 | 交付包 | 同所答复的需求包 | 交付；跨序列的也直接交给发起方 +1 | `assets/delivery.md` |
-| 任一序列 +1 | 研究员 | 决策包 | 无 | 发出方上传、书记员登记后交路由，路由转告入口（决策队列）；研究员当面定下的，登记后接着确认“决定” | `assets/decision.md` |
+| The coordinator of a team | A task session of the same team | Request package | Assigned | It is assigned (a work item is made; the one that takes it on hands in a plan first and carries it out once the coordinator has agreed) | `assets/request.md`, the plan by `assets/plan.md` |
+| The coordinator of a team | The coordinator of another team | Request package | Cross-team | The sender uploads it, the router looks for duplicates and has it registered, then the sender assigns it to the receiver directly | `assets/request.md` |
+| The receiver of a request package | Its sender | Delivery doc | That of the request package it answers | It is delivered; a cross-team one too goes straight to the coordinator that raised the request | `assets/delivery.md` |
+| The coordinator of any team | The researcher | Decision package | None | The sender uploads it, the scribe registers it, then it goes to the router, which tells the entry (the decision queue). One the researcher settled face to face has “Decide” confirmed right after the registration | `assets/decision.md` |
 
-需求包的两种关系，区别在发出方替接收方定了多少：下发关系定目标、验收标准和授权范围，做法由承接的 +0 写成方案，发出方确认以后才执行；跨序列关系只定要交付什么和本方的约束。交付包交代多少，和需求包给的自主权对应。各序列只有 +1 和 +0 两级。
+The two relations of a request package differ in how much the sender settles for the receiver. An assigned one settles the goals, the acceptance criteria and what may be decided alone; the task session that takes it on writes how it is done as a plan and carries it out only once the sender has agreed. A cross-team one settles only what is to be delivered and the constraints of the sender's side. How much a delivery accounts for matches how much the request package left open. Each team has only two ranks, coordinator and task session.
 
-“怎么送到”一栏是本插件的机制。先说一条通用的：建文档谁都能做，走流程的工作项只由书记员建。包写好以后，作者运行 `python3.12 -I .claude/solo-lab/bin/docs.py upload <草稿路径> --apply` 传进飞书文档，替别的会话起草的包由起草的会话传也行，回执记下是谁传的；登记以后再运行 `docs.py relink <工作项 ID> --apply` 把工作项 ID 写回文档。三步的命令见 ledger 技能。
+The column “How it gets there” is how this plugin works. One rule for all: anybody may make a document, but the work items that go through a flow are made by the scribe alone. When a package is written, its author puts it up as a Feishu document with `python3.12 -I .claude/solo-lab/bin/docs.py upload <draft path> --apply`; a session that drafted it for another may upload it as well, and the receipt records who did. After the registration run `docs.py relink <work item ID> --apply`, which writes the work item ID back into the document. The commands of the three steps are in the ledger skill.
 
-- 委托：本序列 +1 把任务交给 +0，给出需求包草稿的路径，给它的会话发【委托 #ID】消息，另起一行写“会话名：<简写>-p0-<工作项 ID>”。需求包先上传、请书记员登记，拿到工作项 ID 再委托。承接的 +0 先照 `assets/plan.md` 写方案，运行 `docs.py attach <工作项 ID> 方案 <方案文件> --apply` 上传，用【通知 #ID】交给 +1；+1 看过可以，请书记员确认“定方案”这一步（必填项写 `方案=@<方案文件>`），再用【继续 #ID】让它动手。+0 不再把活往下派。
-- 交付：交付包写好自己上传（`docs.py upload <草稿路径> --apply`），再请书记员填“交付包”字段、确认“执行”这一步。给委托方发【交付 #ID】消息，只写包的路径和三行以内的摘要，正文都在文件里。
-- 路由：跨序列的需求包，+1 写好草稿自己上传，把草稿路径用【通知】交给项目管理 +0（路由）。路由对照账本查重复和冲突，请书记员登记，把工作项 ID 回给发起方；发起方 `relink` 以后，直接给承接方 +1 发【委托 #ID】。之后的接单、澄清、答复、交付和验收，两个 +1 带着工作项 ID 直接往来，不经入口和路由。承接方或发起方是项目管理 +1 的经路由转，照 `docs.py upload` 的输出办。+0 不直接找别的序列。
-- 决策队列：决策包由 +1 写，自己上传，请书记员登记，`relink` 以后给路由发【需拍板 #ID】。路由转告入口，入口讲给研究员；各序列不直接找入口。+0 要拍板的事写进交付包。
-- 简版决策：只要研究员挑一下或点个头的事不写决策包。照 `assets/brief.md` 写一份简版决策，一事一份，运行 `docs.py brief <草稿> --apply` 上传，不登记；+1 把一句话和链接用【通知】交给路由，路由转给入口。研究员的回答由入口写回同一份文档；定了以后别的会话还要照着做、或者以后还要回头查的，作者运行 `docs.py brief <草稿> --package --apply` 生成决策包，登记成已决定的决策项。用来签字的，不可逆的，改范围、成功标准、冻结项或组织规则的，定下以后要研究员亲手做的，照旧写决策包。
+- Assigning: the coordinator of a team gives work to a task session by the path of the draft of the request package. It sends an 【Assignment #ID】 to the session that is to do the work, addressed to `<team>-<short name of the task>`, as the registration receipt has it. The request package is uploaded first and the scribe asked to register it; it is assigned once it has a work item ID. The task session that takes it on first writes a plan by `assets/plan.md`, uploads it with `docs.py attach <work item ID> plan_link <plan file> --apply` and hands it to the coordinator with 【Notice #ID】. When the coordinator finds that it will do, it asks the scribe to confirm the step “Agree on plan” (required fields: `plan_link=@<plan file>`) and then sends the 【Go ahead #ID】 that starts the work. A task session passes no work further down.
+- Delivering: upload the delivery yourself once it is written (`docs.py upload <draft path> --apply`), then ask the scribe to fill in the field “Delivery doc” and to confirm the step “Do the work”. Send the one that assigned the work a 【Delivery #ID】 with only the path of the package and a summary of three lines at most; the body is in the file.
+- The router: a cross-team request package is written as a draft and uploaded by the coordinator itself, which gives the path of the draft to the router with 【Notice】. The router looks through the ledger for duplicates and conflicts, asks the scribe to register it, and gives the work item ID back to the one that raised it. That one runs `relink`, then sends the coordinator that is to take it on an 【Assignment #ID】 directly. After that the two coordinators take it on, clear things up, answer, deliver and accept directly between themselves, with the work item ID, not through the entry or the router. Where one of the two is PMO-coordinator it goes through the router, as the output of `docs.py upload` says. A task session does not go to another team directly.
+- The decision queue: a decision package is written and uploaded by a coordinator, which asks the scribe to register it and after `relink` sends the router a 【Decision needed #ID】. The router tells the entry, and the entry the researcher. When the researcher is talking to you, tell them yourself as well, with the link. What a task session needs decided goes into its delivery.
+- A quick decision: what the researcher only has to pick or nod to is no decision package. Write a quick decision by `assets/brief.md`, one for each matter, and upload it with `docs.py brief <draft> --apply`; it is not registered. The coordinator gives the router one sentence and the link with 【Notice】, and the router passes it on to the entry. The entry writes the answer of the researcher back into the same document. When other sessions have to go by it later, or it will have to be looked up again, the author runs `docs.py brief <draft> --package --apply`, which makes a decision package of it, and has that registered as a decision already made. It stays a decision package when it is for a signature, is irreversible, changes the scope, the success criteria, a frozen item or a rule of the organisation, or leaves the researcher something to do by hand once it is settled.
 
-## 交接规则
+## Handoff rules
 
-- 跨序列的任务包，接收方一律是对方序列的 +1。+0 需要别的序列配合时，写进交给 +1 的交付包，由本序列 +1 发跨序列的需求包。
-- 正式分数只由质量序列在冻结的 Eval Set 上跑出。要正式分，由本序列 +1 发跨序列的需求包请质量 +1 出；实验方自己跑的是开发分，只用来调试，不写进结论。
-- 交付包把证据列全：材料来源、每个变体的结果和运行 ID，失败的也列。
-- 跨序列的需求包要接单确认：承接方 +1 把需求复述、承接范围和截止时间写进登记请求发给书记员，书记员确认“接单”这一步时填进去，不另写交付包；确认以后承接方把这三项直接告诉发起方。和本方标准冲突时照样接单，在承接范围里写明接受哪几条、不接受哪几条和理由；整个都接不了的，请书记员回滚到“提出”并写原因；双方解决不了的，写决策包交研究员。
-- 发出方验收不通过，请书记员把需求回滚到“执行”并写原因；交付包字段会清空，改好后重新交。
-- 同序列的需求包只有下发一种，由本序列 +1 发：承接的 +0 先交方案，+1 确认以后它在方案的范围内自己判断，超出方案的回到 +1。来源工作项写这件活所属的研究任务或它承接的跨序列需求。
-- 改范围、改成功标准、改冻结项，不在两个序列的往来里谈定，写决策包。
-- 命令被 hook 或 Auto 模式拦下的事不写决策包，记成研究员待办，同时在对话里请研究员做；真要写决策包时，选项里不列“把这个会话改成更宽的权限模式”：bypass 和其他模式之间的消息双向被扣，切了以后别的会话的消息到不了它。
-- 约束某个序列的规则，不经由这个序列转交。比如“评测协议只读”约束的是工程，由算法 +1 直接发需求包给基础设施 +1。
-- 项目管理分发信息时不写任务包。由信息引出的新任务，研究员决定后交给对应序列的 +1，由那个 +1 写包。
-- 研究员在聚焦会话里当场定下的事，参与对话的 +1 写成决策包，渠道填“研究员主动发起”，自己上传，请书记员登记、确认“决定”这一步（登记请求写“由 研究员 提出”，带原话），再用【通知 #ID】告诉路由。没写进账本的决定，对其他会话来说就不存在。
-- 决策包的“已有的决定和结论”一节由脚本写，不手写：`ledger.py settled` 看清单，挑出直接有关的（最多 5 条），`ledger.py settled <范围> --cards <ID,ID> --into <草稿>` 把范围、清单和卡片写进草稿。脚本只把以前的决定和结论原样摆出来，不判断它们对这次的影响；影响由你写在“建议”里，引到的都要有卡片。这条决策定下以后不再算数的旧决策，写在包头“取代的决策”。写法见 `assets/decision.md` 的填写规则。
-- 研究员签字都走决策包。给研究任务签字的（正式实验流程第 5 步“签字冻结”，以及任何一次回退），包头写“所属研究任务”，“待签版本”写明签的是哪条研究任务的哪一步。回退的另写“回退”一节：退到哪一步、为什么，再一步一行列出不重做的步骤，列了正式运行的写明原来那次运行的运行 ID 和它用的改动之前的版本；书记员照这一节回滚，只清空要重做的步骤。别的决策这一节写“无”。
-- 只要研究员动一下手、没有选项要他挑的事（恢复集群连接、下载数据、连 VPN、核对一个 key 这类），不写决策包，记成研究员待办：运行 `python3.12 -I .claude/solo-lab/bin/todo.py add --text '<要他做什么>' --why '<为什么，不做会卡住什么>' --done-when '<做完怎么算数>' --for <工作项 ID>`。三样都要写；脚本照 `assets/todo.md` 的结构生成背景文档，建好飞书项目里的工作项和一条指给他的飞书任务，再通知入口，不经书记员。同时用【通知】告诉路由一声（出现要研究员动手的事是里程碑）；急事先在对话里请他做，同时记下。他在飞书任务里打勾，或者在对话里说做完了、不用做了，都算解决：他是对你说的，或者你自己核对到了结果，运行 `todo.py done <编号或工作项 ID> --note '<他的原话，或者核对到的结果>'`；入口替他报完成以后你会收到留言，照“做完怎么算数”核对，没做成运行 `todo.py reopen <编号或工作项 ID> --note '<差什么>'`。建错的、不做了的工作项归档不了，也不去推它的节点：同样记成研究员待办，`--for` 写它的 ID，`--text` 写“在网页上终止 #<工作项 ID>”，由研究员在网页上终止。有两个以上的选项要他挑，或者做了以后不好撤回的，是决策，照旧写决策包。这条分界由你自己判断，没有检查替你把关。
-- 不进字段、要研究员读或批注的支撑材料（基线文档、白话说明、调研记录这一类），不整篇抄进决策包或简版决策：运行 `docs.py page <工作项 ID> <文件> --note '<写了什么>' --apply` 挂到它支撑的那份文档下（说明某个字段文档的加 `--field <字段>`），包里写链接。内容变了再跑一次，按块写回，链接不变；研究员在网页上改过的，先 `docs.py pull` 拉回，在拉回的内容上改。过程文档只放支撑材料：要研究员定的事照旧写决策包或简版决策，要他动手的事记研究员待办。
-- 替别的会话起草或修订某条工作项的文档可以，回执记下是你传的：先用 `ledger.py get` 或 `ledger.py status` 读它的上下文，不只靠来信。让文档生效（填进字段、确认节点）仍然请书记员做。
-- 决策定下以后要研究员亲手做的事（整理数据、挂 API、维护沙箱、开 Docker、调设置这类），写在决策包包头“研究员要做的事”。每份决策包都有这一行，没有要研究员亲手做的写“无”。包头还有“执行方”一行：写“研究员”，或者执行这条决策的会话名，多半是发出方；执行方是研究员时“研究员要做的事”不能是“无”，执行方是会话时写“无”。执行方写会话的，只收各序列的 +1、入口和路由，写 +0 或书记员的包检查会退回：改写负责这件事的 +1，要下级干的活由 +1 用需求包委托。只要有一个选项要研究员亲手做，执行方就写“研究员”，“研究员要做的事”写清楚做什么、是哪个选项要他做；研究员选了不用他动手的选项，书记员确认“决定”时加 `--executor <会话名>` 把执行方改成那个会话。填法见 `assets/decision.md`。
-- 决策包写清这件事怎么收场：包头“可逆性”由你按不可逆事项的判据判断，写可逆或不可逆（带判据号）；不可逆事项清单是必须写不可逆的下限，清单以外的事照判据判断。“默认动作”写选项表第一列的一个名字，书记员登记时就照它确认“决定”（登记即执行），研究员事后可以推翻；五种写“等研究员”：不可逆的；执行方是研究员或者要研究员亲手做事的；用来签字的；改范围、成功标准、冻结项或组织规则的；要研究员在几个说得通的方向里挑的。前三种包检查会核对；后两种要看内容，脚本认不出，由你判断，可逆的包写“等研究员”照样放行。写决策包还是简版决策的分法不变，见上面“简版决策”一条。选项表的“不可逆的动作”一列写每个选项要做的、不可逆事项清单里的事，先写类别，可以带一句说明。还要写“没有列入的选项”“约束的出处”“已发生的偏向性工作”和“冻结的动作”。登记以后，冻结的动作谁都不做；不可逆事项清单里的事，要等研究员定了、所选选项里列了它才做。hook 不拦这些命令，也不按待定决策冻结，权限照会话自己的权限检查。上面两条规矩不变，靠各会话照规则办和包检查。
-- 已经登记的需求包和决策包要改，写下一版：复制主文档开头到“状态包”之前的部分改成新草稿，“版本”比上一版大 1，自己运行 `docs.py revise <工作项 ID> <新草稿> --note '<改了什么>' --apply` 原位换掉主文档开头，文档链接不变；标题里的事项或任务名改了的，文档标题一起改。这一版改了记在工作项上的内容时（名称、紧急程度、同序列需求的截止时间、执行方这类），脚本最后打印一条 `workitem.py update` 命令：把它放进【登记请求】发给书记员。跨序列需求的截止时间是承接方接单时给的，修订不改，也不请书记员改。交给研究员定的决策包，登记以后给他的是主文档的飞书链接，他在文档上批注，入口把批注读出来交路由转给你，你照着改下一版。决策只在待决定时能改，需求包在工作项关闭以前能改；包类型和关系不能改，要改关系另写一份登记。交付包验收不通过，改好后包头“版本”加 1，重新 `docs.py upload`，再请书记员 `workitem.py reply` 换字段。
-- 账本写入、信息分发、开工预检、节点的确认和回滚只记在工作项里，不写任务包。
-- 写给导师和合作人看的材料由运营序列写，不在本技能范围内。请运营出材料用跨序列的需求包；每份材料发出前，运营 +1 写决策包请研究员签字。
+- The receiver of a cross-team task package is always the coordinator of the other team. When a task session needs another team, it says so in the delivery to its coordinator, and the coordinator of its team sends the cross-team request package.
+- Official scores come only from the Quality team, on the frozen eval set. When official scores are needed, the coordinator of the team asks Quality-coordinator for them with a cross-team request package. What the experimenting side runs itself are development scores, which are only for debugging and do not go into a conclusion.
+- A delivery lists all the evidence: where the material comes from, and the result and the run ID of each variant, the failed ones too.
+- A cross-team request package has to be taken on explicitly: the coordinator it goes to asks the scribe to confirm “Pick up”, then tells the sender. Nothing has to be filled in. Take it on with one line when there is a condition, when you take only some of its points and which, or when something in it is wrong; without a word it is done as written. When your own rules stand against a point, take the rest on and say why not that one. A request you cannot take on at all goes back to “Raise” with the reason. What the two teams cannot settle goes to the researcher in a decision package.
+- When the sender does not accept a delivery, it asks the scribe to roll the request back to “Do the work”, with the reason. The field of the delivery is emptied; the one that took the request on corrects the delivery and hands it in again.
+- A same-team request package is always of the relation Assigned and always from the coordinator of the team: the task session that takes it on hands in a plan first, and once the coordinator has agreed it judges for itself within the plan; what goes beyond the plan comes back to the coordinator. “Build” of a project task goes to a task session without a package and without a plan: send 【Assignment #<project task ID>】 with the links of its documents. When the work is part of a cross-team request that the coordinator took on, `raised_by` is that request.
+- A change of the scope, of the success criteria or of a frozen item is not settled between two teams: write a decision package.
+- What a hook or the Auto mode stopped is no decision package: record it as a researcher to-do, and ask the researcher in the conversation at the same time. When it really has to be a decision package, its options do not include “switch this session to a wider permission mode”: messages between bypass and the other modes are held in both directions, so after the switch the messages of other sessions would not reach it.
+- A rule that binds a team is not passed on through that team. “The eval protocol is read-only”, for example, binds Engineering, so Alg-coordinator sends the request package to Infra-coordinator directly.
+- The PMO passes information on and writes no package for another team. A new direction goes to Product-coordinator, or to the coordinator the researcher names, who talks it over and opens the task. When the researcher brings you the work of another line, hand it over with `notify.py handoff`, as `CLAUDE.md` says.
+- What the researcher decides in a talk in your session goes into a decision package with `"channel": "researcher"` and their words in `decided_text`. Upload it yourself and ask the scribe to register it and to confirm the step “Decide” (write “by researcher” in the 【Registration request】, with their words). Then tell the router with 【Notice #ID】. A decision that is not in the ledger does not exist for the other sessions.
+- What was decided before stands in the section “Already settled” of a decision package. The script writes it, not you. `ledger.py settled` lists what there is; pick what bears on this matter directly, five at most, and run `ledger.py settled <range> --cards <ID,ID> --into <draft>.json`: it writes the IDs into `cites` and the range into `cites_from`. A card has only fields of the work item and the link of the original. No script says what an earlier decision means for this one: you do, under “Recommendation”, and you refer only to those that have a card. The earlier decisions that no longer count once this one is decided go into `supersedes`. See “What was decided before” in `assets/decision.md`.
+- Whatever the researcher signs or approves goes into a decision package. `signs` says what they approve: `"sign_off"` at the step “Sign off” of a formal experiment, `"code_spec"` for a code spec. `source_task` says for which project task. To roll a project task back takes no decision. With `signs` they only approve or not, so `options` is `[]`. In any decision list only ways to do it: “do not approve” is no option.
+- What the researcher only has to do by hand, with no options to pick from (restoring the connection to the cluster, downloading data, connecting a VPN, checking a key, and the like), is no decision package but a researcher to-do: run `python3.12 -I .claude/solo-lab/bin/todo.py add --text '<what they are to do>' --why '<why, and what is stuck without it>' --done-when '<how to tell that it is done>' --for <work item ID>`. All three have to be written. The script makes the background document with the structure of `assets/todo.md`, the work item in Feishu Project and a Feishu task for them, then tells the entry; the scribe has no part in it. Tell the router with 【Notice】 at the same time (something that needs the researcher's own hands is a milestone). When it is urgent, ask them in the conversation first and record it at the same time. Whether they tick it in Feishu tasks or say in the conversation that it is done or not needed any more, it is settled. When they said it to you, or you checked the result yourself, run `todo.py done <number or work item ID> --note '<their words, or what the check showed>'`. When the entry reported it done for them, a message is left for you: check against “Done when”, and when it was not done run `todo.py reopen <number or work item ID> --note '<what is missing>'`. A work item that was made by mistake, or whose work was dropped, cannot be archived, and its steps are not to be pushed: record a researcher to-do for it as well, with its ID in `--for` and “terminate #<work item ID> on the web page” in `--text`, and the researcher terminates it there. When there are two or more options for them to pick from, or it is hard to take back once done, it is a decision: write a decision package. Which of the two it is, you judge yourself; no check does it for you.
+- Supporting material that goes into no field and that the researcher is to read or comment on (a baseline document, an explanation in plain words, notes of what was looked up, and the like) is not copied whole into a decision package or a quick decision: upload it yourself with `docs.py page <work item ID> <file> --note '<what it says>' --apply` and put the link into the package. On a project task it goes into “Working notes”; with `--kind report` into “Results”, with `--kind handover` into “Handoffs”, and with `--field <field>` under the document of that field. On a request or a decision it goes under the main document. When the content changes, run it again: it is written back block by block and the link stays. When the researcher changed it on the web page, first fetch it with `docs.py pull` and make your changes in what you fetched. Working notes hold only supporting material: what the researcher has to settle is still a decision package or a quick decision, and what they have to do by hand a researcher to-do.
+- You may draft or revise a document of a work item for another session, and the receipt records that you uploaded it: first read its context with `ledger.py get` or `ledger.py status`, and do not go by the message alone. To make the document count (filling in a field, confirming a step) you still ask the scribe.
+- `executor` says who carries a decision out: a session, mostly yours, or `"researcher"` as soon as one of the options needs something done by their own hand, for example prepare data, connect an API, look after a sandbox, start Docker or change a setting. `researcher_action` then says what they have to do and with which option; with a session it is `null`. As a session `executor` takes the coordinator of a team, the entry or the router, and the upload refuses any other: what a task session is to do, the coordinator hands on with a request. When the researcher picks an option that needs nothing from them, the scribe confirms the step “Decide” with `--executor <session>`, and that session carries it out.
+- A decision package says how the matter ends. You judge by the criteria in `assets/decision.md` whether it can be undone, and write `reversible`; the list of irreversible actions is the least that has to be called irreversible. With the letter of an option in `default`, the registration decides it by that option at once, and the researcher can still overturn it. `default` is `"wait"` in five cases: it is irreversible; the researcher carries it out, or has something to do by hand; they are asked to sign or approve; it changes the scope, the success criteria, what is frozen or the organization's rules; they have to choose between several directions that all make sense. The upload checks the first three. The last two are yours to judge, and such a decision may well be reversible. What goes into a quick decision instead is said above.
+- `irreversible` of an option names what it does that is on the list of irreversible actions, `frozen` what has to wait for the decision. Two rules hold from the registration on. Nobody does what is in `frozen` until it is decided. Whatever is on the list is done only after the researcher decided on it: the option they picked names it, or, where they were only asked to approve, the documents they approved say what is done and up to what amount. No hook stops these commands or goes by the decisions that wait; what a command may do is up to the session's own permission check. It is every session that keeps the two rules.
+- To change a request or a decision that is registered, change its two files and run `docs.py revise <ID> <draft>.md --note '<what changed>' --apply` yourself. The new version goes into the same document, so its link stays, and the script counts the version. The output ends with commands for the scribe, which bring the work item up to date: put them into one 【Registration request】. A decision can be changed as long as it waits, a request until it is closed. `kind` and `source_task` stay as they are, and a request within a team does not become one to another team: for any of that write a new draft. The researcher reads a decision in Feishu and comments there; the entry reads the comments out, the router passes them on to you, and you write the next version by them. A delivery that was not accepted is not revised: change its two files and run `docs.py upload` again. The script counts here too, and the scribe puts the new link into the request with `workitem.py reply`.
+- Writing to the ledger, passing on information, the precheck before a start, and confirming or rolling back a step are recorded only in the work item, not in a task package.
+- Material for the advisor and for collaborators is written by the Comms team and is not part of this skill. Ask Comms for material with a cross-team request package. Before each piece goes out, Comms-coordinator writes a decision package for the researcher to sign.
 
-## 再按序列填写
+## What each team writes
 
-每份模板末尾有“各序列的填写要点”，写明七个序列在这类包里的具体内容；需求包和交付包按关系分开列。写跨序列的包时，另外查 `references/interfaces.md`，确认这两个序列之间约定交接什么。
+Each template ends with what each of the seven teams writes into such a package, in a request and a delivery apart for the two relations. For a request to another team also look into `references/interfaces.md`: it says what the two teams usually hand each other.
 
-## 草稿放在哪里
+## The draft is two files
 
-草稿写到 `.solo-lab/packages/drafts/<序列>/YYYYMMDD-<包名>-<简称>.md`，序列用 product、alg、rnd、infra、quality、pmo、comms。只写自己序列的目录。
+A draft is two files of one name in `.solo-lab/packages/drafts/<team>/`: `YYYYMMDD-<package>-<short name>.md`, the text, for people, and the `.json` beside it, the data file, for the scripts. The team is product, alg, rnd, infra, quality, pmo or comms; write in the directory of your own only. A quick decision is two files as well, from `assets/brief.md` and `assets/brief.json`, and goes up with `docs.py brief`.
 
-标题和文件名按命名约定：包的标题写“<包名>：<任务名>”；上传时脚本写成“<包名>（<作者会话名>）：<任务名>”，登记以后 `relink` 在前面加上“工作项 <工作项 ID>｜”，挂在下面的答复写成“<答复包名>（<作者会话名>）：<同一个任务名>”。
+- The text has the sections of the template, and begins with the first of them. The title, the lines at the top and the tables that go by the data are not in it: the script writes them from the data file.
+- The data file has every key of the example. The template has a table with what each key takes, and what to write when there is none.
+- Where the text and the data file say different things, the data file counts.
+- `title` tells at a glance which matter this is, in a few words that fit no other package. Leave out the package, the team, the session and the ID. The scripts put them in front: “<package> (<session>): <title>” at the upload, and “#<ID> | ” before it with `relink`. A delivery has no `title`: it takes the one of the request it answers.
 
-包头有两行和账本对应：
+Three keys tie a package to the ledger:
 
-- “关联工作项”：需求包和决策包在登记前写“待建”，登记后脚本把工作项 ID 写回草稿，文档里的这一行由你 `relink` 写上。交付包写它答复的那份需求包的工作项 ID。它指的是这份包自己的工作项，不是上游。
-- “来源工作项”：需求包和决策包写引出它的那条工作项，也就是它的上游；没有上游的写“无”。登记时，账本把这一行写进同名字段，`ledger.py trace` 沿着它往回查。写包时填好，改下一版时留着；上游变了就改这一行。
-- “所属研究任务”：需求包挂在用到它的结果的研究任务下，写“#<研究任务的工作项 ID>”；还没有这样的研究任务的写“无”，不为它先开一条，以后的正式实验在第 2 步“资料收集”引用它的交付包。不写这一行的，空间里只有一条没归档的研究任务时挂到那一条，不止一条时需求包登记不了。和哪条研究任务都无关的决策包不写这一行。
+- `source_task`: the project task it belongs to. A request and a decision always name one, a request the task that uses its result. No such task yet: open it first, with `solo-lab:charter`. The work item keeps it in “Source task”.
+- `raised_by`: the work item it came out of, `null` when it came out of none. It stands at the top of the document, and in no field.
+- `answers`: in a delivery, the ID of the request it answers. Its document goes under the main document of that request.
 
-## 写完自检
+None of them is the ID of the package itself. The registration writes that into the data file as `work_item`, and the script counts `version`: leave both alone.
 
-- 包头齐全：包类型、版本、关系（只有需求包和交付包有）、发出方、接收方、关联工作项、需要接收方做的事、回复期限、上下文范围；需求包另有业务产物写入范围和过程材料写入范围，决策包另有渠道、紧急程度、执行方、研究员要做的事、可逆性和默认动作。新写的包是第 1 版；回复期限写了日期的，日期要存在。回复期限照 `ledger.py took` 列的本项目同类工作项实际用时写，不从外部硬期限倒推。
-- 认知层只有一段话，接收方读完就知道这是什么、要他做什么。
-- 栏目和模板一致：适用于本关系的栏目一个不删，没有内容写“无”；模板标“不写”的栏目整节删掉；不临时加栏目。
-- 没有越过接收方的职责：“方法”一栏下发只写“由接收方写成方案”，跨序列只写“由接收方决定”；跨序列的需求包没有“授权与边界”。
-- 交付包的“证据和来源”列了材料来源、每个变体的结果和运行 ID，失败的也列；引用的分数写明是开发分还是正式分，正式分附质量序列交付的打分记录。
-- 交付包不分关系都有“授权内已做的决定”：写成表，一个决定一行，写决定、理由和撤销成本（“约 X 美元、Y 小时”，估不出来写“估不准”），没有写“无”。超过门槛或者估不准的本该先交研究员定，已经定了的照实写，包检查会提示，路由会报给入口。
-- 做不到时，写明缺的是哪类资源或条件，以及建议的解决办法。
-- 事实依据只放链接和编号，不复制原文；认知层点名了涉及的会话、数据和产物版本，登记时它会成为状态包的简介。
-- 决策包的“受影响的工作项”写全了；研究员主动发起的，“决定”一节当场写全；用来签字的，“所属研究任务”和“待签版本”写了；退回研究任务的，“回退”一节写了退到哪一步、为什么和不重做的步骤，从退到的下一步起连着列。
-- 决策包的执行方和研究员要做的事对得上：执行方是研究员的，研究员要做的事写清楚要他亲手做什么；执行方是会话的，写“无”。
-- 决策包的可逆性对得上：任一选项的“不可逆的动作”列了不可逆事项清单里的类别，或者用来签字的，写不可逆；默认动作写选项表第一列的一个名字，“交接规则”里列的五种写“等研究员”；研究员主动发起的写“无”。
-- 决策包的选项写成表，不写列表或一段话；研究员主动发起、谈话里没比较过做法的写“无”。
-- 决策包的选项表有“不可逆的动作”一列，每格先写清单里的类别（几类之间用“；”隔开，类别后面可以带一句说明），没有写“无”；“冻结的动作”一条一行，写类别或一句话；“没有列入的选项”“约束的出处”“已发生的偏向性工作”“冻结的动作”没有内容写“无”，不留空。
-- 决策包的执行方写的是研究员，或者一个序列的 +1、入口、路由的会话名；有一个选项要研究员亲手做的，写“研究员”。
-- 用的是现行包名：需求包、交付包、决策包。
+## Before you hand it in
 
-在部署过的项目目录里，`python3.12 -I .claude/solo-lab/bin/orgspec.py lint <草稿路径>` 会检查包头、栏目和旧包名（项目权限只放行这种写法）。
+Run `python3.12 -I .claude/solo-lab/bin/docs.py upload <draft>.md`. Without `--apply` it writes nothing. It names all that is wrong in the two files, or shows what the document will open with. What the text says no script judges, so go through it yourself:
 
-## 存放
+- “In short” is one paragraph, and the receiver knows from it what this is and what they have to do.
+- The sections are those the template has for this relation: none is missing, the ones it says to drop are gone, none was added. Where there is nothing to say, it says None.
+- What is the receiver's to decide is left to them. Under “Approach” a request to a task session says “The receiver writes a plan.” and one to another team “The receiver decides.”, and nothing more. A request to another team has no “Authority and limits”.
+- A day you ask for, under “Delivery” or in `wanted_by`, goes by how long such work took in this project: `ledger.py took` shows it. Do not count back from a deadline outside.
+- “Evidence and sources” of a delivery lists the sources, and the result and the run ID of every variant, those that failed too. Each score is called a development score or the official one, and the official one comes with the score record of the Quality team.
+- `made` of a delivery has every decision you took within your authority, in either relation. What costs more to undo than the threshold, or is `"unsure"`, belonged before the researcher first. If it is done already, write it as it is: the router tells the entry.
+- When it could not be done, it says which resource or condition is missing and what would solve it.
+- “References” has links and IDs only, and copies nothing.
+- `affected` of a decision has every work item for which it changes something. The router tells their sessions by this list.
+- `signs` is filled in whenever the researcher is asked to sign or approve. No script sees that from the text.
+- A decision has “How it was decided” when the researcher made it in a talk with you, and does not have it when it goes into the queue.
 
-文档一栏由会话用 `docs.py` 上传，一般是作者；飞书项目一栏由书记员写。
+## Where things are kept
 
-| 包 | 飞书项目（书记员） | 飞书文档（作者） |
+What the column on the document says is uploaded by a session with `docs.py`, as a rule by the author; what the column on Feishu Project says is written by the scribe.
+
+| Package | Feishu Project (the scribe) | Feishu document (the author) |
 | --- | --- | --- |
-| 需求包（下发） | 新建同序列需求工作项，“来源工作项”填上游工作项的 ID；登记后停在“待开工” | 同序列需求节点下的本序列节点 |
-| 需求包（跨序列） | 新建跨序列需求工作项，归承接方序列；“提出”这一步随登记确认，停在“待接单” | 跨序列需求节点 |
-| 交付包 | 不新建工作项；链接写进所答复工作项的“交付包”字段 | 挂在它答复的那份主文档下 |
-| 决策包 | 新建决策工作项；队列来的停在“待决定”，研究员主动发起的登记后接着确认“决定”这一步 | 决策节点 |
+| Request package (Assigned) | A new same-team request; after the registration it stands at “To start” | Under “Handoffs” of its project task |
+| Request package (Cross-team) | A new cross-team request, which belongs to the team that takes it on; the step “Raise” is confirmed with the registration, and it stands at “To pick up” | Under “Handoffs” of its project task |
+| Delivery doc | No new work item; the link goes into the field “Delivery doc” of the work item it answers | Under the main document that it answers |
+| Decision package | A new decision; one from the queue stands at “To decide”, one the researcher brought up has the step “Decide” confirmed right after the registration | Under “Decisions” of its project task |
 
-作为主文档的包（需求包、决策包），上传时脚本在模板栏目之后追加“状态包”和“交接记录”两节，简介先用认知层那段话填上：交接记录放在全文最后，各会话用 `docs.py append` 追加自己的；状态包用 `docs.py status-block` 整段替换。四类工作项都走节点流程，每一步的验收方和必填项以飞书空间为准，用 `ledger.py next <工作项 ID>` 看；命令和字段见 ledger 技能。研究员待办不是任务包：它是另一类工作项，走状态流，`todo.py add` 一条命令建好背景文档、工作项和飞书任务，背景文档放在知识库的“研究员待办”节点下。
+At the end of the main document of a request or a decision the script writes “Status block”, with three empty headings, and “Activity log”, the last section: each session adds its own entries there with `docs.py append`, and `docs.py status-block` replaces the whole status block. All four types of work items go through a flow of steps. Who accepts each step and what it requires is as the Feishu space has it: see `ledger.py next <work item ID>`; the commands and the fields are in the ledger skill. A researcher to-do is no task package. It is another type of work item, with states instead of steps: `todo.py add` alone makes the background document, the work item and the Feishu task, and the background document is under the node “Researcher to-dos” of the knowledge base.

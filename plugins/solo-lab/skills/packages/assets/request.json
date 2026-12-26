@@ -1,0 +1,8 @@
+{
+  "kind": "request",
+  "title": "Check the job template of the batch driver and rehearse it once on the platform",
+  "from": "RnD-coordinator",
+  "to": "infra",
+  "source_task": 4401,
+  "raised_by": 4420
+}

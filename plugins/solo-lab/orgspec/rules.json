@@ -1,54 +1,115 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "ranks": [
     {
-      "id": "p0",
-      "given": "下发的需求：任务目标、验收标准、执行资源上限",
-      "outputs": "下发的需求先交方案，+1 确认以后在方案的范围内自己判断；产物，以及它满足验收标准的证据；或者一份\"这个方法做不到\"\"当前资源下无解\"的报告",
-      "context": "单个任务，做完就释放；下发的需求靠账本和状态包跨会话延续",
-      "escalate": "方法走不通、超预算、发现验收标准本身有问题；要改目标或验收标准、超出确认过的方案"
+      "id": "task",
+      "given": "An assigned request: the goal of the task, the acceptance criteria, the limit on resources",
+      "outputs": "For an assigned request the plan first, and its own judgement within that plan once the coordinator has agreed; the product, and the evidence that it meets the acceptance criteria; or a report that \"this method cannot do it\" or that \"there is no solution with the resources at hand\"",
+      "context": "One task at a time: when it is done the session stays, takes the next one and goes by its name; an assigned request goes on across sessions by the ledger and the status block",
+      "escalate": "The method does not work, the budget is exceeded, the acceptance criteria themselves are wrong; the goal or the acceptance criteria have to change, or the work goes beyond the plan that was agreed"
     },
     {
-      "id": "p1",
-      "given": "一个模糊需求或一类问题",
-      "outputs": "委托给 +0 的目标和验收标准；对 +0 交来的方案的确认；本序列的任务包模板和方案的填写要点",
-      "context": "跨项目阶段，长期维护",
-      "escalate": "跨序列冲突"
+      "id": "coordinator",
+      "given": "A vague request or a kind of problem",
+      "outputs": "The work of its team, which it does itself unless a task session is called for; the goal and the acceptance criteria of what it assigns to one; its agreement to the plan the task session hands in; the package templates of its team and what a plan has to say",
+      "context": "Across the stages of a project, kept up for a long time",
+      "escalate": "A conflict between teams"
     }
   ],
   "general_rules": [
     {
-      "head": "正式分数只出自冻结的 Eval Set。",
-      "body": "没有外部反馈时，模型自查往往无效。看起来的自我纠错提升，常常靠标准答案来决定何时停止纠错；没有标准答案时，效果持平甚至下降。模型也常常没做端到端测试，就把功能标成完成。让另一个 agent 事后审结论，同样会把结论往保守的方向推。所以把关靠管住测量：Eval Set 和阈值在出结果之前定下，由研究员签字后冻结；正式分数只由质量序列在冻结的 Eval Set 上跑出，实验方自己跑的是开发分，用来调试，不写进结论；结论只对照签过字的阈值，成立、不成立、无法判定三选一；所有运行都进账本，失败的也算。"
+      "head": "Official scores come only from a frozen Eval Set.",
+      "body": "Without feedback from outside, a model that checks itself often achieves nothing. What looks like an improvement by self-correction often relies on the reference answer to know when to stop correcting; without a reference answer the result stays the same or even gets worse. Models also often mark a feature as done without an end-to-end test. Having another agent review the conclusion afterwards pushes it towards the cautious side just the same. So the gate is the measurement: the Eval Set and the thresholds are set before there are results, and frozen once the researcher has signed them; official scores are run only by the Quality team on the frozen Eval Set, and what the experimenting side runs itself are development scores, for debugging, which do not go into a conclusion; a conclusion is held only against the signed thresholds and is one of three: Supported, Not supported, Inconclusive; every run goes into the ledger, failed ones too. Conclusions go to no reviewer. What was made, code above all, does: Quality-coordinator holds it against its spec."
     },
     {
-      "head": "“做不到”是合法产出。",
-      "body": "如果验收只看做没做成，agent 会倾向于硬交一个结果。只按准确率打分的评测，在鼓励模型猜答案：从不弃答的模型，准确率未必更高，错误率却可能高出好几倍。验收标准因此要给有依据的“做不到”留出位置，对自信的错误罚得比弃答更重。+0 报告“这个方法做不到”或“当前资源下无解”，这两条都要明确写进职级定义；报告里要写明缺的是哪类资源或条件，以及给上一级的建议办法。"
+      "head": "“It cannot be done” is a legitimate result.",
+      "body": "When acceptance only looks at whether the thing was done, agents tend to hand in something at any price. An eval that scores accuracy alone encourages a model to guess: a model that never abstains is not necessarily more accurate, and its error rate can be several times higher. So the acceptance criteria have to leave room for a well-founded “it cannot be done”, and penalise a confident error more heavily than an abstention. The definition of the ranks says outright that a task session may report “this method cannot do it” or “there is no solution with the resources at hand”; the report says which resource or condition is missing and what it suggests to the level above."
     },
     {
-      "head": "职级授给“配置 × 任务类型”，依据是可靠性。",
-      "body": "人的职级跟着人走。agent 的职级应该跟着具体配置（模型、提示词、工具）和任务类型走，按它在这类任务上的历史成功率来定，而且看的是高可靠度下的表现。要求的成功率越高，模型能可靠完成的任务就越短；同一任务重复跑多次，全部成功的比例也远低于单次的成功率。模型能力又变化得快，所以授权要按新的评测结果定期重新核定。"
+      "head": "A rank is given to “configuration × kind of task”, on the basis of reliability.",
+      "body": "A person's rank goes with the person. The rank of an agent should go with the exact configuration (model, prompt, tools) and the kind of task, and be set by its past success rate on that kind of task, as it is when high reliability is demanded. The higher the success rate asked for, the shorter the tasks a model can do reliably; and when one task is run many times, the share in which every run succeeds is far below the success rate of a single run. The abilities of models also change fast, so authority has to be set anew at regular intervals by new eval results."
     }
   ],
   "only_humans": [
-    "去现场：访谈真实用户，拿到真实数据。",
-    "签字：正式实验第 5 步的假设和阈值（连同成功标准、评测集版本、评测协议、规格和总预算一起冻结）；回退、超预算、权限策略、质量和算法序列之间的争议、不可逆的对外动作、发给导师和合作人的材料。",
-    "划定授权边界：哪些决定由 agent 自己做，哪些必须进入决策队列。",
-    "在几个都说得通的方向里选一个。",
-    "批准不可逆的事：不可逆事项清单（在 `.solo-lab/org/org.md`）里的事，要先有一条研究员批准、所选选项里列了它的决策再做；清单以外的事可逆不可逆，由决策包的作者按判据判断。不可逆的事一直等研究员定；可逆的事，决策包的默认动作写了选项的，登记时就照它执行并记下来，研究员可以推翻。"
+    "Go where the work is: talk to real users and get real data.",
+    "Sign: the hypothesis and thresholds at step 5 of a formal experiment (frozen together with the success criteria, the eval set version, the eval protocol, the spec and the total budget); going over budget, the permission policy, a dispute between the Quality team and the Algorithm team, irreversible actions towards the outside, material that goes to the advisor and to collaborators.",
+    "Draw the limits of authority: which decisions agents make by themselves, and which have to go into the decision queue.",
+    "Choose one of several directions that all make sense.",
+    "Approve what cannot be undone. What is on the list of irreversible actions (in `.solo-lab/org/org.md`) is done only once the researcher has approved a decision that covers it: in an ordinary decision the option they picked lists it; a decision that only asks to approve or not covers what the documents under approval list. Whether anything outside the list can be undone, the author of the decision judges by the criteria. What cannot be undone always waits for the researcher. What can be undone, where the default action of the package is an option, is carried out by that option at registration and noted, and the researcher may overturn it."
+  ],
+  "lines": [
+    {"id": "direction", "role": "product-coordinator", "skills": ["general-task", "charter", "spec"],
+     "need": "A new direction, or something new that has to be made, however small. Which kind of task it becomes. The one-pager, the {field:code_spec} of a general task, the requirements of an experiment"},
+    {"id": "plan", "role": "alg-coordinator", "skills": ["general-task", "spec", "charter"],
+     "need": "How it is to be done: the implementation plan and the code task list. The experiment spec, and the experiments that Algorithm leads"},
+    {"id": "build", "role": "rnd-coordinator", "skills": ["general-task"],
+     "need": "Making it, group by group from the code task list. The one-pager may name another team"},
+    {"id": "review", "role": "quality-coordinator", "skills": ["general-task", "spec"],
+     "need": "Holding what was made against the {field:code_spec}. The one-pager may name another team. The eval set, the eval protocol and official scores"},
+    {"id": "environment", "role": "infra-coordinator", "skills": ["general-task"],
+     "need": "The environment, the cluster, a deployment"},
+    {"id": "ship", "role": "comms-coordinator", "skills": ["general-task"],
+     "need": "Publishing. The one-pager may name another team. Weekly reports and whatever goes to the advisor. Bringing the standing documents up to date"},
+    {"id": "board", "role": "pmo-coordinator", "skills": ["entry"],
+     "need": "How far things are, what waits for the researcher, who has a thing in hand. A rule for the whole project"},
+    {"id": "ledger", "role": "pmo-scribe", "skills": ["ledger"],
+     "need": "Registering, confirming a step, rolling one back, archiving. The session whose step it is asks for it, the researcher does not have to"}
   ],
   "task_rules": [
-    "单 agent 能做完的活（包括复现）不开研究任务：+1 给本序列的 +0 下发一条{wi:same_seq}，结果写在{pkg:delivery}里；是不是单 agent 能做完由 +1 判断。这条需求挂在用到结果的研究任务下；还没有这样的研究任务的，{field:task_ref}写“无”，不为它先开一条，以后的正式实验在第 2 步“资料收集”引用它的{pkg:delivery}。开研究任务时选流程：有判据、要下结论的走正式实验；还没有假设、只为找方向的走探索。一条正式实验只回答一个能被一次冻结的评测回答的问题，多个问题开多条，用{field:source_item}串起来。",
-    "每一步由节点的角色推进，这个角色就是这一步的验收方：是序列名的，是该序列的 +1；是发出方的，是工作项上“发出方”记的那个序列的 +1，跨序列需求按发起序列认；是承接方的，是工作项上记的那个会话或序列；是研究员的，要有研究员的决定；归档由书记员做。产出齐了，由验收方请书记员确认节点；每一步必填什么，以空间里这个节点的完成表单为准。",
-    "序列内的事用{pkg:request}委托；要别的序列配合，由本序列 +1 发跨序列的{pkg:request}，不拆并行的步骤。",
-    "正式实验流程每条任务研究员固定签一次字：第 5 步“签字冻结”，在花算力之前。签字以后冻结五样：成功标准、评测集版本、评测协议、假设和阈值（规格、规格版本、波动估计）、总预算；评测协议不另外签字。需求文档和实验方案不冻结，签字以后照样能换新版。要改冻结的几样有两条路，都要研究员的决定：写{pkg:decision}请他批准回退，改完的新版本附在包里一起批，退到要改的那一步，改完快进，这条决策同时是重新冻结的签字（批一次）；或者结束这条任务（结论写不成立或无法判定，照常走到归档），另开一条，{field:source_item}指向它。签字以后，书记员的脚本不改冻结的几样，作者也传不上它们的新文档；网页上的改动拦不住，所以确认“报告撰写”之前脚本再对一遍操作记录，对出改动就停下，只能回退重签。",
-    "回退由研究员决定：退到哪一步、为什么、哪几步不重做，写进{pkg:decision}的“回退”一节；研究员批准后，书记员照这一节回滚节点，一次退几步也是一条命令。只清空要重做的：退过签字冻结时清空“{field:freeze_signoff}”，再从快进点（退到的那一步往后、跳过签字冻结，第一步没列为不重做的）起清空各步的必填字段；不重做的各步原来填的留着。“{field:rollback_basis}”记下这条决策。退到的那一步改完以后，书记员快进：从现在这一步起逐步确认到快进点之前，原来填的就是各步的产出，不重交；走到签字冻结时“{field:freeze_signoff}”填这条决策。脚本不替研究员判断该不该退。",
-    "第 5 步要一条研究员批准的决策：把决策工作项的 ID 填进“{field:freeze_signoff}”，书记员确认节点前由脚本核对。一条决策只用一次：它要在任务走到这一步之后决定，签过一步或者批过一次回退就作废，再有要研究员拍板的事另写一条。例外是批一次：批准回退的那条决策（“{field:rollback_basis}”记着的）在这次回退以后还能给签字冻结用一次。",
-    "探索流程不冻结、不签字、不出正式分，产出是值得验证的假设；要下结论，另开一条正式实验，{field:source_item}指向这条探索。",
-    "规格写明基线的运行 ID 和它用的评测集版本，第 5 步“签字冻结”随规格一起签：基线取自 +0 做复现的{pkg:delivery}，还没有自己跑的基线写公开数字和出处。阈值对照基线，要带波动估计：基线的方差，或每个结果重复跑几次。",
-    "Eval Set 分开发集和正式集：实验方只碰开发集；正式集只由质量序列持有，每一轮只跑一次。",
-    "一件事登记为待定决策以后，执行会话不再替研究员做这个决定：{pkg:decision}“冻结的动作”里写的动作，决定以前谁都不做；hook 不拦这些动作，靠各会话照规则办；选项中立的准备照常做，比如读代码、写不依赖选项的组件、用本地桩测试。已经做了的、偏向某个选项的工作写进“已发生的偏向性工作”，登记以后不再做偏向某个选项的事。用来签字的决策被退回不算定下，冻结的动作继续不做，到同一研究任务的签字决策批准为止。",
-    "会定下付费运行条件的选择（执行环境、计算资源、模型和生成设置、数据划分、预算，也就是不可逆事项的判据 4 管的事，撤销成本超过门槛的算不可逆），即使出现在探索任务里，也要写成{pkg:decision}进决策队列；研究任务单“资源上限”一节的执行环境、计算资源写“待研究员确认”，或者写定下它的决策 ID。"
+    "Work is sorted before a project task is opened. It has to reach a conclusion, by criteria that can be written down now: a formal experiment. Everything else is a general task: it hands over a tool, a video, a document, a report across several tasks, or it looks for a direction and hands over what was found. One agent can finish it and a project task uses the result, a reproduction included: no task is opened, and the coordinator hands it to its own task session as a {wi:same_seq} of that project task, with the result in the {pkg:delivery}; whether one agent can finish it is for the coordinator to judge. It fits none of the three, or no task is there yet that a request could name: open a general task first and do only its first two steps. Product-coordinator leads the talk on requirements by default; Comms-coordinator does for outward-facing material such as a weekly report. A formal experiment answers one question that one frozen evaluation can answer; several questions take several tasks, tied together by {field:task_ref}.",
+    "Each step is moved on by the role of its node, and that role is the acceptor of the step: for the name of a team, the coordinator of that team; for the issuer, the coordinator of the team that “From” on the work item names; for the assignee, the session or team the work item names; for the researcher, there has to be a decision of the researcher; the scribe does the archiving. When the outputs are there, the acceptor asks the scribe to confirm the node; what a step requires is what the completion form of this node in the space says.",
+    "Work inside a team is assigned with a {pkg:request}; when another team has to help, the coordinator of the team sends a cross-team {pkg:request}, and no parallel steps are split off.",
+    "In the flow of a formal experiment the researcher signs exactly once for each task: at step 5 “Sign off”, before compute is spent. The signature freezes four things: the experiment spec (the success criteria, the hypothesis and thresholds and the estimate of the variance are all in it), the eval protocol, its eval set version, and the total budget; the eval protocol is not signed separately. The requirements doc and the experiment plan are not frozen and can still get a new version after the signature. To change one of the frozen things, take the task back to step 3 “Design experiment”, put in the new version and fast-forward: it stops at “Sign off”, where the researcher approves the new version once. Or end this task (with “Not supported” or “Inconclusive”, archived as always) and open another one whose {field:task_ref} is this one. After the signature the scripts of the scribe do not change what is frozen, and its authors cannot upload a new document for it either. Nothing stops an edit on the web page: before “Conclude” is confirmed, the two documents and the numbers are held against what was signed, and a difference stops the step until it is put back or the researcher says that it stands.",
+    "A project task goes back without a decision, in both flows. The coordinator that accepts the step it is at asks for it and says to which step, why, and which steps after it are not done again; once the task is archived, only the researcher reopens it. The step gone back to and the steps that are kept hold on to their values, the steps done again lose theirs. Once the step gone back to is changed, the scribe fast-forwards: it confirms the steps that are kept with what they hold and stops at the first one that is done again. The signature stays. “Sign off” is passed as long as nothing that was signed has changed; when it has, the researcher approves that version.",
+    "The researcher approves by a decision whose `signs` says what: `sign_off` for what a formal experiment freezes, `code_spec` for the section of a {field:code_spec} on what approving it means, or both in one go. Its confirmation keeps their words, the day and the versions of the documents on the project task, and fills in “{field:freeze_signoff}”. From then on every step that needs the approval holds it against what the task has now. An approval counts as long as that has not changed, however often the task goes back. When the researcher takes the decision back, the approval is withdrawn, and the task stops.",
+    "A general task that looks for a direction reaches no conclusion and has no official score: what comes out is an answer to each question of its {field:code_spec}, with the run IDs or the sources, and hypotheses worth testing. To reach a conclusion, open a formal experiment whose {field:task_ref} is this task. A task that leaves out “{step:spec}” has a spending cap of 0: before it spends anything, the researcher approves a {field:code_spec}.",
+    "The General flow is for work that is no experiment and hands something over. Product-coordinator opens it as a rule, Comms-coordinator for material that goes outside. The one-pager says who makes, reviews and publishes, and which steps are left out. The maker and the reviewer are never one team. “Write spec” ends with the approval of the researcher; before it is left out, the coordinator who opens the task asks them. No {pkg:request} goes from one step to the next.",
+    "The spec states the run ID of the baseline and the eval set version it used, and these are signed with the spec at step 5 “Sign off”: the baseline is taken from the {pkg:delivery} of the task session that reproduced it, and while there is no baseline of your own yet, write the published number and its source. A threshold is set against the baseline and needs an estimate of the variance: the variance of the baseline, or how many times each result is repeated.",
+    "The Eval Set has a development set and an official set: the experimenting side touches only the development set; only the Quality team holds the official set, and it is run only once in each round.",
+    "Once a matter is registered as a decision still to be decided, the executing session no longer decides it for the researcher: until the decision, nobody does an action written in “On hold until decided” of the {pkg:decision}; the hook does not stop these actions, and every session keeps to the rule by itself; preparations that favour no option go on as usual, such as reading code, writing components that depend on no option, testing with local stubs. Work already done that favours an option is written in “Work already done for one option”, and after the registration nothing more is done that favours one. When a decision that asks for a signature is sent back, that does not count as decided: the actions on hold stay undone until a signing decision of the same project task is approved.",
+    "Whatever settles the conditions of a paid run (the execution environment, the computing, the settings of the model and of generation, the data split, the budget: criterion 4 of the irreversible actions, irreversible when undoing it costs more than the threshold) goes into the decision queue as a {pkg:decision}. Until it is decided, “Resources” in the charter says “the researcher has yet to confirm it” for the environment and the computing; afterwards it has the ID of the decision. One exception, for general tasks alone: what the approved {field:code_spec} lists under “May decide alone” a session settles by itself, within the spending cap, and notes it in its summary. Whatever goes beyond that is a decision."
+  ],
+  "unchecked": [
+    {
+      "what": "The {field:spec_doc}: the success criteria, the noise estimate, and where each number comes from",
+      "who": "Quality-coordinator, together with the check of the thresholds. The researcher sees them too when signing",
+      "by": "Before the researcher signs"
+    },
+    {
+      "what": "The table at the end of the {field:context_doc} with the inputs for the {field:spec_doc}",
+      "who": "Alg-coordinator, who writes the {field:spec_doc} and sends back a table that is of no use",
+      "by": "When the writing starts, at the step “Design experiment”"
+    },
+    {
+      "what": "“What is measured, and by what” in the {data:sheet.formal} of a formal experiment: what is measured, what it is measured with, and how we know that the measure is right",
+      "who": "Product-coordinator",
+      "by": "When the step “Clarify requirements” is confirmed"
+    },
+    {
+      "what": "“{data:approves}” in a {field:code_spec}: whether it is complete, whether the success criteria can be checked, and, where something that exists is changed, whether it says what must not change",
+      "who": "Alg-coordinator for a general task; RnD-coordinator for a formal experiment",
+      "by": "Before the researcher is asked to approve it"
+    },
+    {
+      "what": "The six lines of the intent: outcome, user, why now, success, constraint, out of scope",
+      "who": "Product-coordinator reads them out to the researcher one by one, and the researcher agrees",
+      "by": "On the spot"
+    },
+    {
+      "what": "The sections of the {field:delivery_link} of a general task: what was delivered, the end-to-end run, the runs and what was found when it looked for something, what was not done and why",
+      "who": "Quality-coordinator; where the review is skipped, whoever takes over at the next step",
+      "by": "At the step “Review”"
+    },
+    {
+      "what": "The hypotheses worth testing in the {field:delivery_link} of a general task",
+      "who": "Alg-coordinator, who opens the formal experiment that goes on from it",
+      "by": "When that experiment is opened"
+    },
+    {
+      "what": "Sections that are missing or were added, and a background that is too long",
+      "who": "Whoever reads the document. Nobody looks for this on purpose: the writer has the self-check at the end of the template",
+      "by": "When they notice it"
+    }
   ],
   "levels": {
     "researcher": 2,
@@ -58,270 +119,285 @@
     {
       "id": "product",
       "abbrev": "Product",
-      "title": "问题定义与转化",
-      "focus": "开题前写下“值不值得做、做成了算什么”，做完后看真实用户的行为",
-      "intro": "互联网 PM 的常见工作内容包含 \"对齐需求→撰写需求文档→推动新功能上线→用户调研->分析指标并提出潜在新需求\"。智能体组织中，需求对齐和指标分析尤其重要。任务执行前就要写下成功判据，因为事后定的标准容易向结果靠拢。做完后要看真实的用户行为指标分析，因为用户的感受和实际效果可能方向相反。\n\n因此产品序列agent的重心是：\n\n- 任务执行前写下成功判据。\n\n- 做完后看真实的用户行为指标。\n\n面向导师的汇报材料不由产品序列准备，交给运营序列。导师的意见由运营先写成对照，产品从对照的链接读起，不用自己去飞书项目里查。",
+      "title": "Defining and framing the problem",
+      "focus": "Before a project opens, write down “whether it is worth doing, and what counts as done”; afterwards look at what real users do",
+      "intro": "The usual work of a product manager in an internet company is \"aligning requirements → writing requirements docs → pushing new features live → user research -> analysing metrics and proposing possible new requirements\". In an organisation of agents, aligning requirements and analysing metrics matter most. The success criteria have to be written down before the task is carried out, because a standard set afterwards tends to lean towards the result. Afterwards the metrics of what real users did have to be looked at, because what users feel and what actually works can point in opposite directions.",
+      "core": "What the agents of the Product team concentrate on:\n\n- Write down the success criteria before the task is carried out.\n\n- Look at the metrics of what real users did once it is done.\n\nMaterial for reporting to the advisor is not prepared by the Product team but handed to the Comms team. Comms first writes a cross-reference for the opinions of the advisor, and Product starts reading from its link, without searching the Feishu project itself.",
       "ranks": {
-        "p0": {
-          "label": "+0",
-          "given": "来自产品 +1 的{pkg:request}：当前关注的研究问题、需求文档框架、必须覆盖的判据",
+        "task": {
+          "label": "task session",
+          "given": "The {pkg:request} of Product-coordinator: the research question in focus now, the frame of the requirements doc, the criteria that have to be covered",
           "outputs": [
-            "给产品 +1：方案（下发的需求先交，+1 确认以后才动手）：调研方案，写明调研对象、要收集的字段、访谈提纲、现状基线怎么取、试点怎么做",
-            "给产品 +1：{pkg:delivery}：需求文档草案（目标用户、现状基线、成功判据、停止条件、试点方案）、基线的证据和材料来源（每份写明来源和收集方式）、判断的变化和待决事项；试点结论（比如“工程师在没人提醒时主动使用”）附使用日志和合入记录"
+            "To Product-coordinator: the plan (for an assigned request it comes first, and work starts only once the coordinator has agreed): a research plan, stating whom to study, which fields to collect, the interview outline, how to take the baseline of the present state, how to run the pilot",
+            "To Product-coordinator: the {pkg:delivery}: a draft of the requirements doc (target users, baseline of the present state, success criteria, stop conditions, pilot plan), the evidence for the baseline and the sources of the material (each with its source and how it was collected), what changed in the judgement and what is still open; the conclusion of the pilot (such as “engineers use it on their own, without being reminded”) with the usage log and the merge records"
           ],
-          "escalate": "基线显示问题不值得做、判据需要修改；拿不到数据、调研对象和问题对不上"
+          "escalate": "The baseline shows that the problem is not worth doing, or the criteria need a change; the data cannot be had, or the people studied do not fit the question"
         },
-        "p1": {
-          "label": "+1",
-          "given": "来自 +2 的实验室方向和资源",
+        "coordinator": {
+          "label": "coordinator",
+          "given": "The direction and the resources of the lab, from the researcher",
           "outputs": [
-            {"core": "给产品 +0：{pkg:request}", "detail": "写明当前关注的研究问题、需求文档框架、必须覆盖的判据和授权范围"},
-            "给算法 +1：{pkg:request}，写明需求文档里会约束规格的判据、成功阈值和停止条件",
-            "给 +2：{pkg:decision}，判据要改、试点要不要扩大这类超出授权的事。需求文档不单独签字，也不在第 5 步签字冻结的范围里。用户访谈需由 +2 去做。"
+            {"core": "To Product task session: a {pkg:request}", "detail": "State the research question in focus now, the frame of the requirements doc, the criteria that have to be covered and the limits of its authority"},
+            "To Alg-coordinator: a {pkg:request}, stating the criteria, success thresholds and stop conditions in the requirements doc that constrain the spec",
+            "For a general task: the {field:code_spec}, whichever team opened the task. Alg-coordinator reads it, then the researcher approves it",
+            "To the researcher: a {pkg:decision}, for what goes beyond its authority, such as changing the criteria or widening the pilot. The requirements doc is not signed separately and is not among what the signature at step 5 freezes. User interviews have to be done by the researcher."
           ],
-          "escalate": "项目之间争抢资源"
+          "escalate": "Projects compete for resources"
         }
       },
-      "plan": "调研方案，写明调研对象、要收集的字段、访谈提纲、现状基线怎么取、试点怎么做",
-      "notes": "举例：编写一个优化智能客服agent的优化器\n\n- 将值不值得做、做成的标准是什么写入账本： \n\n    - \"值不值得做\"包含：谁会用，他现在怎么做，代价有多大。比如调研发现，那个团队每改一版客服 agent，都要手工调提示词、跑评测、翻失败案例，一轮要两天。如果优化器能在几小时内、以可接受的 API 成本做到同样的效果，就值得做。\n\n    - \"做成了算什么\"要在动手之前写下来。比如在对方的评测集上，6 小时、200 美元以内，分数达到或超过手调的版本；改完的提示词，对方工程师能看懂。\n\n- 做完后一头：把产品放进真实场景，看有没有人真用：把优化器交给两三个真实团队用一个月。\"真用\"看行为，不看评价： \n\n    - 下次改 agent 时，他们有没有不用提醒就主动去跑优化器？\n\n    - 优化器给出的改动，有没有合进线上版本？\n\n    - 他们有没有提很具体的抱怨？"
+      "plan": "A research plan, stating whom to study, which fields to collect, the interview outline, how to take the baseline of the present state, how to run the pilot",
+      "notes": "Example: writing an optimizer that improves a customer service agent\n\n- Write into the ledger whether it is worth doing and what the standard for done is: \n\n    - \"Whether it is worth doing\" covers who will use it, how they do it now, and what that costs. For example, the research finds that for every new version of its customer service agent the team tunes prompts by hand, runs the eval and goes through failed cases, two days a round. If the optimizer can reach the same effect within a few hours at an acceptable API cost, it is worth doing.\n\n    - \"What counts as done\" is written down before the work starts. For example, on the eval set of that team, within 6 hours and 200 US dollars, the score reaches or beats the version tuned by hand; the engineers of that team can understand the changed prompts.\n\n- Afterwards: put the product into a real setting and see whether anybody really uses it: give the optimizer to two or three real teams for a month. \"Really uses\" is judged by behaviour, not by opinions: \n\n    - The next time they changed the agent, did they run the optimizer without being reminded?\n\n    - Were the changes the optimizer proposed merged into the version in production?\n\n    - Did they make very specific complaints?"
     },
     {
       "id": "alg",
       "abbrev": "Alg",
-      "title": "定义解决方案的任务分解策略",
-      "focus": "把问题写成可检验的规格，解释方法为什么有效、在哪里失效",
-      "intro": "互联网算法序列通常在固定目标上提指标，离线评估通过后上线做 AB 实验。智能体组织里，推导、实现、调参、跑消融大多交给 agent。\n\n因此算法序列agent的重心是：\n\n- 设计对特定问题可检验的验收标准。\n\n- 解释方法为什么有效、在哪里失效。",
+      "title": "Defining how the solution is broken down into tasks",
+      "focus": "Write the problem as a spec that can be tested, and explain why the method works and where it fails",
+      "intro": "The algorithm team of an internet company usually raises a metric for a fixed goal and runs an A/B test in production once the offline eval passes. In an organisation of agents, derivation, implementation, tuning and ablations are mostly left to agents.",
+      "core": "What the agents of the Algorithm team concentrate on:\n\n- Design acceptance criteria for a given problem that can be tested.\n\n- Explain why the method works and where it fails.",
       "ranks": {
-        "p0": {
-          "label": "+0",
-          "given": "来自算法 +1 的{pkg:request}：研究假设、已签字的规格、实验设计标准、授权范围",
+        "task": {
+          "label": "task session",
+          "given": "The {pkg:request} of Alg-coordinator: the research hypothesis, the signed spec, the standard for the experiment design, the limits of its authority",
           "outputs": [
-            "给算法 +1：方案（下发的需求先交，+1 确认以后才动手）：实验方案，写明要跑的变体、配置、种子、每个变体的验收标准，以及什么结果算假设被证伪",
-            "给算法 +1：{pkg:delivery}：证伪实验的结论、机制解释、适用边界、基线复现情况、判断的变化和需要修改规格的地方，附完整账本：每个变体的结果和运行 ID，包括失败的；发现规格能被绕过时附复现步骤"
+            "To Alg-coordinator: the plan (for an assigned request it comes first, and work starts only once the coordinator has agreed): an experiment plan, stating the variants to run, the configurations, the seeds, the acceptance criteria of each variant, and which result counts as falsifying the hypothesis",
+            "To Alg-coordinator: the {pkg:delivery}: the conclusion of the falsification experiment, the explanation of the mechanism, where it applies, how far the baseline was reproduced, what changed in the judgement and where the spec needs a change, with the complete ledger: the result and the run ID of every variant, failed ones too; when it was found that the spec can be got around, the steps to reproduce that"
           ],
-          "escalate": "假设被证伪、需要修改规格；结果和预期差距很大、发现规格能被绕过"
+          "escalate": "The hypothesis is falsified, the spec needs a change; the result is far from what was expected, it was found that the spec can be got around"
         },
-        "p1": {
-          "label": "+1",
-          "given": "来自 +2 的研究方向；产品 +1 的{pkg:request}",
+        "coordinator": {
+          "label": "coordinator",
+          "given": "The research direction, from the researcher; the {pkg:request} of Product-coordinator",
           "outputs": [
-            {"core": "给算法 +0：{pkg:request}", "detail": "写明研究假设、已签字的规格、实验设计标准和授权范围"},
-            "给产品 +1：{pkg:delivery}，说明需求文档里的约束怎样落进规格，或者指出冲突",
-            "给工程 +1：{pkg:request}，写明要实现的搜索流程、运行记录格式和重复次数",
-            "给基础设施 +1：{pkg:request}，写明规格里要由运行环境强制执行的约束",
-            "给质量 +1：{pkg:request}，请它建并冻结 Eval Set、写评测协议，再核对规格里的假设和阈值（正式实验流程第 4 步“方案完善”）",
-            "给 +2：{pkg:decision}，请求签字假设和阈值（正式实验流程第 5 步“签字冻结”）"
+            {"core": "To Algorithm task session: a {pkg:request}", "detail": "State the research hypothesis, the signed spec, the standard for the experiment design and the limits of its authority"},
+            "To Product-coordinator: the {pkg:delivery}, saying how the constraints of the requirements doc went into the spec, or pointing out a conflict",
+            "To RnD-coordinator: a {pkg:request}, stating the search procedure to implement, the format of the run records and the number of repetitions",
+            "For a general task: the {field:code_plan} and the {field:code_tasks}, once the {field:code_spec} is approved. For a formal experiment that needs new code: the {field:code_spec} as well",
+            "Once the plan of a general task is written, to Quality-coordinator a {pkg:request} for the acceptance and to Infra-coordinator one for the environment, so that both are made while Engineering builds",
+            "To Infra-coordinator: a {pkg:request}, stating the constraints of the spec that the runtime environment has to enforce",
+            "To Quality-coordinator: a {pkg:request}, asking it to build and freeze the Eval Set and write the eval protocol, then to check the hypothesis and thresholds of the spec (step 3 “Design experiment” of the formal experiment flow)",
+            "To the researcher: a {pkg:decision}, asking for the signature on the hypothesis and thresholds (step 5 “Sign off” of the formal experiment flow)"
           ],
-          "escalate": "规格和需求文档冲突"
+          "escalate": "The spec and the requirements doc conflict"
         }
       },
-      "plan": "实验方案，写明要跑的变体、配置、种子、每个变体的验收标准，以及什么结果算假设被证伪",
-      "notes": "- 实验规格(specification)的定义：把研究问题写成一份精确、可以检验的定义；在LLM实验中，即把以下参数定义清楚，落成文档并遵守： \n\n    - **可修改的超参数**：只能改模型结构、特征处理和训练超参，评测脚本和测试集不在其中。\n\n    - **评测标准**：留出集上的 AUC，固定 3 个随机种子取平均。\n\n    - **实验资源**：每个快照最多 2 张卡、1 小时，整个项目 300 GPU 小时。\n\n    - **测试集**：评测脚本和测试集只读，外层优化器看不到测试集。"
+      "plan": "An experiment plan, stating the variants to run, the configurations, the seeds, the acceptance criteria of each variant, and which result counts as falsifying the hypothesis",
+      "notes": "- What an experiment specification is: the research question written as a precise definition that can be tested; in an LLM experiment that means defining the following parameters clearly, writing them down in a document and keeping to them: \n\n    - **Hyperparameters that may change**: only the model structure, the feature processing and the training hyperparameters may change; the eval scripts and the test set are not among them.\n\n    - **Eval standard**: AUC on the held-out set, averaged over 3 fixed random seeds.\n\n    - **Resources**: at most 2 cards and 1 hour for each snapshot, 300 GPU hours for the whole project.\n\n    - **Test set**: the eval scripts and the test set are read-only, and the outer optimizer cannot see the test set."
     },
     {
       "id": "rnd",
       "abbrev": "RnD",
-      "title": "执行算法序列设计的实验方案",
-      "focus": "按规格实现实验代码，每个分数能重跑，中断能续跑",
-      "intro": "长任务一定会跨越多个上下文窗口，因此断点续跑和状态记录要做进实验流程。一种可行的做法是：第一个会话专门搭环境，写好启动脚本和进度文件，做一次初始 git 提交，把需求写成功能清单保存在云端，所有功能初始都标为“未通过”；之后每个会话先读 git 日志和进度文件，跑一遍基本的端到端测试，再挑一个未完成的功能来做。\n\n智能体组织里代码大多由 agent 写，工程序列按算法序列的规格实现实验代码，重心是：\n\n- 每个分数都需要能按照实验方案重跑出来。\n\n- 对于耗时任务，中断后能从断点接着跑。\n\n- 实验需要的资源、挂载和工具要求写进工作项，由基础设施序列预检，工程不改环境配置。",
+      "title": "Carrying out the experiment plan that the Algorithm team designed",
+      "focus": "Implement the experiment code by the spec, so that every score can be run again and an interrupted run can go on",
+      "intro": "A long task always spans several context windows, so going on from a checkpoint and recording the state have to be part of the experiment procedure. One way that works: the first session only sets up the environment, writes the start script and a progress file, makes a first git commit, and turns the requirements into a list of features that is kept in the cloud, each marked “not passed” at first; every later session reads the git log and the progress file first, runs a basic end-to-end test, and then picks one unfinished feature.",
+      "core": "In an organisation of agents most code is written by agents, and the Engineering team implements the experiment code by the spec of the Algorithm team. What it concentrates on:\n\n- Every score can be run again by the experiment plan.\n\n- A long task can go on from a checkpoint after an interruption.\n\n- The resources, mounts and tools an experiment needs are written into the work item and prechecked by the Infrastructure team; Engineering does not change the environment.",
       "ranks": {
-        "p0": {
-          "label": "+0",
-          "given": "来自工程 +1 的{pkg:request}：实现范围、规格、预算、可复用的共享组件",
+        "task": {
+          "label": "task session",
+          "given": "The {pkg:request} of RnD-coordinator: the scope of the implementation, the spec, the budget, the shared components that can be reused",
           "outputs": [
-            "给工程 +1：方案（下发的需求先交，+1 确认以后才动手）：架构方案，写明组件怎么划分、接口、测试要求、运行记录的格式，以及要用的资源和工具（供基础设施预检读取）",
-            "给工程 +1：{pkg:delivery}：实验流程说明、代码位置、运行记录样例、测试覆盖和测试通过的记录、资源实际用量、已知限制和未解决的技术债；每个分数附运行 ID，凭它可以重跑，误差在种子波动之内"
+            "To RnD-coordinator: the plan (for an assigned request it comes first, and work starts only once the coordinator has agreed): an architecture plan, stating how the components are divided, the interfaces, the test requirements, the format of the run records, and the resources and tools it will use (for the precheck of Infrastructure to read)",
+            "To RnD-coordinator: the {pkg:delivery}: how the experiment procedure works, where the code is, a sample run record, the test coverage and the record that the tests passed, the resources actually used, known limits and unsolved technical debt; every score comes with a run ID by which it can be run again, with a difference within the variation between seeds"
           ],
-          "escalate": "预算不够跑完规格要求的重复次数；需求和现有架构冲突、需要改环境才能实现"
+          "escalate": "The budget is not enough for the number of repetitions the spec requires; the request conflicts with the present architecture, or it cannot be implemented without a change of the environment"
         },
-        "p1": {
-          "label": "+1",
-          "given": "来自算法 +1 的{pkg:request}；实验室所有项目的实验需求",
+        "coordinator": {
+          "label": "coordinator",
+          "given": "The {pkg:request} of Alg-coordinator; the experiment needs of all projects of the lab",
           "outputs": [
-            {"core": "给工程 +0：{pkg:request}", "detail": "写明实现范围、规格、预算、共享组件和代码规范"},
-            "给算法 +1：{pkg:delivery}，接单时确认实现范围，交付时说明实现和规格的对应关系与偏差",
-            "给基础设施 +1：{pkg:request}，写明新增的资源、挂载和工具能力",
-            "给质量 +1：{pkg:request}，请它在冻结的 Eval Set 上出正式分（正式实验流程第 9 步“正式运行”），附各变体的开发分和运行 ID，失败的也列"
+            {"core": "To Engineering task session: a {pkg:request}", "detail": "State the scope of the implementation, the spec, the budget, the shared components and the code conventions"},
+            "To Alg-coordinator: the {pkg:delivery}; confirm the scope of the implementation when taking the request on, and say at delivery how the implementation maps to the spec and where it deviates",
+            "To Infra-coordinator: a {pkg:request}, stating the new resources, mounts and tool abilities",
+            "To Quality-coordinator: a {pkg:request}, asking it for the official scores on the frozen Eval Set (step 9 “Official run” of the formal experiment flow), with the development scores and run IDs of all variants, failed ones too"
           ],
-          "escalate": "组件改动会影响项目排期"
+          "escalate": "A change of a component affects the schedule of a project"
         }
       },
-      "plan": "架构方案，写明组件怎么划分、接口、测试要求、运行记录的格式，以及要用的资源和工具（供基础设施预检读取）",
+      "plan": "An architecture plan, stating how the components are divided, the interfaces, the test requirements, the format of the run records, and the resources and tools it will use (for the precheck of Infrastructure to read)",
       "notes": ""
     },
     {
       "id": "infra",
       "abbrev": "Infra",
-      "title": "将设约束的和被约束的会话进行隔离",
-      "focus": "开工前预检环境和工具，执行资源和权限约束，维护工具可用性",
-      "intro": "互联网公司的架构、SRE 和安全序列，分别管系统设计、线上稳定和权限漏洞。在智能体组织里，基础设施服务所有序列：算法和质量要算力，项目管理和运营要用飞书平台，每个会话都要调用模型 API。在工程会话执行前，要先有运行条件验证模块，确认依赖与服务正常；要防止 agent 修改验收测试、联网复制参考答案、伪造评分。这些都不是写实验代码的工程序列agent该兼顾的事。\n\n工具好不好用，影响所有会话的效率。可以专门安排一个测试工具的 agent：拿到有缺陷的工具时先试用，再改写工具说明来避开失败，后续 agent 完成任务会快得多。糟糕的工具说明会把 agent 引到完全错误的方向，这类工作放在基础设施序列最合适。\n\n因此基础设施序列agent的重心是：\n\n- 开工前预检：依赖、算力、数据挂载、模型 API、飞书工具的登录状态都正常，才允许开工。\n\n- 执行约束：计时、配额、挂载方式、命令白名单由基础设施设定和执行\n\n- 维护工具可用性：统计工具调用的失败，修订工具封装和工具说明",
+      "title": "Keeping the sessions that set constraints apart from those that are constrained",
+      "focus": "Precheck the environment and the tools before work starts, enforce resource and permission constraints, keep the tools usable",
+      "intro": "In an internet company, the architecture, SRE and security teams see to system design, stability in production and permission holes. In an organisation of agents, infrastructure serves every team: Algorithm and Quality need compute, PMO and Comms use the Feishu platform, and every session calls a model API. Before an engineering session runs there has to be a module that checks the conditions for running and confirms that the dependencies and services are fine; agents have to be kept from changing the acceptance tests, copying reference answers from the net and faking scores. None of this is what an Engineering agent that writes experiment code should look after on the side.\n\nHow good the tools are affects the efficiency of every session. One agent can be set aside for testing tools: given a tool with defects, it tries it out first and then rewrites the description of the tool so that the failures are avoided, and later agents finish their tasks much faster. A bad description of a tool leads agents in a completely wrong direction, and the Infrastructure team is the best place for this kind of work.",
+      "core": "What the agents of the Infrastructure team concentrate on:\n\n- Precheck before work starts: work may start only when the dependencies, the compute, the data mounts, the model API and the login of the Feishu tools are all fine.\n\n- Enforce constraints: Infrastructure sets and enforces timing, quotas, mounts and the allowlist of commands\n\n- Keep the tools usable: count the failures of tool calls, and revise the tool wrappers and descriptions",
       "ranks": {
-        "p0": {
-          "label": "+0",
-          "given": "来自基础设施 +1 的{pkg:request}：项目配额、已签字的权限策略、预检清单",
+        "task": {
+          "label": "task session",
+          "given": "The {pkg:request} of Infra-coordinator: the quota of the project, the signed permission policy, the precheck list",
           "outputs": [
-            "给基础设施 +1：方案（下发的需求先交，+1 确认以后才动手）：实验环境的维护方案，写明要配置的环境、预检项、批处理的实验怎么排，以及哪些约束由运行环境强制执行",
-            "给基础设施 +1：{pkg:delivery}：环境配置和预检脚本、资源用量、工具调用失败的分类统计、已修订的工具封装和越权尝试记录；约束第一次配置好时附越权测试的步骤和结果；预检失败时写明失败项、原因和建议的修复办法",
-            "给工作项：每次开工前的预检结果"
+            "To Infra-coordinator: the plan (for an assigned request it comes first, and work starts only once the coordinator has agreed): a maintenance plan for the experiment environment, stating the environment to configure, the prechecks, how batch experiments are scheduled, and which constraints the runtime environment enforces",
+            "To Infra-coordinator: the {pkg:delivery}: the environment configuration and the precheck script, the resources used, the failures of tool calls counted by kind, the revised tool wrappers and the record of attempts to exceed permissions; when a constraint is configured for the first time, the steps and the result of the test that tries to exceed it; when a precheck fails, what failed, why, and the suggested repair",
+            "To the work item: the result of the precheck before each start of work"
           ],
-          "escalate": "配额不够、某个工具持续失败、发现越权尝试；预检失败且无法自动修复、凭证快过期"
+          "escalate": "The quota is not enough, a tool keeps failing, an attempt to exceed permissions was found; a precheck fails and cannot be repaired automatically, a credential is about to expire"
         },
-        "p1": {
-          "label": "+1",
-          "given": "来自工程、算法 +1 的{pkg:request}；实验室所有项目的运行需求",
+        "coordinator": {
+          "label": "coordinator",
+          "given": "The {pkg:request} of Engineering and Alg-coordinator; the runtime needs of all projects of the lab",
           "outputs": [
-            {"core": "给基础设施 +0：{pkg:request}", "detail": "写明项目配额、已签字的权限策略和预检清单"},
-            "给工程、算法 +1：{pkg:delivery}，说明哪些需求已经就绪、哪些约束已经由运行环境强制执行",
-            "给 +2：{pkg:decision}，请求签字权限策略和身份方案"
+            {"core": "To Infrastructure task session: a {pkg:request}", "detail": "State the quota of the project, the signed permission policy and the precheck list"},
+            "For a general task: the environment its {field:code_spec} is run in, set up while Engineering builds",
+            "To Engineering and Alg-coordinator: the {pkg:delivery}, saying which needs are ready and which constraints the runtime environment enforces already",
+            "To the researcher: a {pkg:decision}, asking for the signature on the permission policy and the identity scheme"
           ],
-          "escalate": "任何权限策略变更"
+          "escalate": "Any change of the permission policy"
         }
       },
-      "plan": "实验环境的维护方案，写明要配置的环境、预检项、批处理的实验怎么排，以及哪些约束由运行环境强制执行",
+      "plan": "A maintenance plan for the experiment environment, stating the environment to configure, the prechecks, how batch experiments are scheduled, and which constraints the runtime environment enforces",
       "notes": ""
     },
     {
       "id": "quality",
       "abbrev": "Quality",
-      "title": "评测应由独立会话负责",
-      "focus": "建并冻结 Eval Set，出正式分；所有实验进账本；评测集本身也要审计",
-      "intro": "互联网质量保障关心功能是否正确、上线会不会出事故。智能体组织里，质量序列需要回答“这个结论能不能信”。在实际实验中，模型自查往往无效，而且会明知不符合意图也去钻评测的空子。质量序列因此要做到上下文隔离。\n\n此外，评测集本身也会出错。人工逐条审查一个公开评测集时，常会发现不少样本问题描述不清，或者单元测试会误判正确的解法，要剔除相当一部分才能用。\n\n质量序列回答这个问题的办法是管住测量：评测集、评测协议和阈值在出结果之前定下，正式分数由它在冻结的评测集上跑出。结论由牵头序列对照签过字的阈值写，质量序列不再逐份审结论。\n\n因此质量序列agent的重心是：\n\n- 建 Eval Set、写评测协议，并在出结果之前冻结；只有质量序列改评测协议的只读路径。\n\n- 正式分数只由质量序列跑出：正式集每一轮只跑一次，实验方自己跑的开发分不进结论。\n\n- 所有实验结果都进账本，防止只报最好的结果。\n\n- 评测集和打分脚本本身也要审计。",
+      "title": "The eval belongs to a session of its own",
+      "focus": "Build and freeze the Eval Set and run the official scores; reviews what was made against its spec; every experiment goes into the ledger; the eval sets themselves are audited too",
+      "intro": "Quality assurance in an internet company cares whether features are right and whether going live causes an incident. In an organisation of agents, the Quality team has to answer the question “can this conclusion be trusted”. In real experiments a model that checks itself often achieves nothing, and it will exploit a hole in the eval even while knowing that this is not what was meant. So the Quality team has to keep its context apart.\n\nBesides, an eval set can be wrong itself. When people go through a public eval set item by item, they often find that quite a few samples describe the problem unclearly, or that a unit test judges a correct solution to be wrong, and a considerable part has to be taken out before the set can be used.\n\nThe Quality team answers this question by keeping control of the measurement: the eval set, the eval protocol and the thresholds are set before there are results, and it runs the official scores on the frozen eval set. The leading team writes the conclusion against the signed thresholds, and the Quality team no longer reviews conclusions one by one.",
+      "core": "What the agents of the Quality team concentrate on:\n\n- Build the Eval Set and write the eval protocol, and freeze them before there are results; only the Quality team changes the read-only paths of the eval protocol.\n\n- Only the Quality team runs official scores: the official set is run only once in each round, and the development scores the experimenting side runs itself do not go into a conclusion.\n\n- The results of all experiments go into the ledger, so that nobody reports only the best one.\n\n- The eval sets and the scoring scripts themselves are audited too.\n\n- Review what was made against its spec: “Review” of a general task, and the code of a formal experiment at step 7 “Review and deploy”. Conclusions are not reviewed.",
       "ranks": {
-        "p0": {
-          "label": "+0",
-          "given": "来自质量 +1 的{pkg:request}：要建或要审计的 Eval Set、评测协议的要求、要出的正式分",
+        "task": {
+          "label": "task session",
+          "given": "The {pkg:request} of Quality-coordinator: the Eval Set to build or audit, the requirements for the eval protocol, the official scores to run",
           "outputs": [
-            "给质量 +1：方案（下发的需求先交，+1 确认以后才动手）：测试集的划分方案，写明开发集和正式集怎么分、打分范围、种子和红队检查项",
-            "给质量 +1：{pkg:delivery}：Eval Set 和打分脚本的审计结果、正式分和每次打分的运行 ID、错误分析，以及对评测本身的红队检查记录（数据泄漏、打分脚本漏洞）"
+            "To Quality-coordinator: the plan (for an assigned request it comes first, and work starts only once the coordinator has agreed): a plan for splitting the test set, stating how the development set and the official set are divided, the scoring range, the seeds and the red team checks",
+            "To Quality-coordinator: the {pkg:delivery}: the audit results of the Eval Set and the scoring script, the official scores with the run ID of each scoring, the error analysis, and the record of the red team checks of the eval itself (data leaks, holes in the scoring script)"
           ],
-          "escalate": "评测集或打分脚本有问题、和发起方意见不一致；发现数据泄漏或评测脚本漏洞"
+          "escalate": "There is a problem in the eval set or the scoring script, or this session disagrees with the one that raised the request; a data leak or a hole in the eval script was found"
         },
-        "p1": {
-          "label": "+1",
-          "given": "来自其他序列 +1 的{pkg:request}；全实验室的项目",
+        "coordinator": {
+          "label": "coordinator",
+          "given": "The {pkg:request} of the coordinator of another team, among them the one of Infra-coordinator for the code of a formal experiment; the notice of the scribe when a general task comes to “Review”; the projects of the whole lab",
           "outputs": [
-            {"core": "给质量 +0：{pkg:request}", "detail": "写明要建或要审计的 Eval Set、评测协议的要求、要出的正式分"},
-            "给发起方 +1：{pkg:delivery}。正式实验流程第 4 步“方案完善”交 Eval Set 的版本、评测协议和阈值核对的结果，第 9 步“正式运行”交正式分和每次打分的运行 ID",
-            "给发起方所在序列的 +1：{pkg:request}，比如审计中发现规格漏洞时提出修订需求",
-            "给 +2：{pkg:decision}，请求裁决争议；评测协议和证据标准在冻结以后要变更，也走决策"
+            {"core": "To Quality task session: a {pkg:request}", "detail": "State the Eval Set to build or audit, the requirements for the eval protocol, the official scores to run"},
+            "To the coordinator that raised the request: the {pkg:delivery}. In the formal experiment flow, at step 3 “Design experiment” the version of the Eval Set, the eval protocol and the result of the check of the thresholds; at step 9 “Official run” the official scores and the run ID of each scoring",
+            "For a general task: the acceptance, written from the {field:code_spec} while Engineering builds and before anybody here has seen the code",
+            "The {field:code_review}: what was made held against its spec point by point, “Must fix” apart from “Suggested”, for “Review” of a general task and for step 7 “Review and deploy” of a formal experiment",
+            "To the coordinator of the team that raised the request: a {pkg:request}, for example to revise the spec when the audit found a hole in it",
+            "To the researcher: a {pkg:decision}, asking for a ruling on a dispute; a change of the eval protocol or the standard of evidence after they were frozen also goes through a decision"
           ],
-          "escalate": "评测协议或证据标准需要变更"
+          "escalate": "The eval protocol or the standard of evidence needs a change"
         }
       },
-      "plan": "测试集的划分方案，写明开发集和正式集怎么分、打分范围、种子和红队检查项",
+      "plan": "A plan for splitting the test set, stating how the development set and the official set are divided, the scoring range, the seeds and the red team checks",
       "notes": ""
     },
     {
       "id": "pmo",
       "abbrev": "PMO",
-      "title": "任务账本进飞书项目，任务包进飞书文档",
-      "focus": "信息路由、阻塞与恢复、研究员的决策队列；维护飞书项目里的账本和飞书文档里的任务包",
-      "intro": "互联网公司常设PMO，负责项目排期、对齐和风险跟踪。人类团队里，很多信息靠开会和闲聊就能同步，但agent 之间没有共享记忆，如果一条信息没写进账本、没送到对应的会话，对其他 agent 来说就不存在。\n\nAgent会话交接时只传递子任务描述，信息大概率不够用。比如把“做一个横版小游戏”拆给两个子 agent，一个做滚动背景，一个做角色。两个子 agent 只拿到自己的子任务，看不到原始任务，做出来的背景和角色风格对不上，拼起来也不像一个游戏。把所有任务塞进一个会话也不行：输入越长，模型表现越差，复述文本这样的简单任务也不例外，而且远没到上下文上限时就开始下降。\n\n因此，要支持多个执行会话并行工作，需要设一个路由会话维护任务账本、分发信息。执行任务的会话要隔离，上下文才不会过长；交接时又要带上足够的背景，尤其是那些会约束其他会话的决策。面向用户的会话应只有一个会话，用于将用户的信息路由给具体的任务执行会话，而执行任务的会话可以有很多；任务账本记录任务的要求、状态、新增信息和产出文件，路由靠它判断补充信息归哪个任务。\n\n因此项目管理序列agent的重心是：\n\n- 把各序列写好、传好的任务包登记成工作项，维护账本。\n\n- 把新信息送到受影响的会话。\n\n- 阻塞时挂起，条件满足后恢复。\n\n- 把需要人决定的事，整理成研究员的决策队列。\n\n- 导师的话和研究员的话一样照抄原话交给路由，由运营写成导师意见对照，再连同对照转给相关的序列。\n\n- 负责会话之间的云端交接。\n\n它负责分发、账本和决策队列，入口、路由、书记员三个会话都不写内容：任务包、材料和结论由各序列写，也由各序列自己传进飞书文档；书记员只写飞书项目里的工作项。结论成不成立看质量序列出的正式分，规格由算法序列修改，工具能不能用由基础设施保证，写给导师和合作人看的材料、导师意见对照归运营序列。",
+      "title": "The ledger of tasks goes into the Feishu project, the packages into Feishu documents",
+      "focus": "Routing of information, blocking and resuming, the decision queue of the researcher; keeps the ledger in the Feishu project and the packages in Feishu documents",
+      "intro": "An internet company has a standing PMO, which sees to the schedule of projects, alignment and tracking risks. In a human team much information is passed on in meetings and small talk, but agents have no shared memory: what is not written into the ledger and does not reach the right session does not exist for the other agents.\n\nWhen agent sessions hand work over and pass on only the description of a subtask, the information is most likely not enough. Take “make a side-scrolling game” split between two subagents, one for the scrolling background and one for the character. Each gets only its own subtask and does not see the original task, so the background and the character do not match in style and do not make one game when put together. Putting all tasks into one session does not work either: the longer the input, the worse the model does, even at simple tasks such as repeating a text, and the decline starts long before the context limit.\n\nSo, for several executing sessions to work in parallel, there has to be a routing session that keeps the ledger of tasks and passes information on. Sessions that carry out tasks are kept apart, so that their context does not get too long; a handover still carries enough background, above all the decisions that constrain other sessions. The researcher goes straight to the session whose work it is, and the entry is the board: it says how far a thing is, and hands to the router what other sessions have to know. The ledger of tasks records the requirements, the state, new information and the output files of a task, and by it the router judges to which task a piece of information belongs.",
+      "core": "What the agents of the PMO team concentrate on:\n\n- Register the packages that the teams wrote and uploaded as work items, and keep the ledger.\n\n- Bring new information to the sessions it affects.\n\n- Put work on hold when it is blocked, and resume it when the condition is met.\n\n- Gather what a person has to decide into the decision queue of the researcher.\n\n- The words of the advisor, like those of the researcher, are copied as they are and given to the router; Comms writes the {msg:crossref}, and both then go to the teams concerned.\n\n- See to the handovers between sessions in the cloud.\n\nIt is in charge of passing on, the ledger and the decision queue, and the three sessions entry, router and scribe write no content: packages, material and conclusions are written by the teams, which also upload them into Feishu documents themselves; the scribe writes only the work items in the Feishu project. Whether a conclusion holds is up to the official scores of the Quality team, the spec is changed by the Algorithm team, Infrastructure sees to it that the tools work, and material for the advisor and collaborators and the {msg:crossref} belong to the Comms team.",
       "ranks": {
-        "p0": {
-          "label": "+0（书记员）",
-          "given": "各序列的会话和路由发来的登记请求：要建的工作项、要填的字段、要确认或回滚的节点、要归档的工作项；账本字段规范",
+        "task": {
+          "label": "task session (Scribe)",
+          "given": "The registration requests of the sessions of the teams and of the router: the work items to create, the fields to fill in, the nodes to confirm or roll back, the work items to archive; the conventions for the fields of the ledger",
           "outputs": [
-            "给所有序列：登记好的工作项（主文档是请求方自己传的，书记员把它的链接填进工作项，不改写内容），以及字段、评论、节点的确认、回滚和归档",
-            "给请求方：登记回执，写明写入结果和异常清单（账本和文档的不一致、写入失败）；跨序列需求的回执另发一份给路由"
+            "To every team: registered work items (the one that asks uploads the main document itself; the scribe fills its link into the work item and does not rewrite the content), and fields, comments, the confirming and rolling back of nodes, and archiving",
+            "To the one that asks: the registration receipt, with the result of the write and the list of irregularities (differences between the ledger and the documents, failed writes); the receipt of a cross-team request also goes to the router"
           ],
-          "escalate": "登记请求对不上账本、账本和文档对不上、写入连续失败"
+          "escalate": "A registration request does not match the ledger, the ledger and a document do not match, writes fail several times in a row"
         },
-        "p1": {
-          "label": "+1（入口）",
-          "given": "研究员的信息和指示；路由交来的里程碑和要研究员定的事",
+        "coordinator": {
+          "label": "coordinator (Entry)",
+          "given": "The information and instructions of the researcher; the milestones and the decisions for the researcher that the router passes on",
           "outputs": [
-            "给研究员：决策，登记进决策队列时提一次；研究员主动来谈时，列出待决定的和等研究员执行的全部决策，每条写上执行方和研究员要做的事；主动给研究员的只有决策、要他确认的事和里程碑三类，要他定或确认的事都带飞书链接",
-            "给研究员：他问到的事的回答，读状态包、决策队列和账本来答",
-            "给路由：研究员的话和他转述的导师的话，记成一份文件交给它一次，写明说话人，先照抄原话，再写你的转述；不直接发给各序列",
-            "给研究员：{pkg:decision}，账本结构和任务包模板的变更属于组织规则变更",
-            "给运营 +1：{pkg:request}，研究员说要周报、月报或别的对外材料时写；不设定时任务，经路由登记和转交"
+            "To the researcher: decisions, mentioned once when they are registered into the decision queue; when the researcher comes to talk, a list of all decisions to be decided and of those that wait for them to carry out, each with who carries it out and what the researcher has to do; only three things go to the researcher unasked: decisions, what they have to confirm, and milestones, and what they have to decide or confirm always comes with a Feishu link",
+            "To the researcher: answers to what they ask, read from the status blocks, the decision queue and the ledger",
+            "To the router: the words of the researcher, and those of the advisor they pass on, written into one file and handed over once, saying who spoke, with the words copied first and your restatement after them. Work of another line is handed to its coordinator with `notify.py handoff`",
+            "To the researcher: a {pkg:decision}; a change of the structure of the ledger or of a package template is a change of the rules of the organisation. It is the one package the entry writes itself"
           ],
-          "escalate": "改动会影响所有序列；研究员的一句话连路由也判断不了归属"
+          "escalate": "The change would affect every team; one sentence of the researcher that the router cannot place either"
         }
       },
       "router": {
-        "label": "+0（路由）",
-        "given": "入口交来的研究员原话和导师原话；各序列 +1 发来的进展、交付和要研究员拍板的事；运营 +1 交来的导师意见对照；各序列 +1 交来的跨序列{pkg:request}；书记员抄送的跨序列需求登记回执",
+        "label": "task session (Router)",
+        "given": "The words of the researcher and of the advisor that the entry hands over; progress, deliveries and what the researcher has to settle from the coordinator of every team; the {msg:crossref} from Comms-coordinator; the cross-team {pkg:request} from the coordinator of every team; the registration receipts of cross-team requests that the scribe copies to it",
         "outputs": [
-          "给受影响的会话：研究员的原话，对着账本判断归哪条工作项、该给谁，原样转发，只加抬头",
-          "给运营 +1：导师的原话，用【{msg:assign}】请它写导师意见对照，不带工作项 ID；对照写好以后，把原话和对照的链接转给相关序列的 +1",
-          "给所有会话：研究任务的状态包，随进展改写",
-          "给发起方 +1：跨序列{pkg:request}的查重结论和登记好的工作项 ID；和进行中的工作重复、碰到冻结项的，写明是哪一条",
-          "给项目管理 +0：登记请求。研究员定了的决策请它确认“决定”，入口自己发的包请它登记"
+          "To the sessions affected: the words of the researcher, held against the ledger to judge to which work item they belong and who gets them, passed on as they are with only a heading added",
+          "To Comms-coordinator: the words of the advisor, handed over with an 【{msg:crossref}】 for it to write the cross-reference, without a work item ID; when it is written, the words and the link of the cross-reference go to the coordinator of the teams concerned",
+          "To every session: the status block of the project task, rewritten as the work moves on",
+          "To the coordinator that raised it: the result of the search for duplicates of a cross-team {pkg:request}, and the ID of the registered work item; when it repeats work in progress or touches a frozen item, which one",
+          "To PMO task session: registration requests. Ask it to confirm “Decide” for a decision the researcher has made, and to register the packages the entry sends itself"
         ],
         "to_entry": {
           "messages": [
-            "里程碑",
-            "要研究员定的事（【{msg:decide} #ID】）",
-            "要研究员确认的事（一句话加简版决策的链接）",
-            "导师意见对照写好了（带链接）"
+            "a milestone",
+            "what the researcher has to decide (【{msg:decide} #ID】)",
+            "what the researcher has to confirm (one sentence and the link of the quick decision)",
+            "the {msg:crossref} is written (with its link)"
           ],
-          "unsure": "判断不了归属的话",
+          "unsure": "words the router cannot place",
           "exceptions": [
-            "关键路径延误",
-            "某个会话长时间没有进展"
+            "a delay on the critical path",
+            "a session without progress for a long time"
           ],
           "cross_exceptions": [
-            "跨序列往来碰到范围、成功标准或冻结项",
-            "两个序列说法对不上",
-            "过了截止时间没有动静"
+            "an exchange between teams that touches the scope, the success criteria or a frozen item",
+            "two teams whose accounts do not agree"
           ]
         },
-        "escalate": "一条信息判断不了归谁，问入口一次，不猜；碰到“给入口”那一条里的异常，告诉入口"
+        "escalate": "A piece of information it cannot place: ask the entry once and do not guess; an exception named in the line “To the entry”: tell the entry"
       },
-      "notes": "插件的入口安排：项目管理 +1 是研究员唯一的入口，只和研究员对话：把他的话记下原话、写好转述，交给路由一次，读状态包、决策队列和账本回答他，把要他定的事和里程碑讲给他。路由（+0）是枢纽：研究员的话由它对着账本分给会话，各序列的进展、交付和要拍板的事先到它这里，它维护研究任务的状态包，只把要研究员定的事和里程碑交给入口。书记员（+0）写飞书项目里走流程的四类工作项：建工作项，写字段和评论，确认、回滚节点，归档。飞书文档各会话自己上传和修订，研究员待办由提出的会话用 todo.py 写。入口不留直接发给序列 +1 的路；急事研究员直接和那个序列的 +1 深谈，谈定的事由那个 +1 写成{pkg:decision}、自己上传，书记员建成决策工作项并确认“决定”节点。"
+      "notes": "How the plugin sets up the entry: the researcher goes straight to the session whose work it is, and PMO-coordinator, the entry, is the board. It reads the ledger, the status blocks, the decision queue and the session pool to say how far things are, what waits for the researcher and who has a thing in hand. What others have to know goes to the router in one file, the words of the researcher first and a restatement after them. Work of another line it hands to the coordinator of that line with `notify.py handoff`. The router (task session) is the hub: it holds the words of the researcher against the ledger and passes them on to the sessions; progress, deliveries and what the researcher has to settle come to it first; it keeps the status blocks of the project tasks, and only what the researcher has to decide and milestones go on to the entry. The scribe (task session) writes the four types of work items with a flow in the Feishu project: it creates them, writes fields and comments, confirms and rolls back nodes, and archives. Every session uploads and revises Feishu documents itself, and the session that raises a researcher to-do writes it with todo.py. What the researcher settles with a coordinator is written up by that coordinator as a {pkg:decision} and uploaded, and the scribe registers it and confirms “Decide”."
     },
     {
       "id": "comms",
       "abbrev": "Comms",
-      "title": "节省leader、入口和产品的注意力",
-      "focus": "写给研究员以外的读者看的材料：周报、月报、决策备忘，论文和合作人材料的润色；导师的每封来信写一份对照，摆出相关的工作项和事实",
-      "intro": "Agent 组织里，执行方案的成本大幅下降，但和项目管理层的交互成本却没有降低。好的备忘录要用叙事结构写，这会迫使写的人想得更清楚，分清什么比什么更重要，所以写好一份四页备忘录比做二十页幻灯片更难。因此，好材料要花时间准备，交给产品序列顺带做，要么做不好，要么挤占产品对其工作的注意力。好的材料能让和leader的会议时间尽量多的花在决定而非进度对齐上。\n\n导师的每条意见都要对着账本找出处：说的是哪条研究任务、走到哪一步，和哪条决策、哪个冻结项有关，以前对导师承诺过什么。这些查找交给入口和产品顺带做，会挤占入口和研究员对话的上下文，分走产品在实验设计上的注意力。写给导师的材料本来就要读这些账本，所以由同一个会话先查一遍，写成对照。这两类工作单独交给运营序列agent。\n\n因此运营序列agent的重心是：\n\n- 写给导师、合作人这些研究员以外的读者看的材料：周报、月报和决策备忘，让读的人用最少的阅读做出决定。\n\n- 润色论文和给合作人的材料。\n\n- 每份材料发出前请研究员签字，由研究员自己转交。\n\n- 导师的每封来信，路由交来入口记下的原话以后，写一份导师意见对照：先照抄原话，再拆出要点，每个要点列出相关的工作项（研究任务和它走到的步骤、定了的决策、冻结项、在途的需求、结论文档、对导师的承诺），带链接、当前状态和相关的事实原句，最后写事实冲突和缺口。\n\n写材料的事归不归运营，只看读者：读者是研究员本人或组织里的会话，就不归运营。导师的意见由运营写对照，一封来信只写一遍。对照只摆事实：运营不评价导师的意见，不提实验设计，不定交给哪个序列，不改账本。运营在对照里标出新出现的承诺，在材料里报承诺的进展；以前的承诺记在以前的对照里。对照挂在最相关的那条研究任务的主文档下面，空间里还没有研究任务时先存在本地，第一条登记以后再挂上去。路由把原话和对照的链接转给相关序列的 +1，序列写包时照它引用，不用再去飞书项目里查一遍。\n\n材料不按固定时间出：研究员对入口说一句（比如“出本周周报”），入口写{pkg:request}交路由登记，路由转给运营 +1。周报照研究任务状态包的“近期变化”，把各序列授权内已做的决定按序列汇总。周报、月报和导师意见对照由 +1 自己写。论文的章节、阶段报告这类长材料，+1 定提纲和对齐表（各节共用的数字、运行 ID、评测集版本和叫法），写一条下发的{pkg:request}交给 +0 起草，+0 的方案按节分，写完一节交一节：能照账本核对的 Experiment、Result 交出去，讲方法的一节只照规格转述；Introduction、Discussion 和结论由 +1 写。",
+      "title": "Saving the attention of the leader, the entry and Product",
+      "focus": "Write the material for readers other than the researcher: weekly and monthly reports, decision memos, polishing papers and material for collaborators; write a cross-reference for each letter of the advisor, which sets out the related work items and facts",
+      "intro": "In an organisation of agents the cost of carrying out a plan falls a great deal, but the cost of dealing with the project management level does not. A good memo is written as a narrative, which forces the writer to think more clearly and to tell what matters more than what, so a good four-page memo is harder to write than twenty slides. Good material therefore takes time to prepare, and left to the Product team on the side it is either done badly or takes attention away from the work on the product. Good material lets as much as possible of a meeting with the leader go into decisions rather than into catching up on progress.\n\nFor every opinion of the advisor, somebody has to find in the ledger what it refers to: which project task and how far that is, which decision and which frozen item it bears on, what was promised to the advisor before. Left to the entry and Product on the side, these searches crowd the context in which the entry talks with the researcher and take the attention of Product away from the design of experiments. Material for the advisor needs a reading of the same ledger anyway, so one session looks it all up first and writes it as a cross-reference. These two kinds of work belong to the agents of the Comms team alone.",
+      "core": "What the agents of the Comms team concentrate on:\n\n- Write the material for readers other than the researcher, such as the advisor and collaborators: weekly reports, monthly reports and decision memos, so that readers can decide with the least reading.\n\n- Polish papers and material for collaborators.\n\n- Ask the researcher to sign each piece of material before it goes out; the researcher passes it on themselves.\n\n- For each letter of the advisor, once the router brings the words the entry noted down, write an {msg:crossref}.",
+      "on_demand": {
+        "title": "What Comms writes, and splitting long material",
+        "text": "Whether a piece of writing belongs to Comms depends on its readers alone: when the reader is the researcher or a session of the organisation, it does not. For the opinions of the advisor Comms writes the cross-reference, only once for each letter: copy the words first, then split them into points, list for each point the related work items (the project task and the step it has reached, decisions made, frozen items, requests under way, conclusion docs, promises to the advisor) with links, the present state and the sentences that state the facts, and write conflicts of facts and gaps at the end. A cross-reference only sets out facts: Comms does not judge the opinions of the advisor, does not mention experiment design, does not settle which team gets the matter and does not change the ledger. Comms marks new promises in the cross-reference and reports the progress of promises in its material; earlier promises are in the earlier cross-references. It goes into “Working notes” of the project task it bears on most; while the space has no project task yet, it is kept locally and goes in once the first one is registered. The router passes the words and the link of the cross-reference on to the coordinator of the teams concerned, which quote it when they write packages and need not search the Feishu project again.\n\nMaterial has no fixed time. The researcher asks Comms-coordinator for it (“write this week's report”), or tells the entry, which hands it over with `notify.py handoff`. Comms-coordinator opens a general task for it. A weekly report follows “{text:section.recent}” in the status blocks of the project tasks and sums up, team by team, what the teams settled within their authority. The coordinator writes weekly reports, monthly reports and the {msg:crossref} itself. For long material, such as a chapter of a paper or a report on a stage, the coordinator settles the outline and the alignment table (the numbers, run IDs, eval set version and names that the sections share) and writes an assigned {pkg:request} for a task session to draft it; the plan of the task session divides the work by section, and each section is handed in as it is finished: Experiment and Result, which can be checked against the ledger, are given away, and the section on the method only restates the spec; Introduction, Discussion and the conclusion are written by the coordinator."
+      },
       "ranks": {
-        "p0": {
-          "label": "+0",
-          "given": "来自运营 +1 的{pkg:request}：材料的目的（例行同步、需要决定或需要资源）、读者的关注点、模板；长材料再给出交给你哪几节、提纲和对齐表、账本查询条件、时间范围、必须出现的事项",
+        "task": {
+          "label": "task session",
+          "given": "The {pkg:request} of Comms-coordinator: the purpose of the material (a regular update, a decision needed or resources needed), what its readers care about, the template; for long material also which sections are yours, the outline and the alignment table, the queries of the ledger, the period, what has to be in it",
           "outputs": [
-            "给运营 +1：方案（下发的需求先交，+1 确认以后才动手）：材料的提纲，写明每一节要用的账本查询、时间范围和必须出现的事项",
-            "给运营 +1：长材料每写完一节，用【{msg:notice} #ID】把这一节的草稿交给 +1，和对齐表对不上的地方单独列出；节都交齐了再写{pkg:delivery}：材料草稿、每个结论对应的工作项或运行 ID，以及以前的导师意见对照里记下的、对导师承诺的进展"
+            "To Comms-coordinator: the plan (for an assigned request it comes first, and work starts only once the coordinator has agreed): the outline of the material, stating for each section the queries of the ledger, the period and what has to be in it",
+            "To Comms-coordinator: for long material, the draft of each section as it is finished, to the coordinator with a 【{msg:notice} #ID】 and a separate list of what does not match the alignment table; when all sections are in, the {pkg:delivery}: the draft of the material, the work item or run ID behind each conclusion, and the progress on the promises to the advisor noted in the earlier {msg:crossref}"
           ],
-          "escalate": "账本里的结论和要写的说法对不上、写的内容和对齐表对不上、读者的关注点含糊无法落到材料里；账本数据缺失或互相矛盾、要写进材料的结论还没有正式分"
+          "escalate": "A conclusion in the ledger does not match what is to be written, what was written does not match the alignment table, what the readers care about is too vague for the material; data are missing in the ledger or contradict each other, a conclusion that is to go into the material has no official score yet"
         },
-        "p1": {
-          "label": "+1",
-          "given": "来自项目管理 +1 的{pkg:request}：研究员要的周报、月报或别的对外材料；+2 给的读者关注点。路由委托的导师原话，每封来信写一份导师意见对照",
+        "coordinator": {
+          "label": "coordinator",
+          "given": "A weekly or monthly report or other material for outside, which the researcher asks for: it opens a general task for it itself. The concerns of the readers, from the researcher. The words of the advisor, from the router",
           "outputs": [
-            {"core": "给运营 +0：{pkg:request}", "detail": "写明目的、读者、关注点和模板；长材料再写明交给它哪几节、提纲和对齐表、账本查询、时间范围、必须出现的事项，+0 的方案按节分，每写完一节用【{msg:notice} #ID】交给你，你逐节通读、改写衔接，节都交齐了它再写交付包"},
-            "给项目管理 +1：{pkg:request}，写明材料要用的账本查询和字段",
-            "给项目管理 +1：{pkg:delivery}，内容是写好的材料",
-            "给 +2：{pkg:decision}，每份材料发出前请研究员签字；调整模板也走决策",
-            "给路由：导师意见对照，导师每封来信一份，作为过程文档挂在最相关的那条研究任务下面；路由转给相关序列的 +1，并告诉入口"
+            {"core": "To Comms task session: a {pkg:request}", "detail": "State the purpose, the readers, what they care about and the template; for long material also which sections it gets, the outline and the alignment table, the queries of the ledger, the period, what has to be in it; the plan of the task session divides the work by section, it hands you each section with a 【{msg:notice} #ID】 as it is finished, you read through each one and rewrite the transitions, and when all sections are in it writes the delivery"},
+            "To PMO-coordinator: a {pkg:request}, stating the queries of the ledger and the fields the material needs",
+            "The material itself, as the delivery doc of the general task it opened. A {pkg:delivery} answers a {pkg:request} of another team, and only that",
+            "To the researcher: a {pkg:decision}, asking for the signature on each piece of material before it goes out; a change of a template also goes through a decision",
+            "To the router: the {msg:crossref}, one for each letter, put as a working note into “Working notes” of the project task it bears on most; the router passes it on to the coordinator concerned and tells the entry"
           ],
-          "escalate": "读者的关注点或模板需要调整"
+          "escalate": "What the readers care about, or a template, needs a change"
         }
       },
-      "plan": "材料的提纲，写明每一节要用的账本查询、时间范围和必须出现的事项",
+      "plan": "The outline of the material, stating for each section the queries of the ledger, the period and what has to be in it",
       "notes": ""
     }
   ],
   "packages": [
     {
       "id": "request",
-      "direction": "本序列 +1 → +0（下发：承接方先交方案）；本序列 +1 → 其他序列 +1（跨序列）",
-      "receiver_action": "先交方案，确认以后执行；决定接不接、怎么接",
-      "focus": "目标、逐条可检查的验收标准、资源和期限、会约束对方的决策、要交付的内容；授权与边界只写给本序列的 +0",
-      "not_write": "接收方职责内的事：不写具体方法，给其他序列不写对方内部怎么做",
+      "direction": "coordinator → task session of the same team (assigned: the receiver hands in a plan first); coordinator → the coordinator of another team (cross-team)",
+      "receiver_action": "Hand in a plan first and carry it out once it is agreed; decide whether to take it on, and how",
+      "focus": "The goals, acceptance criteria that can be checked one by one, the resources and the deadline, the decisions that constrain the receiver, what to deliver; the authority and its limits only for the task session of the same team",
+      "not_write": "What is the receiver's own business: no exact method, and for another team not how it works inside",
       "kind": "request",
       "creates_work_item": true,
       "template": "request.md"
     },
     {
       "id": "delivery",
-      "direction": "{pkg:request}的反方向",
-      "receiver_action": "决定接着做什么；；确认理解，或接收交付",
-      "focus": "结论先行、逐条验收对照、材料来源和运行 ID（失败的也列）、授权内已做的决定（每条带理由和撤销成本）；下发的需求交付时加状态包、机制和边界、判断的变化、待决事项；；跨序列先在接单时逐条复述需求、承接范围和冲突，交付时写偏差；；做不到时写原因和建议",
-      "not_write": "委托范围以外的判断；原始数据的罗列",
+      "direction": "The other way round from the {pkg:request}",
+      "receiver_action": "Decide what to do next; confirm that it is understood, or accept the delivery",
+      "focus": "The conclusion first, a check against the acceptance criteria one by one, the sources of the material and the run IDs (failed ones too), what was decided within its authority (each with the reason and the cost to undo); a delivery for an assigned request also has where things stand, the mechanism and its limits, what changed in the judgement and what is still open; a cross-team delivery says where it deviates; what could not be done comes with the reason and a suggestion",
+      "not_write": "Judgements outside the scope of the assignment; a listing of raw data",
       "kind": "reply",
       "creates_work_item": false,
       "answers": "request",
@@ -329,10 +405,10 @@
     },
     {
       "id": "decision",
-      "direction": "任一序列 +1 → +2",
-      "receiver_action": "拍板",
-      "focus": "背景、已有的决定和结论、选项和代价、每个选项要做的不可逆的动作、没有列入的选项、约束的出处、建议、可逆性和默认动作、冻结的动作、已发生的偏向性工作、执行方、定下以后研究员要做的事；用来签字的写明签的是哪条研究任务的哪一步；退回研究任务的写明退到哪一步、为什么、哪几步不重做",
-      "not_write": "详细过程",
+      "direction": "The coordinator of any team → the researcher",
+      "receiver_action": "Settle it",
+      "focus": "The background, what was decided and concluded before, the options and their costs, the irreversible actions of each option, the options not listed, where the constraints come from, the recommendation, whether it can be undone and the default action, the actions on hold until decided, the work already done for one option, who carries it out, what the researcher has to do once it is decided; one that asks for a signature says which step of which project task is signed",
+      "not_write": "The detailed process",
       "kind": "request",
       "creates_work_item": true,
       "template": "decision.md"
@@ -341,203 +417,203 @@
   "relations": [
     {
       "id": "assign",
-      "from_rank": "p1",
-      "to_rank": "p0",
+      "from_rank": "coordinator",
+      "to_rank": "task",
       "same_sequence": true,
-      "accept_confirmation": "不需要：承接方先交方案，发出方确认方案就是开工"
+      "accept_confirmation": "Not needed: the receiver hands in a plan first, and work starts when the sender agrees to the plan"
     },
     {
       "id": "cross",
-      "from_rank": "p1",
-      "to_rank": "p1",
+      "from_rank": "coordinator",
+      "to_rank": "coordinator",
       "same_sequence": false,
-      "accept_confirmation": "需要"
+      "accept_confirmation": "Needed"
     }
   ],
   "relation_matrix": [
     {
-      "item": "目标、验收标准、资源和期限、继承的决策、交付要求",
-      "assign": "定",
-      "cross": "定"
+      "item": "Goals, acceptance criteria, resources and deadline, inherited decisions, what to deliver",
+      "assign": "Settled",
+      "cross": "Settled"
     },
     {
-      "item": "授权与边界",
-      "assign": "定：哪些事可以自己定、哪些要上报",
-      "cross": "不定，由对方自己定"
+      "item": "Authority and limits",
+      "assign": "Settled: what it may settle by itself, and what it has to report",
+      "cross": "Not settled, the other side settles it"
     },
     {
-      "item": "本序列标准",
-      "assign": "定",
-      "cross": "不定，对方用自己的标准"
+      "item": "Standards of this team",
+      "assign": "Settled",
+      "cross": "Not settled, the other side uses its own standards"
     },
     {
-      "item": "方法",
-      "assign": "不定：承接方写成方案，发出方确认以后才执行",
-      "cross": "不定"
+      "item": "Method",
+      "assign": "Not settled: the receiver writes it as a plan and carries it out only once the sender agrees",
+      "cross": "Not settled"
     },
     {
-      "item": "接单确认",
-      "assign": "不需要：确认方案就是开工",
-      "cross": "需要"
+      "item": "Confirming that it is taken on",
+      "assign": "Not needed: agreeing to the plan is the start of the work",
+      "cross": "Needed"
     },
     {
-      "item": "工作项",
-      "assign": "建（同序列需求）",
-      "cross": "建（跨序列需求）"
+      "item": "Work item",
+      "assign": "Created (Same-team request)",
+      "cross": "Created (Cross-team request)"
     },
     {
-      "item": "谁可以发",
-      "assign": "本序列 +1",
-      "cross": "本序列 +1"
+      "item": "Who may send it",
+      "assign": "The coordinator of the team",
+      "cross": "The coordinator of the team"
     }
   ],
   "handoff_rules": [
-    "跨序列的任务包，接收方一律是对方序列的 +1。+0 需要别的序列配合时，写进交给 +1 的{pkg:delivery}，由本序列 +1 发跨序列的{pkg:request}。跨序列的{pkg:request}由发起方自己上传，再交路由（项目管理 +0）：它对照账本查重复和冲突，请书记员登记，把工作项 ID 回给发起方，发起方再直接委托承接方 +1。之后的接单、澄清、答复、交付和验收，两个 +1 带着工作项 ID 直接往来，不经入口。改范围、改成功标准、改冻结项不在往来里谈定，写{pkg:decision}。",
-    "项目管理会话分发的是信息，不替各序列写任务包；入口自己写的包只有两种：研究员要对外材料时给运营 +1 的{pkg:request}，组织规则变更的{pkg:decision}。这两种也交路由一次，由路由请书记员登记、转给对方。由额外信息引出的新任务，经 +2 决定后由路由转给对应序列的 +1。账本写入、开工预检这类操作只记在工作项里。导师的意见由入口照抄原话交路由，不登记成工作项；路由用【{msg:assign}】请运营 +1 写导师意见对照，不带工作项 ID，运营把它挂在相关的研究任务下面；对照写好以后，路由把原话和对照的链接转给相关序列的 +1，并告诉入口。没开运营 +1 的项目不写对照，路由把原话直接转给相关的 +1。",
-    "建文档谁都能做，走流程的四类工作项只由书记员写。包、研究任务单、交付包、每一步的产出文档和支撑它们的过程文档，会话用 `docs.py` 传进飞书、修订，回执记下作者，替别的会话起草和修订也可以；让文档生效（填进字段、确认节点）由书记员做，建工作项、回滚节点、归档、加评论也归书记员。研究员待办由提出的会话用 `todo.py` 写，不经书记员。被新版换下的字段文档不用删，书记员填字段时脚本把它挂到新版下面；确实要删的文档记成研究员待办，由研究员在网页上删。",
-    "要研究员定或确认的事，都给他一个读得到背景的飞书链接，对话里每件事只写一行。用来签字的，不可逆的，改范围、成功标准、冻结项或组织规则的，定下以后要研究员亲手做的，写{pkg:decision}；其余要他挑或点头的事写简版决策，一事一份，照模板写，传到知识库的{node:brief}节点，不建工作项，不进决策队列。研究员的回答写回同一份文档；定了以后别的会话还要照着做、或者以后还要回头查的，升级成决策项，其余只留在文档里。",
-    "约束某个序列的规则，不经由这个序列转交。比如“评测协议只读”约束的是工程，应由算法 +1 直接发{pkg:request}给基础设施 +1。"
+    "A package to another team always goes to the coordinator of that team. When a task session needs the help of another team, it writes that into the {pkg:delivery} to its coordinator, and the coordinator sends the cross-team {pkg:request}. The one that raises a cross-team {pkg:request} uploads it itself and then hands it to the router (PMO task session): the router searches the ledger for duplicates and conflicts, asks the scribe to register it and returns the work item ID, and the one that raised it then assigns it directly to the coordinator that is to take it on. From there on the two coordinators deal with each other directly, with the work item ID, not through the entry: taking it on, clarifying, answering, delivering and accepting. A change of the scope, of the success criteria or of a frozen item is not settled in this exchange but written as a {pkg:decision}.",
+    "The PMO sessions pass information on and write no package for another team. The entry writes one kind of package itself, the {pkg:decision} for a change of the rules of the organisation, and hands it to the router, which asks the scribe to register it. A new direction goes to Product-coordinator, or to the coordinator the researcher names, who talks it over and opens the task. Operations such as writing the ledger and the precheck before work starts are recorded only in the work item. The entry copies the opinions of the advisor as they are and gives them to the router, and they are not registered as work items; the router hands the words to Comms-coordinator with an 【{msg:crossref}】, without a work item ID, for it to write the cross-reference, and Comms puts it into “Working notes” of the related project task; when it is written, the router passes the words and the link of the cross-reference on to the coordinator of the teams concerned and tells the entry. A project without a Comms-coordinator has no cross-reference, and the router passes the words straight on to the coordinator concerned.",
+    "Any session may make a document, and only the scribe writes the four types of work items with a flow. Sessions use `docs.py` to upload to Feishu, and to revise, packages, charters, deliveries, the output documents of each step and the working notes that support them; the receipt records the author, and drafting or revising for another session is fine; making a document count (filling it into a field, confirming a node) is up to the scribe, and so are creating work items, rolling back nodes, archiving and commenting. The session that raises a researcher to-do writes it with `todo.py`, without the scribe. A field document that a new version has replaced need not be deleted: when the scribe fills in the field, the script hangs it under the new version; a document that really has to go is recorded as a researcher to-do, and the researcher deletes it on the web page.",
+    "Whatever the researcher has to decide or confirm reaches them as a link to a Feishu document that has the background; in the conversation each matter takes one line. What they sign, what cannot be undone, what changes the scope, the success criteria, what is frozen or the organization's rules, and what they carry out by hand once it is decided goes into a {pkg:decision}. Anything else they have to pick or nod at goes into a quick decision, one for each matter, written from the template. `docs.py brief` puts it under “{task_node:decisions}” of the project task that `source_task` in its data file names. It is no work item and not in the decision queue. The researcher's answer is written into the same document. One that other sessions go by later, or that somebody will look up again, is promoted and registered as a {wi:decision}; the others stay in their document.",
+    "A rule that constrains a team is not passed on through that team. For example, “the eval protocol is read-only” constrains Engineering, so Alg-coordinator sends the {pkg:request} directly to Infra-coordinator."
   ],
   "package_routes": [
     {
       "pkg": "request",
       "rel": "assign",
-      "from": "本序列 +1",
-      "to": "本序列 +0",
-      "via": "委托（建工作项；承接方先交方案，+1 确认以后执行）"
+      "from": "The coordinator of the team",
+      "to": "The task session of the team",
+      "via": "An assignment (creates a work item; the receiver hands in a plan first and carries it out once the coordinator has agreed)"
     },
     {
       "pkg": "request",
       "rel": "cross",
-      "from": "本序列 +1",
-      "to": "其他序列 +1",
-      "via": "发起方上传，路由查重、登记后，发起方直接委托"
+      "from": "The coordinator of the team",
+      "to": "The coordinator of another team",
+      "via": "The one that raises it uploads it, the router searches for duplicates and has it registered, and then the one that raised it assigns it directly"
     },
     {
       "pkg": "delivery",
       "rel": "assign",
-      "from": "本序列 +0",
-      "to": "本序列 +1",
-      "via": "交付"
+      "from": "The task session of the team",
+      "to": "The coordinator of the team",
+      "via": "Delivery"
     },
     {
       "pkg": "delivery",
       "rel": "cross",
-      "from": "承接方 +1",
-      "to": "发起方 +1",
-      "via": "交付"
+      "from": "The coordinator that took it on",
+      "to": "The coordinator that raised it",
+      "via": "Delivery"
     },
     {
       "pkg": "decision",
       "rel": null,
-      "from": "任一序列 +1",
-      "to": "研究员",
-      "via": "发出方上传、书记员登记后交路由，路由转告入口（决策队列）"
+      "from": "The coordinator of any team",
+      "to": "The researcher",
+      "via": "The sender uploads it, the scribe registers it, then it goes to the router, which tells the entry (decision queue)"
     }
   ],
   "entry": {
-    "role": "pmo-p1",
+    "role": "pmo-coordinator",
     "router": "pmo-router",
     "scribe": "pmo-scribe",
-    "queue_cadence": "只在两个时刻推给研究员：决策登记进决策队列时提一次，紧急程度为“插队”的这一轮可以问研究员一次；研究员在入口会话主动来谈、有待决定或等研究员执行的决策时，列出全部清单。其余时候不推，研究员问起时照实回答",
-    "focus_rule": "平时找项目管理 +1；急事和要深谈的事，研究员直接点开其余序列中任一个 +1 的会话交代，也可以和研究任务当前这一步验收方的 +1 深谈。谈定的事由这个 +1 写成{pkg:decision}、自己上传，书记员建成决策工作项，填上决定内容后确认“决定”节点，再告诉路由。没写进账本的决定不算数。"
+    "queue_cadence": "It is brought to the researcher at two moments only: a decision is mentioned once when it is registered into the decision queue, and one whose urgency is “{data:values.jump}” may be asked about once in this turn; when the researcher comes to talk in the entry session and there are decisions to be decided or waiting for them to carry out, the whole list is given. At other times nothing is brought up, and when the researcher asks, the answer is what is really there",
+    "focus_rule": "The researcher goes straight to the session whose work it is, as `CLAUDE.md` lists them, and comes to PMO-coordinator to see how things stand. What they settle with a coordinator, that coordinator writes as a {pkg:decision} and uploads. The scribe registers it, fills in what was decided and confirms “Decide”, and the coordinator tells the router. A decision that is not in the ledger does not count."
   },
   "routing": [
     {
       "id": "R1",
-      "when": "带工作项 ID 或会话名的信息",
-      "test": "ID 存在，工作项未关闭",
+      "when": "Information with a work item ID or a session name",
+      "test": "The ID exists and the work item is not closed",
       "action": "comment_and_resume",
-      "detail": "把原话转给负责会话接着做，只加抬头；该序列的 +1 正被研究员直接用着的，留言给它。要在工作项上留痕的，请书记员加评论",
+      "detail": "Pass the words as they are to the session responsible, which goes on with them, adding only a heading; when the coordinator of that team is in use by the researcher, leave it a message. When a trace is needed on the work item, ask the scribe to add a comment to it",
       "mechanical": "yes"
     },
     {
       "id": "R2",
-      "when": "没带 ID 的补充信息",
-      "test": "按工作项名称、字段和状态包只匹配到一项进行中的工作",
+      "when": "Additional information without an ID",
+      "test": "The name of exactly one work item under way says the same thing. When the names do not settle it, the status blocks do",
       "action": "comment_and_resume",
-      "detail": "同 R1，并在转发时写明匹配依据",
+      "detail": "As in R1, and state in the message on what basis it was matched",
       "mechanical": "partial"
     },
     {
       "id": "R3",
-      "when": "没带 ID 的补充信息",
-      "test": "匹配到多项，或一项也没有",
+      "when": "Additional information without an ID",
+      "test": "Several work items match, or none does",
       "action": "escalate",
-      "detail": "路由问入口一次，入口问研究员；不猜",
+      "detail": "The router asks the entry once, and the entry asks the researcher; no guessing",
       "mechanical": "yes"
     },
     {
       "id": "R4",
-      "when": "新任务",
-      "test": "无",
-      "action": "escalate_new_task",
-      "detail": "告诉入口；研究员拍板后，路由转给对应序列的 +1，由它开研究任务或发{pkg:request}",
+      "when": "A new task",
+      "test": "None",
+      "action": "forward_new_task",
+      "detail": "Pass it to Product-coordinator, or to the coordinator the researcher named. That coordinator talks it over with the researcher, sorts it and opens the task. Do not ask the entry whose it is. A weekly report or other material for outside goes to Comms-coordinator, who opens a general task for it",
       "mechanical": "yes"
     },
     {
       "id": "R5",
-      "when": "需要人拍板的事",
-      "test": "无",
+      "when": "Something a person has to settle",
+      "test": "None",
       "action": "queue_decision",
-      "detail": "要拍板的那个 +1 写成{pkg:decision}，自己上传，请书记员建决策工作项：默认动作写了选项的登记时就照它执行，其余停在“待决定”；路由都转告入口",
+      "detail": "The coordinator that needs it settled writes a {pkg:decision}, uploads it itself and asks the scribe to create the decision work item: one whose default action names an option is carried out by it as it is registered, and the others stay at “To decide”; the router tells the entry of all of them",
       "mechanical": "yes"
     },
     {
       "id": "R6",
-      "when": "研究员当面定下的事",
-      "test": "{pkg:decision}的渠道是“研究员主动发起”，“决定”一节写了决定内容",
+      "when": "What the researcher settled face to face",
+      "test": "The channel of the {pkg:decision} is “Started by the researcher”, and it has the decision text",
       "action": "record_decision",
-      "detail": "{pkg:decision}由谈的那个 +1 自己上传，请书记员建决策工作项、填决定内容、确认“决定”节点，再告诉路由；路由通知受影响工作项的负责会话",
+      "detail": "The coordinator that talked uploads the {pkg:decision} itself, asks the scribe to create the decision work item, fill in the decision text and confirm the node “Decide”, and then tells the router; the router notifies the sessions responsible for the affected work items",
       "mechanical": "yes"
     },
     {
       "id": "R7",
-      "when": "各序列交来的包",
-      "test": "按包类型和关系",
+      "when": "A package a team hands in",
+      "test": "By the kind of package and the relation",
       "action": "forward_package",
-      "detail": "跨序列的{pkg:request}由路由查重、请书记员登记；{pkg:decision}登记后转告入口；别的照包的流向，不经路由",
+      "detail": "For a cross-team {pkg:request} the router searches for duplicates and asks the scribe to register it; a {pkg:decision} is passed on to the entry once it is registered; everything else goes the way of its package, not through the router",
       "mechanical": "yes"
     }
   ],
   "limits": {
-    "p1": 1,
-    "p0": 5,
-    "pmo-p1": 1,
+    "coordinator": 1,
+    "task": 5,
+    "pmo-coordinator": 1,
     "pmo-router": 1,
     "pmo-scribe": 1
   },
-  "limits_note": "指这个角色最多开几个会话，入口和书记员各只能有一条认领。",
+  "limits_note": "How many sessions this role may have at most; the entry and the scribe can have only one claim each.",
   "dispatch": {
     "enforcement": "norm",
     "assign": [
       {
         "from": "pmo-router",
-        "to": "p1",
+        "to": "coordinator",
         "scope": "other_sequences",
-        "note": "研究员的话由入口交路由，路由转给各序列 +1"
+        "note": "The entry gives the words of the researcher to the router, which passes them on to the coordinator of each team"
       },
       {
-        "from": "pmo-p1",
+        "from": "pmo-coordinator",
         "to": "pmo-router",
-        "note": "入口把研究员的话交给路由"
+        "note": "The entry hands the words of the researcher to the router"
       },
       {
         "from": "pmo-router",
         "to": "pmo-scribe"
       },
       {
-        "from": "p1",
-        "to": "p0",
+        "from": "coordinator",
+        "to": "task",
         "scope": "same_sequence"
       }
     ],
     "direct": [
       {
-        "from": "p1",
-        "to": "p1",
+        "from": "coordinator",
+        "to": "coordinator",
         "scope": "other_sequences",
-        "note": "跨序列需求：先交路由查重、登记"
+        "note": "A cross-team request goes to the router first, which searches for duplicates and has it registered"
       }
     ],
     "kinds": {
@@ -569,85 +645,90 @@
       "decide": {
         "along": "assign",
         "reverse": true,
-        "how": "沿委托的边反向：各序列 +1 发给路由，路由转给入口"
+        "how": "Against the direction of the assignment: the coordinator of each team sends to the router, and the router passes on to the entry"
+      },
+      "crossref": {
+        "from": "pmo-router",
+        "to": "comms-coordinator",
+        "how": "From the router to Comms-coordinator only: the advisor's words, with no work item ID"
       },
       "notice": {}
     },
     "report_to": "dispatcher",
     "resume": "prefer_owner_session",
-    "note": "派发图：assign 是谁委托谁，report 沿委托的边反向交付。入口只和研究员、路由往来：研究员的话由入口记下原话、写好转述交给路由，路由转给各序列的 +1；各序列的进展、交付和需拍板发给路由，路由只把里程碑和要研究员定的事交给入口。跨序列需求由发起方 +1 交路由查重、登记，拿到工作项 ID 后直接委托承接方 +1，接单、答复、交付、验收都在两个 +1 之间直接往来；同序列的活由 +1 写下发关系的需求包委托给 +0，+0 先交方案，不再往下派。登记请求谁都可以直接发给书记员，通知不限。委托是给对方的会话发消息。派发图是规范：hook 只提醒、记日志，不拦截。"
+    "note": "The dispatch graph: assign says who assigns to whom, and report delivers against the direction of the assignment. The researcher goes straight to the session whose work it is. The entry is the board: words of the researcher that others have to know go to the router in one file, and work of another line goes to its coordinator with `notify.py handoff`, which writes to the inbox of that session. Progress, deliveries and what needs a decision go to the router, which passes on to the entry only milestones and what waits for the researcher. For a cross-team request, the coordinator that raises it has the router search for duplicates and register it, and with the work item ID it then assigns it directly to the coordinator that is to take it on; taking it on, answers, delivery and acceptance go directly between the two coordinators; work inside a team is assigned by the coordinator to a task session with a request package of the relation Assigned, the task session hands in a plan first, may use subagents for the work it has in hand, and does not pass the work on to another session. “Build” of a project task goes to a task session with an 【Assignment】 of that task and without a plan. Anyone may send a registration request directly to the scribe, and notices go to anyone. To assign is to send a message to the other session. The dispatch graph is a rule: the hook only reminds and logs, it stops nothing."
   },
   "naming": {
-    "session": "<简写>-p1",
-    "session_p0": "<简写>-p0-<工作项 ID>",
+    "session": "<abbreviation>-coordinator",
+    "session_task": "<abbreviation>-<short name of the task>",
     "fixed_sessions": {
-      "pmo-p1": "PMO-p1",
-      "pmo-router": "PMO-p0-router",
-      "pmo-scribe": "PMO-p0-ledger"
+      "pmo-coordinator": "PMO-coordinator",
+      "pmo-router": "PMO-router",
+      "pmo-scribe": "PMO-ledger"
     },
-    "tag": "[<简写>+<职级>]",
-    "work_item": "<包名>（<作者会话名>）：<任务名>",
-    "main_doc": "工作项 <工作项 ID>｜<包名>（<作者会话名>）：<任务名>",
-    "reply_doc": "<答复包名>（<作者会话名>）：<同一个任务名>",
-    "draft": ".solo-lab/packages/drafts/<序列>/YYYYMMDD-<包名>-<简称>.md",
-    "task_doc": "工作项 <工作项 ID>｜研究任务单：<任务名>",
-    "process_doc": "过程文档（<首次上传的会话名>）：<标题>",
-    "field_doc": "<字段>（<作者会话名>，第 <N> 版）：<标题>"
+    "tag": "[<session name>]",
+    "draft": ".solo-lab/packages/drafts/<team>/YYYYMMDD-<name of the package>-<short name>.md"
   },
   "docs_tree": {
-    "space": "每个项目建一个独立的知识空间",
     "nodes": [
-      "research_task",
-      "same_seq",
-      "cross_request",
-      "decision",
-      "brief",
-      "todo",
-      "report",
+      "project_task",
+      "constraints",
+      "api_docs",
+      "releases",
       "lessons",
+      "todo",
       "archive"
     ],
-    "per_sequence": [
-      "same_seq",
-      "archive"
+    "standing": [
+      "constraints",
+      "api_docs",
+      "releases"
     ],
-    "placement": [
-      {
-        "what": "research_task",
-        "parent": "研究任务节点；各步的产出文档挂在研究任务单下面"
+    "task_nodes": [
+      "requirements",
+      "spec",
+      "plan",
+      "decisions",
+      "handoff",
+      "process",
+      "results"
+    ],
+    "task_placement": {
+      "package": {
+        "request": "handoff",
+        "delivery": "handoff",
+        "decision": "decisions"
       },
-      {
-        "what": "request:assign",
-        "parent": "同序列需求节点下的本序列节点"
+      "brief": "decisions",
+      "field": {
+        "requirements_doc": "requirements",
+        "context_doc": "requirements",
+        "spec_doc": "spec",
+        "code_spec": "spec",
+        "eval_protocol": "spec",
+        "experiment_plan": "plan",
+        "code_plan": "plan",
+        "code_tasks": "plan",
+        "code_review": "handoff",
+        "delivery_link": "results",
+        "conclusion_doc": "results"
       },
-      {
-        "what": "delivery",
-        "parent": "它答复的那份主文档"
-      },
-      {
-        "what": "request:cross",
-        "parent": "跨序列需求节点"
-      },
-      {
-        "what": "decision",
-        "parent": "决策节点"
-      },
-      {
-        "what": "todo",
-        "parent": "研究员待办节点，放的是每条的背景文档，解决以后不移动"
+      "page": {
+        "default": "process",
+        "report": "results",
+        "handover": "handoff"
       }
-    ],
-    "brief": "要研究员挑或点头、又不用写{pkg:decision}的事写成简版决策，一事一份，放在{node:brief}节点下，不建工作项，不进决策队列；研究员的回答写回同一份文档，定了以后升级的才登记成{wi:decision}工作项",
-    "lessons": "跨研究任务的踩坑经验放在{node:lessons}节点下：待审、否决各一份，各序列审过的各一份“<序列名>经验库”，节点自己的文档是脚本生成的索引；条目由 `docs.py lesson` 写，研究员明确说“通过”才进经验库，不建工作项",
-    "uploader": "pmo-scribe",
-    "archive": "归档时，把主文档的整棵子树移到归档节点下对应的序列，再确认“归档”节点；移动的是原节点，文档身份和链接都不变",
-    "granularity": "{pkg:request}按验收标准划分，不按运行次数划分；每次运行靠运行 ID 记录"
+    },
+    "brief": "What the researcher has to pick or nod at, when it takes no {pkg:decision}, goes into a quick decision, one for each matter, under “{task_node:decisions}” of the project task it names. It is no work item and not in the decision queue. The researcher's answer is written into the same document. Only one that is promoted afterwards is registered as a {wi:decision}: its {pkg:decision} goes under the same node, and the quick decision stays where it is.",
+    "lessons": "What one project task learned and the others can use goes under {node:lessons}: “{lesson:waiting}” and “{lesson:rejected}”, and for each team that has one “<team> lessons”. The document of the node itself is an index that a script writes. `docs.py lesson` writes the entries. One goes in only after the researcher has said so, and none is a work item.",
+    "archive": "When a project task is archived, its main document moves under {node:archive} with everything below it. The nodes themselves are moved, so every link stays. Requests and decisions are in the nodes of their task: archiving one of them moves nothing.",
+    "granularity": "One {pkg:request} covers one set of acceptance criteria, not one run. Runs are told apart by their run IDs."
   },
   "feishu": {
     "work_items": [
       {
-        "id": "research_task",
-        "main_doc": "研究任务单",
+        "id": "project_task",
+        "main_doc": "The charter",
         "packages": [],
         "replies": [],
         "created_by": "pmo-scribe"
@@ -691,47 +772,47 @@
       },
       {
         "id": "todo",
-        "main_doc": "研究员待办的背景文档",
+        "main_doc": "The background doc of the researcher to-do",
         "packages": [],
         "replies": [],
-        "created_by": "提出的会话（todo.py）"
+        "created_by": "The session that raises it (todo.py)"
       }
     ],
-    "structure_note": "有哪些流程、节点怎么排、每一步的验收方和必填项、有哪些字段，都以飞书空间为准：`space.py snapshot` 读成 .solo-lab/feishu/space.json，推进时脚本现读节点。脚本按含义处理的类型、字段、角色和状态列在 orgspec/contract.json。",
-    "date_rule": "日期字段写目标日期的 UTC 中午",
-    "value_rule": "命令行写字段值都传字符串：日期传毫秒时间戳的字符串，数字传数字的字符串",
-    "mql_rule": "MQL 用带引号的 heredoc 传入；结果在 data.<分组>[].moql_field_list 里，工作项 ID 是 {key: work_item_id, value: {long_value}}",
-    "type_arg_rule": "workitem 命令的 --work-item-type 接受 api_name、type_key 和中文名",
+    "structure_note": "Which flows there are, how their nodes are ordered, who accepts each step and what it requires, and which fields there are: for all this the Feishu space decides. `space.py snapshot` reads it into .solo-lab/feishu/space.json, and when a task moves on, the scripts read the nodes fresh. The types, fields, roles and states that the scripts handle by meaning are listed in orgspec/contract.json.",
+    "date_rule": "A date field takes noon UTC of the target day",
+    "value_rule": "On the command line every field value is passed as a string: a date as the string of a millisecond timestamp, a number as the string of the number",
+    "mql_rule": "Pass MQL in through a quoted heredoc; the result is in data.<group>[].moql_field_list, and the work item ID is {key: work_item_id, value: {long_value}}",
     "system_states": [
-      "已终止"
+      "closed",
+      "systemEnded"
     ],
-    "system_states_note": "每个流程都自带“已终止”：删不掉，终止不算一步，命令行也没有终止工作项的命令，要研究员在网页上做。视图默认不显示已终止的工作项，MQL 不会自动排除，查询要显式排除。"
+    "system_states_note": "system_states has the identifiers of the built-in state “terminated”: closed is the one of the four types with a flow, systemEnded that of researcher to-dos; what they are called now comes from the space snapshot. Every flow comes with it: it cannot be deleted, terminating does not count as a step, and no command terminates a work item, the researcher has to do it on the web page. Views do not show terminated work items by default; MQL does not leave them out by itself, so a query has to exclude them explicitly."
   },
   "plugin_decisions": [
-    "项目管理 +1 是入口，决策队列由它交给研究员：一条决策登记进队列时提一次，紧急程度为“插队”的，登记那一轮可以问研究员一次；研究员在入口会话主动来谈、有待决定或等研究员执行的决策时，推一次全部清单，不管之前推没推过；其余时候不推，研究员问起时照实回答。依据：研究员 2026-11-01 定下的入口方向，2026-11-15 定下推送时机。",
-    "书记员接各序列的会话和路由的登记请求，只登记请求方自己写、自己上传的草稿。原因：委托下发的需求之前要先有工作项 ID，请求方直接找书记员登记最快。",
-    "建文档谁都能做，让它生效归书记员：包、研究任务单、交付包、每一步的产出文档和支撑它们的过程文档，会话用 `docs.py` 上传、修订，回执记下每一版是谁传的，替别的会话起草和修订也可以；走流程的四类工作项，它们的字段、评论、节点和归档只由书记员写（`workitem.py`），签字以后的冻结核对照旧。字段文档出了新版，书记员填字段时脚本把旧版和它的过程文档挂到新版下面，不用删。别的会话不直接给这四类工作项加评论；往项目知识库写只经 `docs.py`，哪个会话都不直接用 lark-cli 写知识库；飞书消息只有入口发；飞书邮件谁都不发、邮箱规则谁都不改，草稿可以存，要发告诉研究员；别的飞书写操作用 lark-cli 直接写，身份照规则带 `--as`。确实要删的文档记成研究员待办，由研究员在网页上删。依据：研究员 2026-11-21 定文档由写它的会话上传、工作项只由书记员写，2026-11-26 放开成谁都能建文档、生效仍归书记员，2026-12-01 定 hook 只拦写知识库、发消息、发邮件和改邮箱规则，别的飞书写操作放开。",
-    "研究员可以直接找其余序列的 +1 交代，不必都经过入口；谈定的事仍写成决策包，由那个 +1 上传、请书记员登记，再告诉路由。依据：研究员 2026-11-02 定。",
-    "会话池（研究员 2026-11-03 起采用）：各角色是研究员看得见的桌面会话，委托、交付、登记都发消息；书记员的写权只认唯一的那条认领；派发时带 name、在共享工作区里切分支或 stash 按硬规则拒绝，其余派发规则是规范加审计。",
-    "决策队列里紧急程度为“插队”的排在前面，其余按登记时间从早到晚；“渠道”写“研究员主动发起”的，登记后直接确认“决定”节点。",
-    "取消送审，改由测量把关：先冻结 Eval Set 和阈值，正式分数只由质量序列跑出，结论对照签过字的阈值。依据：研究员 2026-11-11 定。",
-    "四类工作项都用节点流程，退回一律是回滚节点并写原因。卡住不是状态，工作项上也没有记它的字段：卡在哪、等谁，写在研究任务的状态包和消息里，状态包由路由维护。依据：研究员 2026-11-11 定节点流程和回滚；2026-12-17 定卡住的事不记在工作项上，替换 2026-11-11 定的两个阻塞字段。",
-    "七个序列都保留；运营写给研究员以外的读者看的材料。周报、月报由研究员对入口说一句触发，不设定时任务。依据：研究员 2026-11-12 定。运营另给导师的每封来信写对照，见下面“外联序列改名运营”那一条。",
-    "流程、表单和字段清单不写在规则里，运行时读空间；脚本按含义处理的槽位写在 orgspec/contract.json，每个项目的对应关系记在 .solo-lab/feishu/ids.json。",
-    "被其他 agent 会话叫醒的轮次，池会话都不向研究员提问，只有路由把一条插队的决策转告入口的那一轮，入口可以在收尾里问一次：其余收尾里的提问由 hook 去掉，AskUserQuestion 一律拒绝。依据：研究员 2026-11-15 定。",
-    "有选项要研究员挑、定下以后又要他亲手做的事（整理数据、挂 API、维护沙箱、开 Docker、调设置这类）是决策：决策包包头“执行方”写这条决策定下以后由谁执行，“研究员”或者执行它的会话名，多半是发出方；“研究员要做的事”写要研究员亲手做的事，没有写“无”，执行方是研究员时不能是“无”，执行方是会话时写“无”。执行方写会话的，只收各序列的 +1、入口和路由；要下级干的活，由 +1 用需求包委托。只要有一个选项要研究员亲手做，执行方就写“研究员”；研究员选了不用他动手的选项，书记员确认“决定”时用 `workitem.py confirm --executor <会话名>` 把执行方改成那个会话。每条决策走三步：待决定、待执行、归档（已执行）。研究员定了，书记员就确认“决定”这一步，并通知执行方；执行方是会话的，照决定执行完马上请书记员归档，执行方是研究员的，他说做完了才归档。入口主动给研究员的内容只有决策（给主文档的飞书链接，执行方和要研究员亲手做的事一并写上）、要他确认的事（给简版决策的飞书链接）和里程碑三类。依据：研究员 2026-11-16 定，2026-11-20、2026-11-23 改。",
-    "只要研究员动一下手、没有选项要他挑的事（恢复集群连接、下载数据、连 VPN、跑一条只有他能跑的命令这类）不写决策包，记成研究员待办（`todo.py add`，写清要他做什么、为什么、做完怎么算数）：它是飞书项目里的一类工作项，走状态流，每条配一份背景文档和一条指给研究员的飞书任务，由提出的会话直接建，不经书记员。研究员在飞书任务里打勾，或者在对话里说做完了、不用做了，都算解决：入口或提出的会话运行 `todo.py done`，两边一起标完成，原话记成评论；他只打了勾的，入口对账（`todo.py sync`）时更新飞书项目，通知提出的会话核对。提醒研究员有任务要做是入口的事，飞书不推送。建错的、不做了的工作项脚本归档不了，这是对的，不改流程也不去推节点，同样记成研究员待办请他在网页上终止。有两个以上的选项要他挑，或者做了以后不好撤回的，是决策。研究员待办和补位请求不算决策，入口跟在决策清单后面列给研究员。依据：研究员 2026-11-20 定清单，2026-11-26、27 定成飞书项目的工作项配飞书任务、提醒归入口。",
-    "交给研究员定的决策包和研究任务单，默认给飞书文档的链接，不给本地文件，他在文档上批注；他明确要本地文件或者要在对话里直接说的照做。研究员说批完了，入口用 `lark-cli drive +list-comments --url <主文档链接> --solved-status all --as user` 把批注读出来，连同批注挂的原文交路由转给作者。批注只是讨论的一种方式，不跟踪处理状态，修订不看批注。依据：研究员 2026-11-20 定。",
-    "要研究员定或确认的事，都给他一个读得到背景的飞书链接，对话里每件事只写一行。要从头留痕到账本的写决策包；其余要他挑或点头的事写简版决策（`docs.py brief`），一事一份，照模板写，放在知识库的“简版决策”节点下，不建工作项，不进决策队列，没有默认动作，等研究员定。研究员的回答由入口写回同一份文档。每份都写明建议升不升级，他说了算，没说照作者的建议：升级的由脚本生成决策包、登记成已决定的决策项，飞书项目里只留以后还要查的决定。依据：研究员 2026-11-23 定。",
-    "跨序列需求的委托经路由，之后直连：发起方 +1 把跨序列的需求包自己上传，交路由（项目管理 +0），路由对照账本查重复和冲突、请书记员登记，发起方拿到工作项 ID 后直接委托承接方 +1；接单、澄清、答复、交付和验收由两个 +1 带着工作项 ID 直接往来，登记请求各自发给书记员，书记员把跨序列需求的回执另发一份给路由。路由维护跨序列协调记录，往来里出现改范围、改标准、改冻结项的内容，两个序列的说法对不上，或者某条需求过了期限没有动静，报给入口；入口不再转手跨序列的内容。改范围、改成功标准、改冻结项仍然只走决策包。依据：研究员 2026-11-20 定，替换同一天“跨序列交流经入口传话”的做法。",
-    "入口只和研究员对话，路由是枢纽：研究员的话由入口记成一份文件（原话加转述）交给路由一次，路由对着账本判断归哪条工作项、该给哪些会话，原样转发，只加抬头；各序列的进展、交付和要拍板的事发给路由，路由维护研究任务的状态包，只把路由分工里“给入口”那一条列的几种消息和一类异常交给入口。里程碑指四种事：研究任务走完一步，跨序列需求验收，出现要研究员动手的事，某条工作项过了截止时间。入口不留直接发给序列 +1 的路，急事研究员直接点开那个 +1 的会话谈。原因：入口压缩上下文丢的是和研究员的对话；路由的状态都在账本、派发日志和状态包里，压缩以后读得回来。依据：研究员 2026-11-21 定。",
-    "同序列需求只有下发一种：本序列 +1 把要 +0 做的事写成下发关系的需求包，登记成工作项，承接的 +0 先交方案，+1 确认以后它在方案的范围内自己判断，超出方案的回到 +1。+0 不再把活往下派，交给 +0 的活都有工作项。补 +0 之前先看要派的活和在途的 +0 有没有改同一批文件。依据：研究员 2026-12-17 定，替换 2026-11-20、2026-11-21 定的下发和执行两种关系。",
-    "产品、算法和运营序列开池时默认只开 +1：它们的活是一条连续的思考，拆给几个会话，交接丢掉的信息比隔离省下的多。有能整块交出去、先交方案再做的活时，+1 补 +0，写下发的需求委托；补位照旧由 +1 记请求、提启动卡，研究员点了才开。任务文件里写了 pool.later 的项目照任务文件。依据：研究员 2026-11-20 定。",
-    "带着“研究员在用”标记的会话，每次回复研究员都在末尾说明四件事：现在是研究员在用，别的会话发来的任务只进收件箱、不会叫起它，这个状态什么时候自动解除，说哪句话马上解除。标记在它空闲满 30 分钟时解除；研究员到别的会话说话、而它正空着时也解除。解除时收件箱里还有没读的留言，由路由叫起它。原因：这个标记研究员在界面上看不到，他离开那个会话到入口推进时，后面的流转就压在它的收件箱里。依据：研究员 2026-11-27 定。",
-    "命令被拦下时不提升会话的权限模式：不论是 hook 拦的还是 Auto 模式拦的，会话把完整命令记成研究员待办，同时在对话里请研究员做，由他亲手跑；决策包的选项里不列“把这个会话改成更宽的权限模式”。原因：会话按权限模式分两类，bypass 是一类，其余是另一类，两类之间的消息双向被扣，桌面端弹不出审批框，默认 5 分钟后丢弃；会话池里只要有一个会话单独切到 bypass，它和其余会话之间的消息就都不通。研究员自己要切时，会话当场说明这个后果，要它做的事请研究员在它的窗口里直接说，做完切回去。发消息得到“未送达”时不连续重发，报给上级。依据：研究员 2026-11-20 定。",
-    "不可逆事项清单是插件的 orgspec/irreversible.json，随 .solo-lab/org/org.md 生成：九类，每一类写包括什么、对应哪几条判据，是写决策包和判断可逆性的依据；数据一类收窄到任务文件登记的受保护路径。清单里的事要先有研究员批准、所选选项里列了它的决策再做；一件事可逆不可逆由决策包的作者按判据判断，清单是必须写不可逆的下限。决策待定期间，包里“冻结的动作”谁都不做；待定的决策记在本地决策状态 `.claude/state/gates.json`，由账本脚本维护。hook 不拦清单里的命令，也不按待定决策冻结：命令的权限照会话自己的权限检查，这几条规矩靠各会话照规则办和包检查。可逆的决策包头默认动作写了选项的，书记员登记时接着按它确认“决定”，决定内容以“登记即执行：”开头，执行方照办，入口告诉研究员一次；研究员说要推翻，回滚到待决定，从此等他定。默认动作写“等研究员”的决策一直等研究员，不提醒截止。包头的回复期限只作参考。修订决策用 docs.py revise 原位换掉主文档开头，版本号加一，不推给研究员。依据：研究员 2026-11-16 定，2026-11-18 改成 hook 不拦，2026-12-18 改成可逆的决策登记即执行。",
-    "各序列只设 +1 和 +0 两级，不设中间一级；路由和书记员是项目管理的固定角色。中间那一级原来做的事落进流程和模板：方法由承接的 +0 写成方案，+1 在同序列需求的“定方案”这一步确认；资源上限内的转向记在交付包的“和方案的出入”里。原因：试用时两天 1475 条消息里经过中间那一级的占 46%，它的每个会话最多带 2 个 +0，分层隔离上下文的作用没用上。依据：研究员 2026-11-21 定。",
-    "以前定过什么、得出过什么结论，用 `ledger.py settled` 查：研究员定了的决策和有结论的研究任务，每条一行，是清单；点到的几条各出一张卡片，决策的卡片是它的决策包“认知层”“背景”的原文、工作项上的“决定内容”、没选的选项和后来有没有被取代，研究任务的卡片是它的字段和结论文档“结论”一节的原文；卡片末尾是原文链接。决策包有一节“已有的决定和结论”，由这条命令把范围、清单和挑中的卡片写进去，不手写；脚本只摆出原文，不判断以前的决定对这次的影响，影响由作者写在“建议”里，只引有卡片的。一条决策取代旧决策的，写在包头“取代的决策”，书记员确认“决定”时脚本在旧决策的“决定内容”末尾记一行。原因：只列结论没头没尾，把上下文全放进去又太长，清单加卡片让研究员看得到有哪些、读得到前提。依据：研究员 2026-11-21 定。",
-    "外联序列改名运营（标识 comms，简写 Comms）。导师的话不登记成工作项：入口和记研究员的话一样照抄原话、写好转述，文件第一行写“说话人：导师”，交给路由；路由委托运营 +1 写导师意见对照，委托消息不带工作项 ID。运营 +1 照抄原话，拆出要点，列出相关的工作项和事实原句，写出冲突和缺口，用 `docs.py page` 挂在最相关的那条研究任务的主文档下面，把链接告诉路由；空间里还没有研究任务时先存在本地，路由看到研究任务的登记回执时提醒它挂上去。路由把原话和对照的链接转给相关序列的 +1，并告诉入口；入口不解析导师的话，不拆事项。对照只摆事实，一封来信只写一遍；以前的对照和对导师的承诺，到研究任务下面挂的对照里查。没开运营 +1 的项目不写对照，路由把原话直接转给相关的 +1。论文的章节、阶段报告这类长材料，运营 +1 定提纲和对齐表，写一条下发需求交给 +0 起草，+0 的方案按节分，写完一节交一节。原因：对着账本找出处的事交给入口和产品顺带做，会挤占入口和研究员对话的上下文，分走产品在实验设计上的注意力；写给导师的材料本来就要读这些账本。账本只留有人填、有人看的结构，导师的话不另设一类工作项。依据：研究员 2026-11-28 定运营写对照，2026-12-17 定导师的话不登记成工作项，改成原话加对照。"
+    "PMO-coordinator is the entry and brings the decision queue to the researcher: a decision is mentioned once when it is registered into the queue, and one whose urgency is “Jump the queue” may be asked about once in the turn of the registration; when the researcher comes to talk in the entry session and there are decisions to be decided or waiting for them to carry out, the whole list is given once, whether or not it was given before; at other times nothing is brought up, and when the researcher asks, the answer is what is really there. Basis: the direction of the entry, set by the researcher on 2026-11-01, and the moments, set on 2026-11-15.",
+    "The scribe takes the registration requests of the sessions of the teams and of the router, and registers only drafts that the one that asks wrote and uploaded itself. Reason: an assigned request needs a work item ID before it is assigned, and going straight to the scribe is the fastest way to register it.",
+    "Any session may make a document, and making it count is up to the scribe: sessions use `docs.py` to upload and revise packages, charters, deliveries, the output documents of each step and the working notes that support them, the receipt records who uploaded each version, and drafting or revising for another session is fine; the fields, comments, nodes and archiving of the four types of work items with a flow are written only by the scribe (`workitem.py`), and the checks of what a signature froze stay as they are. When a field document has a new version, the script hangs the old one and its working notes under the new one as the scribe fills in the field, and nothing need be deleted. Other sessions do not comment on these four types of work items directly; the knowledge base of the project is written only through `docs.py`, and no session writes it directly with lark-cli; only the entry sends Feishu messages; nobody sends Feishu mail and nobody changes the mail rules, a draft may be saved, and when it is to be sent, tell the researcher; every other Feishu write goes directly through lark-cli, with `--as` for the identity the rules name. A document that really has to go is recorded as a researcher to-do, and the researcher deletes it on the web page. Basis: on 2026-11-21 the researcher settled that the session that writes a document uploads it and that only the scribe writes work items; on 2026-11-26 this was opened up so that anyone may make a document while making it count stays with the scribe; on 2026-12-01 that the hook stops only writes to the knowledge base, messages, mail and changes of the mail rules, and other Feishu writes are open.",
+    "The researcher may go straight to the coordinator of any other team and need not go through the entry each time; what is settled there is still written as a decision package, which that coordinator uploads and asks the scribe to register, and then tells the router. Basis: the researcher, 2026-11-02.",
+    "The session pool (in use since 2026-11-03, by the researcher): each role is a desktop session the researcher can see, and work is assigned, delivered and registered by message; for work of its own a session may use subagents, and no role of the pool is started as one; the right of the scribe to write goes by its one and only claim; starting an agent with a name, and switching the branch or stashing in the shared working tree, are refused as hard rules, and the other rules of dispatch are conventions with an audit.",
+    "In the decision queue, decisions whose urgency is “Jump the queue” come first and the others in the order of their registration; for one whose “Channel” is “Started by the researcher”, the node “Decide” is confirmed right after the registration.",
+    "Sending conclusions to review is abolished, and the measurement is the gate instead: the Eval Set and the thresholds are frozen first, only the Quality team runs official scores, and a conclusion is held against the signed thresholds. That is about conclusions. What was made is held against its spec by Quality-coordinator. Basis: the researcher, 2026-11-11.",
+    "All four types of work items use node flows, and going back always means rolling back the node, with the reason. Being stuck is no state, and the work item has no field for it either: where it is stuck and on whom it waits is written in the status block of the project task and in messages, and the router keeps the status block. Basis: the researcher settled node flows and rolling back on 2026-11-11, and on 2026-12-17 that being stuck is not recorded on the work item, in place of the two blocking fields settled on 2026-11-11.",
+    "All seven teams stay. Comms writes the material for readers other than the researcher. A weekly or monthly report starts when the researcher asks for it, at Comms-coordinator or at the entry, which hands it over, and Comms-coordinator opens a general task for it. Nothing runs on a schedule. Decided by the researcher on 2026-11-12, and the general task on 2026-12-23. Comms also writes a cross-reference for each letter of the advisor, see “The outreach team is renamed Comms” below.",
+    "Flows, forms and the list of fields are not in the rules but read from the space at run time; the slots that the scripts handle by meaning are in orgspec/contract.json, and what they map to in each project is recorded in .solo-lab/feishu/ids.json.",
+    "In a turn that another agent session woke, no session of the pool asks the researcher anything; only in the turn in which the router passes on a decision that jumps the queue may the entry ask once at the end: the hook takes out any other question at the end of a turn, and AskUserQuestion is always refused. Basis: the researcher, 2026-11-15.",
+    "What has options for the researcher to pick from, and has to be done by their own hands afterwards, is a decision. `executor` in its data file says who carries it out: `researcher`, or the name of a session, which is a coordinator, the entry or the router, mostly the one who sends it. What a task session is to do, the coordinator hands down with a {pkg:request}. As soon as one option needs the researcher's own hands, `executor` is `researcher` and `researcher_action` says what they do. With a session there, `researcher_action` is `null`. When they pick an option that needs nothing from them, the scribe confirms “Decide” with `workitem.py confirm --executor <session>`, which puts that session there. A decision goes through three steps: to decide, to carry out, archived. Once the researcher has decided, the scribe confirms “Decide” and tells whoever carries it out. A session carries it out and has it archived at once; when it is the researcher, it is archived after they say that it is done. The entry brings the researcher three things unasked: decisions, with the link of the main document, who carries them out and what the researcher does by hand; what they only have to confirm, with the link of the {page_kind:brief}; and milestones. Decided by the researcher on 2026-11-16, changed on 2026-11-20 and 2026-11-23.",
+    "Something the researcher only has to do by hand, with no options to choose from (restoring the connection to the cluster, downloading data, connecting a VPN, running a command only they can run, and the like), is not written as a decision package but recorded as a researcher to-do (`todo.py add`, stating what to do, why, and how to tell that it is done): it is a type of work item in the Feishu project with a state flow, each one with a background doc and a Feishu task assigned to the researcher, and the session that raises it creates it directly, without the scribe. Whether the researcher ticks it in Feishu tasks or says in the conversation that it is done or not needed any more, it counts as resolved: the entry or the session that raised it runs `todo.py done`, which marks both sides as done and records the words as a comment; when the researcher only ticked it, the entry updates the Feishu project in its sync (`todo.py sync`) and notifies the session that raised it to check. Reminding the researcher of tasks is up to the entry, and Feishu sends no reminders. A script cannot archive a work item that was created by mistake or is no longer done, and that is right: do not change the flow and do not push nodes, but record a researcher to-do as well, asking them to terminate it on the web page. When there are two or more options for them to choose from, or it is hard to take back once done, it is a decision. Researcher to-dos and refill requests are no decisions; the entry lists them for the researcher after the decisions. Basis: the researcher settled the list on 2026-11-20, and on 2026-11-26 and 27 made it a work item of the Feishu project with a Feishu task, with reminding left to the entry.",
+    "Decision packages and charters the researcher has to settle are given by default as links to the Feishu documents, not as local files, and the researcher comments on the document; when they explicitly want a local file or want to say it in the conversation, do so. When the researcher says that the comments are done, the entry reads them with `lark-cli drive +list-comments --url <link of the main document> --solved-status all --as user` and gives them, with the passages they hang on, to the router for the author. Comments are only one way of discussing: nobody tracks whether they were handled, and a revision does not go by them. Basis: the researcher, 2026-11-20.",
+    "Whatever the researcher has to settle or confirm comes with a Feishu link where they can read the background, and takes only one line in the conversation. What has to leave a trace all the way to the ledger is written as a decision package; everything else they have to pick or approve is written as a quick decision (`docs.py brief`), one document for each matter, by the template, in “Decisions” of its project task, without a work item, not in the decision queue, with no default action, waiting for the researcher. The entry writes the answer of the researcher back into the same document. Each one states whether it suggests a promotion to a decision; the researcher has the say, and when they say nothing, the suggestion of the author holds: for one that is promoted, the script makes a decision package and it is registered as a decision that is made already, so the Feishu project keeps only decisions that will be looked up again. Basis: the researcher, 2026-11-23.",
+    "The assignment of a cross-team request goes through the router, and from there on directly: the coordinator that raises it uploads the cross-team request package itself and gives it to the router (PMO task session), the router searches the ledger for duplicates and conflicts and asks the scribe to register it, and with the work item ID the one that raised it assigns it directly to the coordinator that is to take it on; the two coordinators take on, clarify, answer, deliver and accept directly between them, with the work item ID, each sends its own registration requests to the scribe, and the scribe also sends the receipts of a cross-team request to the router. The router keeps the cross-team record, and reports to the entry when an exchange touches a change of the scope, of the criteria or of a frozen item, when the accounts of two teams do not agree, or when a request is past its deadline with nothing happening; the entry no longer passes on what goes between teams. A change of the scope, of the success criteria or of a frozen item still goes only through a decision package. Basis: the researcher, 2026-11-20, in place of the practice of the same day that “exchanges between teams go through the entry”.",
+    "The entry is a board and the router is the hub. The researcher goes straight to the session whose work it is. The entry reads the ledger, the status blocks, the decision queue and the session pool to say how far things are, what waits for the researcher and who has a thing in hand, and hands work of another line to its session with `notify.py handoff`. Words of the researcher that others have to know go to the router in one file, the words first and a restatement after them. The router finds the work item and the sessions they are for and passes them on as they are, with a header line. Progress, deliveries and what needs a decision go to the router, which keeps the status block of the project task and passes on to the entry only the messages its role lists. A milestone is one of three things: a project task is through a step, a cross-team request is accepted, or something needs the researcher to act. Asked how things stand, the entry also names the requests that have been open longest (`ledger.py query open` and `cross`). Why the two are apart: what the entry loses in a compaction is the conversation with the researcher, and the state of the router is in the ledger, the dispatch log and the status blocks, where it can be read again. Decided by the researcher on 2026-11-21, and changed on 2026-12-23: the entry was the only session they talked to.",
+    "A same-team request has only one relation, Assigned: the coordinator of the team writes what a task session has to do as a request package of the relation Assigned and has it registered as a work item; the task session that takes it on hands in a plan first, judges by itself within the plan once the coordinator has agreed, and goes back to the coordinator with anything beyond the plan. A task session does not pass work on to another session and may use subagents for the work it has in hand, and whatever is given to a task session has a work item. The plan is for these requests alone: “Build” of a project task goes to a task session with an 【Assignment】 of the task itself. When work goes to a task session at all, instead of waiting for the coordinator, is in the role file of the coordinator: four cases, settled by the researcher on 2026-12-26. Before refilling a task session, look whether the work to assign and the task sessions under way change the same files. Basis: the researcher, 2026-12-17, in place of the two relations, assigning and executing, settled on 2026-11-20 and 2026-11-21.",
+    "The pool opens with the coordinator of every team, the router and the scribe, and with no task session: one coordinator with subagents does most work faster than two sessions with a handover between them. A task session is opened for the task that needs one, by a start card that the researcher clicks in the session of the coordinator, and it takes the next task when it is done. A team has at most five, which balances what the researcher needs against how much they can attend to. Basis: the researcher, 2026-12-26.",
+    "A session marked “in use by the researcher” says four things at the end of every reply to the researcher: that it is in use by the researcher now, that tasks from other sessions go only into its inbox and do not wake it, when this state ends by itself, and which sentence ends it at once. The mark ends when the session has been idle for 30 minutes; it also ends when the researcher speaks in another session while this one is idle. When there are unread messages in the inbox as it ends, the router wakes the session. Reason: the researcher cannot see this mark on the screen, and when they leave the session and move things on at the entry, whatever follows is held up in its inbox. Basis: the researcher, 2026-11-27.",
+    "When a command is stopped, the permission mode of the session is not raised: whether the hook or the auto mode stopped it, the session records the full command as a researcher to-do and at the same time asks the researcher in the conversation, who runs it by hand; the options of a decision package never include “switch this session to a wider permission mode”. Reason: sessions fall into two classes by permission mode, bypass is one and all others are the other, messages between the two classes are held in both directions, no approval box can come up in the desktop app, and after 5 minutes by default they are dropped; as soon as one session of the pool alone switches to bypass, no message gets through between it and the others. When the researcher wants to switch themselves, the session states this consequence on the spot, and asks them to say what it is to do directly in its window and to switch back afterwards. When a message comes back as “not delivered”, do not send it again and again but report it to the level above. Basis: the researcher, 2026-11-20.",
+    "The list of irreversible actions is orgspec/irreversible.json of the plugin and is rendered into .solo-lab/org/org.md: nine categories, each with what it covers and which criteria it falls under, as the basis for writing decision packages and judging whether a thing can be undone; the category on data is narrowed to the protected paths registered in the task file. What is on the list is done only once the researcher has approved a decision that covers it: in an ordinary decision the option they picked lists it; a decision that only asks to approve or not covers what the documents under approval list. Whether a thing can be undone is judged by the author of the decision package by the criteria, and the list is the minimum that has to be called irreversible. While a decision is open, nobody does what its package puts under “On hold until decided”; open decisions are recorded in the local decision state `.claude/state/gates.json`, which the ledger scripts keep. The hook stops no command on the list and freezes nothing for an open decision: commands go by the permission check of the session itself, every session keeps to these rules by itself, and the check of the data file looks at the package. For a reversible decision whose data file names an option under `default`, the scribe goes on to confirm “Decide” by it as it registers the decision, the decision text begins with “Decided at registration:”, the one that carries it out goes ahead, and the entry tells the researcher once; when the researcher wants to overturn it, it is rolled back to To decide and from then on waits for them. A decision whose `default` is `wait` always waits for the researcher, without a reminder of a deadline. `wanted_by` is only for information. To revise a decision, change those two files and use docs.py revise, which replaces the beginning of the main document in place; the script counts the version, and it is not brought to the researcher. Basis: the researcher, 2026-11-16; changed on 2026-11-18 so that the hook stops nothing, and on 2026-12-18 so that a reversible decision is carried out as it is registered.",
+    "Each team has only two ranks, coordinator and task session, with none in between; the router and the scribe are fixed roles of PMO. What the middle rank used to do went into the flow and the templates: the task session that takes a request on writes the method as a plan, and the coordinator agrees to it at the step “Agree on plan” of a same-team request; a change of direction within the limit on resources is recorded under “Changes to the plan” of the delivery. Reason: in the trial, 46% of 1475 messages in two days went through that middle rank, each of its sessions had at most 2 task sessions, and nothing was gained from isolating contexts by layers. Basis: the researcher, 2026-11-21.",
+    "What was decided before and which conclusions were reached is looked up with `ledger.py settled`: the decisions the researcher has made and the project tasks with a conclusion, one line each, are the list; the ones you name get a card each: the card of a decision has “Decision text” of the work item, the options not chosen and whether it was superseded later, the card of a project task has its fields; the link to the original is at the end of a card, and nothing is quoted from the document. A decision package has a section “Already settled”, into which this command writes the scope, the list and the chosen cards, not by hand; the script only sets out what was decided before and does not judge what that means for this decision, which the author writes in “Recommendation”, quoting only decisions that have a card. When a decision supersedes an old one, that is written under `supersedes` in the data file; when the scribe confirms “Decide”, the script records it in the SoloLab data of the old decision, the list and the cards then say by which decision it was superseded, and “Decision text” of the old decision is not touched. Reason: conclusions alone have neither head nor tail, and the whole context is too long; a list with cards lets the researcher see what there is and read the premises. Basis: the researcher, 2026-11-21.",
+    "The outreach team is renamed Comms (identifier comms, abbreviation Comms). The words of the advisor are not registered as a work item: the entry copies them as it does those of the researcher, writes the restatement, puts “Speaker: advisor” on the first line of the file, and gives it to the router; the router hands the words to Comms-coordinator with an 【Advisor cross-reference】, without a work item ID, for it to write the cross-reference. Comms-coordinator copies the words, splits them into points, lists the related work items and the sentences that state the facts, writes down conflicts and gaps, puts it with `docs.py page` into “Working notes” of the project task it bears on most, and gives the link to the router; while the space has no project task yet, it is kept locally, and the router reminds Comms to hang it there when it sees the registration receipt of a project task. The router passes the words and the link of the cross-reference on to the coordinator of the teams concerned and tells the entry; the entry does not analyse the words of the advisor and does not split them into items. A cross-reference only sets out facts and is written only once for each letter; earlier cross-references and promises to the advisor are found in the cross-references under the project tasks. A project without a Comms-coordinator has no cross-reference, and the router passes the words straight on to the coordinator concerned. For long material, such as a chapter of a paper or a report on a stage, Comms-coordinator settles the outline and the alignment table and writes an assigned request for a task session to draft it; the plan of the task session divides the work by section, and each section is handed in as it is finished. Reason: left to the entry and Product on the side, finding what a matter refers to in the ledger crowds the context in which the entry talks with the researcher and takes the attention of Product away from the design of experiments; material for the advisor needs a reading of the same ledger anyway. The ledger keeps only structures that somebody fills in and somebody reads, so the words of the advisor get no type of work item of their own. Basis: the researcher settled on 2026-11-28 that Comms writes the cross-reference, and on 2026-12-17 that the words of the advisor are not registered as a work item but become the words with a cross-reference."
   ]
 }

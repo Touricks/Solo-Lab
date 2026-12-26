@@ -18,11 +18,11 @@ The hook also:
   researcher anything (guard.py takes the question out of the wrap-up and denies
   AskUserQuestion), and in the report of a session it opened, not to pass on that
   the session waits on the researcher. The entry writes one line of status at
-  most; when the turn is the first 【需拍板】 addressed to it for a decision that
+  most; when the turn is the first 【Decision needed】 addressed to it for a decision that
   went into the decision queue (1.1.0: the router carries it on once the scribe
   has registered it; its receipt in .solo-lab/packages/sent/ says type decision and queue
   true), it mentions that decision this once, and may ask about it in the wrap-up
-  when it jumps the queue (urgent: ask_ok is set to its ID). One its 默认动作
+  when it jumps the queue (urgent: ask_ok is set to its ID). One its default action
   settled as it was registered (1.2.0: the receipt's decided_by is
   pool.AT_REGISTRATION) is mentioned as carried out, with how the researcher
   overturns it, and never asked about. The mention is
@@ -41,31 +41,33 @@ The hook also:
   this hook only reads it): every pool session gets one line a turn with what the
   decisions still waiting freeze (1.0.4). No hook stops those actions (1.0.6): the
   line and the rules are what keeps them, and the line says so. No decision expires
-  (1.2.0): one its 默认动作 settles is decided as it is registered, any other waits
+  (1.2.0): one its default action settles is decided as it is registered, any other waits
   for the researcher, and nobody is reminded of how long;
 - turns the researcher's opening line in a new top-level session
-  ("认领 <+1 角色>（会话名 …）", also after <system-reminder> blocks) into a claim
+  ("claim <coordinator role> (session name …)", also after <system-reminder> blocks) into a claim
   and injects the role text;
 - marks the session busy and records its permission mode;
 - recognises a message header at the start of one of the first lines of the
-  message (inside the app's wrapper, 【委托 #ID】A → B …), records it in
+  message (inside the app's wrapper, 【Assignment #ID】A → B …), records it in
   .claude/logs/dispatch.jsonl (its time is the receipt; wrapped says whether it came
   inside the app's wrapper, which route.py audit counts), makes the receiver the
-  work item's owner on 【委托】 addressed to it, and adds reminders where the
-  message breaks the dispatch norms; a +0 work name (Alg-p0-2101) stands for the
-  claim that owns that work item;
-- tells a +1 that is handed a 跨序列需求 (【委托】 for a work item whose receipt
+  work item's owner on 【Assignment】 addressed to it, and adds reminders where the
+  message breaks the dispatch norms; a task session's work name (Alg-google-auth) stands for the
+  claim that owns that work item. The work item in hand, which the hint after a
+  compaction goes by, is the one an 【Assignment】 or a 【Go ahead】 names, or the
+  general task the scribe writes about (1.3.0; the router gets copies, and holds none);
+- tells a coordinator that is handed a cross-team request (【Assignment】 for a work item whose receipt
   in .solo-lab/packages/sent/ says type cross_request) to take it on before it works on
-  it: the three items the scribe's confirmation needs, whom to tell once the
+  it: what to ask the scribe for, whom to tell once the
   receipt is back, how to send it back, and the section of its role file (1.1.8);
 - reads .solo-lab/inbox/<session name>.jsonl (and .solo-lab/inbox/<role>.jsonl for one-session roles)
   and adds one line saying who this session is;
-- in a turn the researcher started in a session that carries the 研究员在用 flag,
+- in a turn the researcher started in a session that carries the flag “in use by the researcher”,
   tells it to end its reply with the line `notify.py focus note` prints (1.1.6);
-- takes the 研究员在用 flag off the other sessions it no longer holds for
+- takes the flag “in use by the researcher” off the other sessions it no longer holds for
   (pool.focus_over: idle for 30 minutes, or idle while the researcher types here),
   and has those with messages unread woken: the router is told to, the entry and a
-  +1 are told to ask the router (1.1.6).
+  coordinator are told to ask the router (1.1.6).
 What a turn adds comes before the inbox and counts against the same context
 budget, pool.CONTEXT_LIMIT: all the hook injects in a turn, the blank lines
 between its paragraphs included, counted as Claude Code counts it (pool.units;
@@ -101,10 +103,10 @@ def take_unread(path):
 describe = pool.inbox_line
 
 
-UNSEEN = "%s还有 %d 条消息没看，下一轮对话时显示。"
-SHOWN = "%s有 %d 条消息，%s："
-MORE = "\n（另有 %d 条，下一轮显示）"
-CUT = "……（全文在 .solo-lab/inbox/%s，id %s）"
+UNSEEN = "%s: %d more messages unread, shown in the next turn."
+SHOWN = "%s: %d messages, %s:"
+MORE = "\n(%d more, shown in the next turn)"
+CUT = "… (the whole text is in .solo-lab/inbox/%s, id %s)"
 CUT_ROOM = 400                        # a message is not cut to less than this: it waits for the next turn
 
 
@@ -149,51 +151,50 @@ def inbox_text(sources, used, budget=pool.CONTEXT_LIMIT, counts_only=False):
     return parts, marks
 
 
-INBOX = "先处理再回答研究员"
+INBOX = "see to them before you answer the researcher"
 # What a turn adds before the inbox; see pool.turn_origin.
-ENTRY_WOKEN = ("本轮由其他 agent 会话叫醒%s，研究员多半不在。面向研究员最多写一行状态：不提问，不标“等研究员回答”，"
-               "不复述已经登记过的决策；收尾里的提问会被 hook 去掉。")
-POOL_WOKEN = "本轮由其他 agent 会话叫醒%s：不向研究员提问，要拍板的事照规则写进包里；收尾里的提问会被 hook 去掉。"
-QUEUED = "本轮有待定决策 #%s 转到你这里：在这一行状态里提一次，写事项、选项一句话、执行方、要研究员亲手做的事（包头写了的话）和主文档链接，不超过 3 行。"
-URGENT = "它是插队的：本轮可以在收尾里问研究员一次。"
-# 1.2.0 (D1): a decision its 默认动作 settled as it was registered is carried out already; the researcher hears of it
+ENTRY_WOKEN = ("Another agent session woke this turn%s, and the researcher is probably away. Write at most one line of status for the researcher: ask nothing, do not mark it as “waiting for the researcher's answer”, "
+               "and do not repeat decisions that are registered already; the hook takes out a question at the end of the turn.")
+POOL_WOKEN = "Another agent session woke this turn%s: ask the researcher nothing, and write what has to be decided into a package, by the rules; the hook takes out a question at the end of the turn."
+QUEUED = " Still to be decided, and passed on to you in this turn: #%s. Mention it once in this status, in no more than 3 lines, with the matter, the options in one sentence, who carries it out, what the researcher has to do by hand (when `researcher_action` has something) and the link of the main document."
+URGENT = " It jumps the queue: you may ask the researcher once at the end of this turn."
+# 1.2.0 (D1): a decision its default action settled as it was registered is carried out already; the researcher hears of it
 # once and may overturn it by saying so (the entry hands his words to the router, which has it rolled back)
-EXECUTED = ("本轮转来的决策 %s 登记时已按默认动作执行：在这一行状态里提一次，写事项、执行的选项、撤销成本（主文档里写着）、执行方和主文档链接，"
-            "再写一句研究员想推翻直接说，不超过 3 行；不问研究员。")
-URGENT_AMONG = "其中 #%s 是插队的：本轮可以在收尾里问研究员一次。"
+EXECUTED = (" Carried out by default at registration, and passed on to you in this turn: decision %s. Mention it once in this status, with the matter, the option carried out, what undoing it costs (it is in the main document), who carries it out and the link of the main document, "
+            "and add that the researcher only has to say so to overturn it, in no more than 3 lines; do not ask the researcher.")
+URGENT_AMONG = " Of these, marked to jump the queue: #%s. You may ask the researcher once at the end of this turn."
 # The app reports a session this one opened from the wrap-up as the model wrote it, before guard.py
 # took the question out (seen 2026-11-15).
-SIDE_REPORT = "回报里说它在等研究员、带着提问的，不转告研究员：被其他 agent 会话叫醒的轮次，它收尾里的提问已被 hook 去掉。"
-FIRST_TALK = "研究员来谈了。"           # no earlier message of theirs on record, in a new session or one from before 1.0.3
-BACK_AFTER = "研究员隔了 %d 分钟回来。"
-LIST_DUE = ("先回答研究员，再跑 python3.12 -I .claude/solo-lab/bin/ledger.py query queue，"
-            "把待决定的决策和等研究员执行的决策附在末尾，每条一行：状态、事项、紧急程度、回复期限、执行方、要研究员亲手做的事、链接，"
-            "改过版的在事项后面写版本号；同一条命令列出的研究员待办和 pool.py show 里的补位请求一起列，它们不算决策：研究员待办写事项、谁提的和飞书任务的链接，"
-            "列着“已打勾，等对账”的先跑 todo.py sync 再列，补位请求写明启动卡在哪个会话里。都没有就不附。")
+SIDE_REPORT = " When a report says that its session waits for the researcher, with a question, do not pass that on to the researcher: in a turn that another agent session woke, the hook has taken the question out."
+FIRST_TALK = "The researcher has come to talk. "           # no earlier message of theirs on record, in a new session or one from before 1.0.3
+BACK_AFTER = "The researcher is back after %d minutes. "
+LIST_DUE = ("Answer the researcher first, then run python3.12 -I .claude/solo-lab/bin/ledger.py query queue "
+            "and add the decisions to be decided, and those that wait for the researcher to carry them out, at the end, one line each: the state, the matter, the urgency, the day it is wanted by, who carries it out, what the researcher has to do by hand, the link, "
+            "with the version after the matter when it was revised. List with them the researcher to-dos of the same command and the refill requests of pool.py show, which are no decisions: for a to-do the matter, who raised it and the link of its Feishu task "
+            "(when the output has \"Ticked, and waiting for the sync …\", run todo.py sync first), for a refill request the session that has the start card. When there is nothing of all this, add nothing.")
 # 1.1.6: a session the researcher is using says so at the end of every reply to him. The line is notify.py's, with
 # the clock and the count of that moment: the hook runs before the turn, the reply comes at its end.
-FOCUS_NOTE = ("本会话带着“研究员在用”的标记，研究员看不到它。回复研究员之前运行 python3.12 -I .claude/solo-lab/bin/notify.py focus note，"
-              "把它打印的那一行原样放在回复的最后，标记在的每一轮都带。研究员说“%s”：运行 notify.py focus close，照它的输出回复。"
-              % "”或“".join(pool.FOCUS_OFF))
+FOCUS_NOTE = ("This session is marked “in use by the researcher”, and the researcher cannot see it. Before you answer the researcher, run python3.12 -I .claude/solo-lab/bin/notify.py focus note "
+              "and put the line it prints at the end of your reply, complete and in their language, in every turn while the mark is on. When the researcher says “%s”, run notify.py focus close and reply by its output.")
 # 1.1.6: a flag is over once its session has been idle for 30 minutes, or is idle while the researcher types in
 # another session. What waited in its inbox waits for a turn: the router gives it one.
-WAKE = "%s 的“研究员在用”已解除（%s），它的收件箱里有 %d 条没读，没人叫起它就一直压着：现在给它发一条【通知】，请它处理收件箱里的留言。"
-WAKE_VIA = "%s 的“研究员在用”已解除（%s），它的收件箱里有 %d 条没读，没人叫起它就一直压着：这一轮给路由 %s 发一条【通知】，请它叫起 %s。"
+RETITLE = "You work as %s from now on: write that name in documents, in messages and in “by”. Before anything else set the title of this session to “%s” with the session tool set_session_title (session_id self)."
+WAKE = "“In use by the researcher” is lifted from %s (%s), and its inbox has %d messages unread, which wait until somebody wakes it: send it a 【%s】 now and ask it to see to the messages in its inbox."
+WAKE_VIA = "“In use by the researcher” is lifted from %s (%s), and its inbox has %d messages unread, which wait until somebody wakes it: in this turn, send the router %s a 【%s】 and ask it to wake %s."
 SOURCE_SHOWN = 80                     # characters of the sender's title shown
-# 1.1.8: a +1 takes a 跨序列需求 on before it works on it. Its role text says so in one line and keeps the steps
+# 1.1.8: a coordinator takes a cross-team request on before it works on it. Its role text says so in one line and keeps the steps
 # under a heading that is not injected; the hook says them in the turn such a request is handed to it.
 CROSS_TYPE = "cross_request"          # the contract's type, as a registration receipt names it
-CROSS_SECTION = "跨序列需求"            # the heading in a +1's role file (setup_core.CROSS)
-CROSS_ASSIGNED = ("#%(id)s 是跨序列需求，先接单再做：给%(scribe)s发【%(request)s】，写“确认节点：#%(id)s，由 %(me)s 提出”"
-                  "和三项必填（需求复述、承接范围、截止时间）；拿到【%(receipt)s】后用【%(notice)s #%(id)s】把这三项告诉发来的会话%(sender)s。"
-                  "不接：请书记员“回滚节点：#%(id)s 退回到 提出”并写原因，再告诉发来的会话。已经接过单的不用再接。"
-                  "做之前读 .claude/agents/%(role)s.md 的“%(section)s”一节。")
+CROSS_ASSIGNED = ("#%(id)s is a cross-team request, so take it on before you work on it: send %(scribe)s a 【%(request)s】 that says “Confirm the step: #%(id)s, by %(me)s”"
+                  ", with one sentence when you take it on with a condition, take only some of its items, or found the request to be wrong; once you have the 【%(receipt)s】, tell the session it came from%(sender)s in a 【%(notice)s #%(id)s】, and copy that sentence into it. "
+                  "When you do not take it on: ask the scribe “Roll back: #%(id)s to Raise”, with the reason, then tell the session it came from. When you have taken it on already, do not confirm the step again. "
+                  "Before you do it, read the section “%(section)s” of .claude/agents/%(role)s.md.")
 # The local decision state ledger.py keeps (1.0.4): the decisions still waiting, with what each of them freezes.
 GATES_FILE = "gates.json"
-FROZEN = "待定决策冻结的动作，决策定下以前谁都不做（hook 不拦，要自己守住），选项中立的准备照常做：%s。"
+FROZEN = "Actions that decisions still to be decided have frozen: until the decision, nobody does them (the hook does not stop you, keep to it yourself); preparations that favour no option go on as usual. Actions on hold: %s."
 FROZEN_SHOWN = 700                    # characters of the frozen line at most
-RETURNED = "签字退回，到研究任务 #%s 的签字决策批准为止"
-MORE_FROZEN = "……（全文看 python3.12 -I .claude/solo-lab/bin/ledger.py query queue 列的决策包）"
+RETURNED = "withdrawn by the researcher, frozen until it is approved again on project task #%s"
+MORE_FROZEN = "… (for the whole text see the decision packages that python3.12 -I .claude/solo-lab/bin/ledger.py query queue lists)"
 
 
 def queued_decision(root, item_id):
@@ -215,13 +216,13 @@ def queued_decision(root, item_id):
 
 
 def announced(root, item_id):
-    """Was the entry told about this queued decision already? Only the first 【需拍板 #ID】 the router
+    """Was the entry told about this queued decision already? Only the first 【Decision needed #ID】 the router
     carries to it counts: a later one about the same decision (a reminder, a re-send) is nothing new."""
     return any(r.get("event") == "decision_announced" and str(r.get("id")) == str(item_id) for r in pool.read_events(root))
 
 
 def cross_assigned(root, policy, msg, me):
-    """What a +1 of a sequence is told when a 跨序列需求 is handed to it: msg is a 【委托 #ID】 addressed to me, and
+    """What a coordinator of a sequence is told when a cross-team request is handed to it: msg is a 【Assignment #ID】 addressed to me, and
     the item's registration receipt says it is one. None for any other item and any other session: the entry's
     role file has no such section."""
     mine = policy["agents"].get(me["role"]) or {}
@@ -229,17 +230,24 @@ def cross_assigned(root, policy, msg, me):
         return None
     if pool.registration_receipt(root, msg["id"]).get("type") != CROSS_TYPE:
         return None
-    names, scribe = policy.get("msg") or {}, pool.fixed_name(policy, policy.get("scribe_role"))
+    names, scribe = policy["msg"], pool.fixed_name(policy, policy.get("scribe_role"))
     return CROSS_ASSIGNED % {
-        "id": msg["id"], "me": me["name"], "role": me["role"], "section": CROSS_SECTION,
-        "scribe": "书记员 %s " % scribe if scribe else "书记员",
+        "id": msg["id"], "me": me["name"], "role": me["role"], "section": pool.CROSS,
+        "scribe": "the scribe %s" % scribe if scribe else "the scribe",
         "sender": " %s" % msg["from"] if msg.get("from") else "",
-        "request": names.get("register_request", "register_request"),
-        "receipt": names.get("register_receipt", "register_receipt"), "notice": names.get("notice", "notice")}
+        "request": names["register_request"], "receipt": names["register_receipt"], "notice": names["notice"]}
+
+
+def general_task(root, policy, msg):
+    """The general task that a message of the scribe is about, None for any other message (1.3.0). Its steps change hands with no 【Assignment】:
+    a 【Notice】 of the scribe says whose the step is, and a 【Registration receipt】 answers the coordinator who asked."""
+    if msg["kind"] not in ("notice", "register_receipt") or msg["from"] != pool.fixed_name(policy, policy.get("scribe_role")):
+        return None
+    return next((item for item in msg["ids"] if pool.registration_receipt(root, item).get("flow") == "general"), None)
 
 
 def executed(rec):
-    """Was this decision settled by its 默认动作 as it was registered? A rollback to 待决定 takes decided_by off again."""
+    """Was this decision settled by its default action as it was registered? A rollback to To decide takes decided_by off again."""
     return rec.get("decided_by") == pool.AT_REGISTRATION
 
 
@@ -248,20 +256,20 @@ def woken_text(source, entry, fresh=()):
     decisions the router carried to it in this turn (fresh: (ID, receipt) each), and may ask about
     one that jumps the queue; one carried out as it was registered is mentioned as such, and never asked about.
     The report of a session this one opened may still say it waits on the researcher."""
-    sender = "（来自 %s）" % source[:SOURCE_SHOWN] if source else ""
+    sender = " (from %s)" % source[:SOURCE_SHOWN] if source else ""
     side = SIDE_REPORT if source == pool.FROM_MY_SESSIONS else ""
     if not entry:
         return POOL_WOKEN % sender + side
     text = ENTRY_WOKEN % sender + side
     waiting = [(item, rec) for item, rec in fresh if not executed(rec)]
     if waiting:
-        text += QUEUED % "、#".join(str(item) for item, _ in waiting)
+        text += QUEUED % ", #".join(str(item) for item, _ in waiting)
         urgent = [str(item) for item, rec in waiting if rec.get("urgent") is True]
         if urgent:
-            text += URGENT if len(waiting) == 1 else URGENT_AMONG % "、#".join(urgent)
+            text += URGENT if len(waiting) == 1 else URGENT_AMONG % ", #".join(urgent)
     done = [(item, rec) for item, rec in fresh if executed(rec)]
     if done:
-        text += EXECUTED % "、".join("#%s（选项“%s”）" % (item, rec.get("option") or "包头写的默认动作") for item, rec in done)
+        text += EXECUTED % ", ".join("#%s (option “%s”)" % (item, rec.get("option") or "default") for item, rec in done)
     return text
 
 
@@ -283,7 +291,7 @@ def back_text(prev, at):
 def load_pending(root, key="pending", since="registered_at"):
     """The decisions still waiting in the local decision state (.claude/state/gates.json, which only
     ledger.py writes), by ID, in the order they were registered; {} when there is none or it cannot be read.
-    key="returned", since="returned_at": the signing decisions sent back (退回) whose freeze holds."""
+    key="returned", since="returned_at": the signing decisions sent back whose freeze holds."""
     try:
         with open(os.path.join(pool.state_dir(root), GATES_FILE), encoding="utf-8") as f:
             data = json.load(f)
@@ -297,22 +305,20 @@ def load_pending(root, key="pending", since="registered_at"):
 
 
 def frozen_text(pending, returned=None):
-    """One line: what each decision still waiting freezes, each item as its package wrote it (a category of
-    the list of irreversible actions or a sentence; a command prefix in a state written before 1.0.6). None
-    when nothing is frozen."""
+    """One line: what each decision still waiting freezes, each action as its author wrote it. None when nothing
+    is frozen."""
     rows = []
     for item_id, entry in list((returned or {}).items()) + list(pending.items()):   # holds first: query queue does not list them
         texts = []
-        for f in entry.get("frozen") if isinstance(entry.get("frozen"), list) else []:
-            text = str(f.get("text") or f.get("prefix") or "").strip() if isinstance(f, dict) else ""
-            if text and text not in texts:
+        for text in entry.get("frozen") if isinstance(entry.get("frozen"), list) else []:
+            if isinstance(text, str) and text.strip() and text not in texts:
                 texts.append(text)
         if texts:
-            label = "；".join(x for x in (entry.get("title"), RETURNED % entry.get("task") if entry.get("returned_at") else None) if x)
-            rows.append("#%s%s：%s" % (item_id, "（%s）" % label if label else "", "".join("“%s”" % t for t in texts)))
+            label = "; ".join(x for x in (entry.get("title"), RETURNED % entry.get("task") if entry.get("returned_at") else None) if x)
+            rows.append("#%s%s: %s" % (item_id, " (%s)" % label if label else "", "".join("“%s”" % t for t in texts)))
     if not rows:
         return None
-    text = FROZEN % "；".join(rows)
+    text = FROZEN % "; ".join(rows)
     if len(text) > FROZEN_SHOWN:
         text = text[:FROZEN_SHOWN - len(MORE_FROZEN)] + MORE_FROZEN
     return text
@@ -333,20 +339,20 @@ def pool_prompt(data, policy, root):
         claim, note = pool.opening_permit(root, policy, sid, desk, body)
         if claim:
             pl, _ = pool.load(root)
-            opening = (claim, pl.get("owners"), "已按开局句认领。")
+            opening = (claim, pl.get("owners"), "Claimed by the opening line. ")
             parts.append(None)                       # the role text: filled in last, with what the rest leaves of the budget
             opened = True
         if note:
-            parts.append("认领：" + note)
-    if origin == "researcher" and not opened:        # 1.1.9: his "接回 <会话名>", in any turn, injected as an opening
+            parts.append("The claim: " + note)
+    if origin == "researcher" and not opened:        # 1.1.9: his "take back <session name>", in any turn, injected as an opening
         claim, note = pool.take_back(root, policy, sid, desk, body)
         if claim:
             pl, _ = pool.load(root)
-            opening = (claim, pl.get("owners"), "已按研究员的话接回认领。")
+            opening = (claim, pl.get("owners"), "The claim was taken back, as the researcher said. ")
             parts.append(None)
             opened = True
         if note:
-            parts.append("接回：" + note)
+            parts.append("Taking it back: " + note)
 
     def finish(out):
         """What the hook injects this turn, fitted into the limit (pool.fit_parts; main joins the parts with blank
@@ -362,16 +368,19 @@ def pool_prompt(data, policy, root):
     entry = who.origin == "claim" and who.role == policy.get("entry_role")
     pl, ok = pool.load(root)
     fresh = []                                          # (ID, receipt) of the decisions this message is the first word of
-    # 1.1.0: a decision reaches the entry from the router, as 【需拍板 #ID】, once its +1 has uploaded it and the scribe
-    # has registered it (until then the scribe's 【登记回执】 to the entry was that first word)
+    # 1.1.0: a decision reaches the entry from the router, as 【Decision needed #ID】, once its coordinator has uploaded it and the scribe
+    # has registered it (until then the scribe's 【Registration receipt】 to the entry was that first word)
     if entry and ok and origin == "agent" and msg and msg["kind"] == "decide" and pool.addressed_to(policy, pl, msg, who.claim):
-        # every item the header names: one message may carry several, 【需拍板 #A / #B】
+        waits = load_pending(root)
+        # every item the header names: one message may carry several, 【Decision needed #A / #B】
         for item in msg.get("ids") or [msg.get("id")]:
             rec = queued_decision(root, item)
             # a later receipt for it, or a revision: nothing new for the researcher
             if rec and not announced(root, item) and not rec.get("revisions") and item not in [i for i, _ in fresh]:
-                fresh.append((item, rec))
+                # one that waits was decided by nobody: its data may say that its registration did, written before that failed
+                fresh.append((item, dict(rec, decided_by=None) if str(item) in waits else rec))
     ask_ok = next((item for item, rec in fresh if rec.get("urgent") is True and not executed(rec)), None)
+    told = general_task(root, policy, msg) if msg and who.role != policy.get("router_role") else None      # the router gets a copy of each receipt
     at = pool.now()
     stamp = pool.stamp(at)
 
@@ -389,9 +398,11 @@ def pool_prompt(data, policy, root):
             st["name"] = who.name
         if msg and msg.get("id") and msg["kind"] in ("assign", "resume"):
             st["work_item"] = msg["id"]
+        elif told:
+            st["work_item"] = told
     pool.update_session(root, sid, change)
     if who.origin in ("permit", "pending"):
-        return finish(parts + ["本会话有 %s 的认领许可，还没转正：照开局的说明运行 pool.py claim。" % who.role]), {}
+        return finish(parts + ["This session has a permit to claim %s and is not promoted yet: run pool.py claim, as the opening line says." % who.role]), {}
     if who.origin != "claim":
         return finish(parts), {}
     me = who.claim
@@ -417,10 +428,10 @@ def pool_prompt(data, policy, root):
         if not back:                                # say so when the researcher comes back
             pool.update_session(root, sid, lambda st: st.update({"focus_lapsed": True}))
     elif prev.get("focus_lapsed") and back and me["name"] not in (pl.get("focus") or {}):
-        parts.append("“研究员在用”的标记已经解除（你空闲满 30 分钟，或者研究员去别的会话说话时你正空着）。研究员接着和你谈的话，先重新运行 notify.py focus open --topic '…'。")
+        parts.append("The mark “in use by the researcher” is lifted (you were idle for 30 minutes, or idle while the researcher spoke in another session). When the researcher goes on talking with you, first run notify.py focus open --topic '…' again.")
         pool.update_session(root, sid, lambda st: st.pop("focus_lapsed", None))
     if ok and back and me["name"] in (pl.get("focus") or {}):     # 1.1.6: the researcher is told the state in every reply
-        parts.append(FOCUS_NOTE)
+        parts.append(FOCUS_NOTE % "” or “".join(policy["said"]["focus_off"]))
     if ok:                                          # 1.1.6: a flag that no longer holds is taken off by whoever's turn it is
         hub_name = pool.fixed_name(policy, policy.get("router_role"))
         ended = pool.end_focus(root, policy, me, pool.focus_over(root, policy, pl, me, at, back and not opened))
@@ -434,9 +445,9 @@ def pool_prompt(data, policy, root):
                 waiting = [(n, w) for n, w in sorted(locked_pool.get("wake", {}).items()) if n != me["name"] and not w.get("asked")]
                 for _, w in waiting:
                     w["asked"] = True
-            parts += [WAKE % (n, w.get("why"), w.get("unread") or 0) for n, w in waiting]
+            parts += [WAKE % (n, w.get("why"), w.get("unread") or 0, policy["msg"]["notice"]) for n, w in waiting]
         elif (entry or policy["agents"].get(me["role"], {}).get("rank") == 1) and hub_name:
-            parts += [WAKE_VIA % (n, why, unread, hub_name, n) for n, why, unread in ended if unread]
+            parts += [WAKE_VIA % (n, why, unread, hub_name, policy["msg"]["notice"], n) for n, why, unread in ended if unread]
     if msg and ok:
         msg["from"] = pool.resolve(policy, pl, msg["from"]) if msg.get("from") else None
         mine = pool.addressed_to(policy, pl, msg, me)
@@ -452,15 +463,21 @@ def pool_prompt(data, policy, root):
         if taken:
             with pool.locked(root) as locked_pool:
                 locked_pool["owners"][msg["id"]] = me["name"]
+                if pool.is_work_name(msg.get("to")):         # its name from now on, on Feishu and in the sidebar
+                    locked_pool["names"][msg["id"]] = msg["to"]
+                    renamed = pool.called(me) != msg["to"]       # opened for this task, it has the title already
+                    me = locked_pool["claims"][me["name"]] = dict(locked_pool["claims"][me["name"]], works_as=msg["to"])
+                    if renamed:
+                        parts.append(RETITLE % (msg["to"], pool.title_of(root, me)))
         if hits:
-            parts.append("这条消息有几处和规范对不上（只提醒，不拦）：\n" + "\n".join("- " + h for h in hits))
+            parts.append("In some points this message does not go with the rules (a reminder only, nothing is held back):\n" + "\n".join("- " + h for h in hits))
         first = cross_assigned(root, policy, msg, me) if taken else None
         if first:                                   # 1.1.8: a request from another sequence is taken on first
             parts.append(first)
     frozen = frozen_text(pending, load_pending(root, "returned", "returned_at"))
     if frozen:                                      # every pool session, every turn
         parts.append(frozen)
-    sources = list(zip(pool.inboxes(root, policy, me), ("收件箱里", "按角色的收件箱里"), (INBOX, INBOX)))
+    sources = list(zip(pool.inboxes(root, policy, me), ("In the inbox", "In the inbox of the role"), (INBOX, INBOX)))
     reminder = pool.reminder_line(policy, me)
     used = pool.units(pool.JOIN.join([p for p in parts if p] + [reminder]))
     more, marks = inbox_text(sources, used, counts_only=opened)
@@ -486,7 +503,7 @@ def main():
         for path, keys in marks.items():          # only what was shown is marked read
             mark_read(path, keys)
     except Exception as e:  # never block the prompt
-        sys.stderr.write("[inbox] 读取收件箱出错：%s\n" % e)
+        sys.stderr.write("[inbox] the inbox could not be read: %s\n" % e)
     return 0
 
 

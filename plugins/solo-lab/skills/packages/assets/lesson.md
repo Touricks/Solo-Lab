@@ -1,52 +1,52 @@
-# 经验候选模板（各序列 +1 和入口 → 研究员审）
+# Lesson candidate template (the coordinator of each team and the entry → the researcher approves)
 
-经验库攒的是跨研究任务的踩坑经验：一个决定、估计或默认假设被有证据的事实推翻，并且能写出一句“下次该问什么”。单纯偏好上的改动不收，那些在决策包里。它放在知识库顶层的“经验库”节点下：待审一份、否决一份，各序列审过的各一份“<序列名>经验库”，节点自己的文档是脚本生成的索引。
+The lessons collect what went wrong once and matters beyond one project task: a decision, an estimate or a default assumption was proved wrong by facts with evidence, and one sentence can say what to ask next time. A mere change of preference does not go in; those are in the decision packages. They are at the top of the knowledge base under the node “Lessons”: one document “To approve”, one “Rejected”, one “<team name> lessons” for each team with those that were approved, and the document of the node itself is an index the script makes.
 
-| 步骤 | 谁 | 做什么 |
+| Step | Who | What they do |
 | --- | --- | --- |
-| 提 | 该序列的 +1；入口（写明归哪个序列） | 运行 `docs.py lesson new --seq <序列> --apply` 生成草稿，填好以后运行 `docs.py lesson propose <草稿> --apply`。+1 提的缺“原来的预期”“推翻它的事实”（带证据链接、文件路径或工作项 ID）“下次该问”“出处”任何一样，脚本拒绝；入口提的照样进待审，状态“待补证据”，脚本请那个序列的 +1 补齐。+0 不直接提，有经验写进交付包的偏差 |
-| 补 | 提的会话、该序列的 +1 | 改好草稿，运行 `docs.py lesson revise <编号> <草稿> --apply`。已经进了经验库或否决的条目缺出处的（1.1.10 以前提的没有这一栏），运行 `docs.py lesson source <编号> --text '<出处>' --apply`；出处原来写在别的栏目里的，加 `--from <那一栏>` 从那里挪出来 |
-| 审 | 研究员 | 在待审文档上批注，或者在对话里说。明确说“通过”才算，不设期限，也没有默认动作。脚本提醒入口提他一次 |
-| 记 | 该序列的 +1 | 照原话运行 `docs.py lesson decide <编号> --pass --words '<原话>' --apply`，或者 `--reject 信息量不够`、`--reject 事实不对`。研究员在入口会话里说的，入口把原话交给路由转过来 |
-| 撤回 | 研究员本人；该序列的 +1 带他的原话；写这条的 +1 带新证据 | `docs.py lesson withdraw <编号> --words '<原话>'` 或 `--evidence <链接或路径>`，回到待审，研究员再说一次“通过” |
-| 推翻 | 该序列的 +1，带研究员确认的原话 | `docs.py lesson overturn <编号> --evidence <链接或路径> --words '<原话>' --apply`，挪进否决，理由“后来被推翻” |
+| Propose | The coordinator of the team; the entry (which says whose lesson it is) | Make a draft with `docs.py lesson new --seq <team> --apply`, fill it in, then run `docs.py lesson propose <draft> --apply`. When a coordinator proposes and any of “What we expected”, “What proved it wrong” (with the link of the evidence, a file path or a work item ID), “Ask next time” or “Source” is missing, the script refuses; what the entry proposes goes into “To approve” all the same, in the state “Needs evidence”, and the script asks the coordinator of that team to fill it in. A task session does not propose directly: a lesson goes into the deviations of its delivery |
+| Fill in | The session that proposed it, the coordinator of the team | Change the draft and run `docs.py lesson revise <number> <draft> --apply`. A lesson that is in the lessons or in “Rejected” already and has no source (those proposed before 1.1.10 have no such line): run `docs.py lesson source <number> --text '<source>' --apply`; when the source stands in another section, add `--from <key of that section>` to move it from there |
+| Approve | The researcher | Comments on the document “To approve”, or says it in the conversation. Only an explicit “approved” counts; there is no deadline and no default action. The script reminds the entry to mention it to them once |
+| Record | The coordinator of the team | With their words: `docs.py lesson decide <number> --pass --words '<their words>' --apply`, or `--reject thin` (“Too thin”), `--reject wrong` (“Wrong facts”). What the researcher said in the session of the entry, the entry has the router pass on word for word |
+| Withdraw | The researcher; the coordinator of the team with their words; the coordinator who wrote it with new evidence | `docs.py lesson withdraw <number> --words '<their words>'` or `--evidence <link or path>`: it goes back to “To approve”, and the researcher has to say “approved” once more |
+| Overturn | The coordinator of the team, with the words in which the researcher confirmed it | `docs.py lesson overturn <number> --evidence <link or path> --words '<their words>' --apply` moves it to “Rejected”, with the reason “Overturned” |
 
-写日期一律用本机日期，和脚本写进审查记录的日期一致。
+Dates are those of this machine, the same as the script writes into “History”.
 
-写研究任务单、需求文档、规格和实验方案之前，先运行 `docs.py lesson show` 读本序列的经验库，再用 `docs.py lesson show --index` 找别的序列的，结果写进那份文档的“经验库核对”一节。
+Before you write a charter, a requirements doc, a spec or an experiment plan, first run `docs.py lesson show` for the lessons of your team, then `docs.py lesson show --index` for those of the others, and write what you found into the section “Lessons checked” of that document.
 
-## 模板
+## Template
 
 ```markdown
-# 经验候选：<一句话说清是什么坑>
+# Lesson candidate: <what went wrong, in one sentence>
 
-- 序列：<序列>
-- 提出：<提出的会话>
+- Team: <team>
+- Proposed by: <session>
 
-## 适用场景
-<哪个环节用得上：开研究任务、写规格、跑批量实验、评测、集群作业……>
+## When it applies
+<Where in the work it is of use: opening a project task, writing the spec, running a batch of experiments, evaluation, jobs on the cluster, …>
 
-## 触发词
-<具体的词，用来搜，逗号隔开>
+## Trigger words
+<Specific words to search by, separated by commas>
 
-## 原来的预期
-<谁、在哪份文档、原来以为是什么>
+## What we expected
+<Who took what for granted, and in which document>
 
-## 推翻它的事实
-<实际是什么，附证据链接、文件路径或工作项 ID>
+## What proved it wrong
+<What it really is, with the link of the evidence, a file path or a work item ID>
 
-## 下次该问
-<一句话的问题>
+## Ask next time
+<A question in one sentence>
 
-## 检查指南
-<能照着做的检查：跑哪条命令、看哪个文件>
+## How to check
+<A check that can be done as written: which command to run, which file to look at>
 
-## 默认期望
-<以后默认怎么做>
+## Expect by default
+<What to do by default from now on>
 
-## 有效期
-<长期有效／按场景（写清按什么分）／到某个时候要重新核>
+## Valid until
+<For good / by situation (say what decides) / to be checked again at some time>
 
-## 出处
-<这条经验从哪来：哪条任务、哪次对话；从别处迁来的写原编号和来历>
+## Source
+<Where this lesson comes from: which task, which conversation; for one brought over from elsewhere its old number and where it came from>
 ```

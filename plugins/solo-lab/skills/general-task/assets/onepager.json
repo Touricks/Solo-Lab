@@ -1,0 +1,11 @@
+{
+  "kind": "task",
+  "title": "A command that sums up what each batch of runs cost",
+  "short": "cost-report",
+  "from": "Product-coordinator",
+  "flow": "general",
+  "source_task": null,
+  "roster": {"maker": "rnd", "reviewer": "quality", "publisher": "comms"},
+  "skips": {"ship": "It is used in this project only"},
+  "code_repo": "batch-runner"
+}

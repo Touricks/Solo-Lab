@@ -1,58 +1,58 @@
-# 前置检查和登录
+# Precheck and login
 
-## 脚本查的项
+## What the script checks
 
-`check.py precheck` 逐项打印“通过、提醒、失败、跳过”，有失败项时最后一行是“预检：N 项失败。”，退出码是 1。失败项先处理。要升级、要改配置的，把命令给研究员，由他本人在终端里执行；登录由初始化会话发起，研究员扫码。
+`check.py precheck` prints "passed", "reminder", "failed" or "skipped" for each item. When an item failed, the last line is "Precheck: … failed." and the exit code is 1. Deal with the failed items first. When something has to be upgraded or a setting changed, give the command to the researcher, who runs it in a terminal in person; a login is started by the session that initialises, and the researcher scans the code.
 
-| 项 | 查什么 | 没通过时 |
+| Item | What it checks | When it does not pass |
 | --- | --- | --- |
-| 飞书客户端 | macOS 上有没有 Lark.app 或 Feishu.app | 只是提醒：网页版也能用 |
-| lark-cli 版本 | `lark-cli --version` 不低于 1.0.96 | 研究员本人运行 `lark-cli update` 升级。它会在 `~/.claude/skills/` 下建一批软链接，先告诉研究员 |
-| meegle 版本 | `meegle version` 不低于 1.0.23 | 研究员本人按官方安装说明用 npm 全局升级 |
-| claude 版本 | `claude --version` 不低于 2.1.219 | 版本低于下限报失败：升级 Claude Code。找不到 `claude` 这条命令只是提醒：只装了桌面应用时没有它，不影响初始化 |
-| lark-cli doctor | 配置文件、应用、机器人和用户身份、开放平台连通性 | 看它列出的没通过的检查项。是用户身份的，照下面“登录”处理 |
-| lark-cli 用户身份 | `lark-cli auth status` 里用户身份可用。访问令牌过期、续期凭证还有效也算通过：下一次调用会自动续期 | 照下面“登录”处理 |
-| 飞书任务权限 | `lark-cli auth status` 里用户身份带着任务和任务清单的读写权限（`task:task:read`、`task:task:write`、`task:tasklist:read`、`task:tasklist:write`）。研究员待办要建飞书任务 | 只是提醒，列出缺哪几项：缺了，研究员待办建不了飞书任务，只留在本地。研究员本人在终端里运行 `lark-cli auth login --domain task` 补上；会话不代跑。命令行没有报登录带的权限时写“没有核对” |
-| meegle 登录 | `meegle auth status` 退出码为 0 | 照下面“登录”处理 |
-| 飞书项目权限 | `meegle project search` 能看到至少一个空间 | 一个空间都看不到只是提醒：初始化会用模板建出项目空间，接着做。说明写着“输出不是 JSON”的才是失败，先看 meegle 版本和 meegle 登录这两项 |
-| meegle 诊断上报 | `meegle telemetry status` | 开着时提醒研究员决定是否关闭；`meegle telemetry disable` 由研究员本人执行 |
-| Python | 3.12，命令行里有 `python3.12`（`check.py precheck` 的第一行）。脚本只用标准库 | 装一个，比如 `brew install python@3.12`；不用改系统自带的 `python3` |
-| 技能 lark-doc、lark-wiki、meegle | `~/.claude/skills` 或 `~/.agents/skills` 下有没有 | 只是提醒：书记员用账本脚本，不依赖它们，人工排查时有用 |
+| "Feishu client" | Whether macOS has Lark.app or Feishu.app | Only a reminder: the web version works too |
+| lark-cli version | `lark-cli --version` is 1.0.96 or later | The researcher in person runs `lark-cli update` to upgrade. It makes a number of symbolic links under `~/.claude/skills/`; tell the researcher beforehand |
+| meegle version | `meegle version` is 1.0.23 or later | The researcher in person upgrades it globally with npm, by the official installation guide |
+| claude version | `claude --version` is 2.1.219 or later | A version below the limit is reported as failed: upgrade Claude Code. When the command `claude` is not found it is only a reminder: with only the desktop app installed it is not there, and that does not affect the initialisation |
+| lark-cli doctor | The configuration file, the app, the identities of the bot and the user, the connection to the open platform | Look at the checks it lists as not passed. When it is the user identity, do as “Login” below says |
+| "lark-cli user identity" | The user identity in `lark-cli auth status` can be used. An expired access token with a renewal credential that is still valid passes too: the next call renews it by itself | Do as “Login” below says |
+| "Feishu tasks permission" | The user identity in `lark-cli auth status` has the permissions to read and write tasks and task lists (`task:task:read`, `task:task:write`, `task:tasklist:read`, `task:tasklist:write`). A researcher to-do needs them to make a Feishu task | Only a reminder that lists which are missing: without them a researcher to-do cannot get a Feishu task and stays local only. The researcher in person runs `lark-cli auth login --domain task` in a terminal to add them; the session does not run it for them. When the command line does not report which permissions the login has, it says "not checked" |
+| "meegle login" | `meegle auth status` has exit code 0 | Do as “Login” below says |
+| "Feishu project permission" | `meegle project search` can see at least one space | When it sees none, that is only a reminder: the initialisation makes the project space from the template, so go on. It has failed only when the note says "the output of project search is not JSON …"; then look first at the items meegle version and "meegle login" |
+| "meegle telemetry" | `meegle telemetry status` | When it is on, remind the researcher to decide whether to turn it off; the researcher in person runs `meegle telemetry disable` |
+| Python | 3.12, with `python3.12` on the command line (the first line of `check.py precheck`). The scripts use only the standard library | Install it, for example with `brew install python@3.12`; the `python3` that comes with the system need not change |
+| skill lark-doc, lark-wiki, meegle | Whether they are under `~/.claude/skills` or `~/.agents/skills` | Only a reminder: the scribe uses the ledger scripts and does not depend on them; they help when a person looks into a problem |
 
-三个版本下限写在 `check.py` 的 `MIN_VERSIONS` 里，以它为准。
+The three lowest versions stand in `MIN_VERSIONS` of `check.py`; go by that.
 
-## 脚本查不了、会话自己确认的
+## What the script cannot check and the session confirms itself
 
-- **运行环境。** 本会话有没有开会话的工具 `start_session` 和给别的会话发消息的工具。没有就停下，说明这一版只支持 Claude 桌面端。
-- **界面操作的工具。** 项目空间不存在时才用得到，到那一步再看，顺序见 `create-space.md`。
-- **建空间的权限。** 研究员的账号要能在飞书项目里用模板创建空间。建空间的人就是空间管理员。脚本查不了这一项，创建失败时才知道。
+- **Where it runs.** Whether this session has the tool `start_session` to open sessions and the tool to send messages to other sessions. When it does not, stop and say that this version supports only the Claude desktop app.
+- **The tool for work in the interface.** It is needed only when the project space does not exist, so look when you get to that step; for the order see `create-space.md`.
+- **The permission to make a space.** The account of the researcher has to be able to make a space from the template in Feishu Project. Whoever makes a space is its administrator. The script cannot check this; it shows only when making the space fails.
 
-## 登录
+## Login
 
-登录只有一个入口，由初始化会话运行：
+There is only one way to log in, and the session that initialises runs it:
 
 ```bash
 python3.12 -I "$PLUGIN/scripts/setup.py" login
 ```
 
-- 它先查两种命令行的登录状态，给登录失效的那个发起设备码登录。两个都有效时打印“lark-cli 和 meegle 都已登录，不用再登录。”。
-- 每个要登录的命令行打印三行：多久内有效、二维码图片的路径、链接。会话把图片和链接交给研究员，研究员扫码或打开链接授权。
-- 二维码图片和等待中的登录记录放在 `/tmp/solo-lab-login-<用户号>/` 下，目录只有本人能读写，登录结束就删。设备码只在这个记录里，不打印。会话不接触密码、验证码和令牌。
+- It first looks at the login state of both command lines, and starts a device-code login for the one whose login is not valid. When both are valid it prints "lark-cli and meegle are both logged in; there is nothing to do.".
+- For each command line that has to log in it prints three lines: how long it is valid, the path of the QR code picture, and the link. The session gives the picture and the link to the researcher, who scans the code or opens the link to authorise.
+- The QR code pictures and the record of the logins that wait are under `/tmp/solo-lab-login-<user number>/`, a directory that only this user can read and write, deleted when the login ends. The device code is only in this record and is not printed. The session does not touch passwords, verification codes and tokens.
 
-研究员授权以后读回状态：
+Once the researcher has authorised, read the state back:
 
 ```bash
 python3.12 -I "$PLUGIN/scripts/setup.py" login --wait
 ```
 
-| 输出 | 意思 |
+| Output | Meaning |
 | --- | --- |
-| “<命令行>：已登录。” | 登录成功 |
-| “<命令行>：还没授权，二维码还有 N 分钟有效；研究员授权以后再运行 setup.py login --wait。” | 研究员还没扫，退出码 1 |
-| “<命令行>：授权超时，这次的二维码作废；重新运行 setup.py login。” | 二维码过期，退出码 1 |
-| “没有在等的登录：先运行 setup.py login。” | 没有发起过，或者已经读回过了，退出码 2 |
+| "…: logged in." | The login worked |
+| "…: not authorised yet; …" | The researcher has not scanned the code yet; exit code 1 |
+| "…: the authorisation timed out, …" | The QR code has expired; exit code 1 |
+| "No login is pending: run setup.py login first." | No login was started, or it was read back already; exit code 2 |
 
-- `--wait` 默认最多等 300 秒，`--timeout <秒数>` 可以改。没等到就再运行一次，二维码有效期内都能接着等。
-- 设备码登录由会话发起、研究员扫码完成，这条路没有在真实初始化里走完过。发起失败时脚本报“…的设备码登录没发起成…”：这个命令行的登录请研究员在自己的终端里做，做完重跑前置检查。
-- 角色会话不发起登录。它运行 `setup.py login` 会被 hook 拒绝，理由是“登录由研究员的会话发起（setup.py login），研究员扫码完成：把“登录过期”报给研究员。”。
-- 会话不直接运行命令行自己的登录、登出命令，也不改它们的配置和诊断上报设置：项目权限和 hook 都拒绝。
+- `--wait` waits 300 seconds at most by default, and `--timeout <seconds>` changes that. When it did not come in time run it once more; as long as the QR code is valid you can go on waiting.
+- The way in which the session starts a device-code login and the researcher completes it by scanning has not been gone through in a real initialisation. When it cannot be started the script reports "The device-code login of … could not be started …": ask the researcher to log in to this command line in their own terminal, and run the precheck again after that.
+- A session with a role starts no login. When it runs `setup.py login` the hook refuses it, with the reason "A session of the researcher starts the login (setup.py login), and the researcher scans the code: report “the login has expired” to the researcher.".
+- A session does not run the login and logout commands of the command lines themselves, and does not change their configuration or their setting for diagnostic reporting: the project permissions and the hook both refuse it.

@@ -1,72 +1,72 @@
 {
-  "_说明": "不可逆事项清单，写决策包和判断可逆性的依据：每一类写明包括什么（covers）、对应不可逆判据的哪几条（criteria）。决策包用 name 指一类：选项表的“不可逆的动作”一列写这个选项要做的类别，“冻结的动作”一节也可以写类别，类别后面可以带一句说明，比如“特权应用：启动 Docker Desktop”。包检查按这里核对类别在不在清单里，任一选项列了类别的决策包必须写不可逆；清单是必须写不可逆的下限，清单以外的由作者按判据判断。setup 用它生成 .solo-lab/org/org.md 的“不可逆事项”一节。hook 不读这份清单，也不按它拦命令，所以这里不写命令怎么识别、怎么放行。sheet_rows 是研究任务单“资源上限”一节里对应这一类的几行。threshold 是 criteria 列的判据（1、4）的门槛（1.2.0）：撤销要花超过 usd 美元，或者要重跑超过 hours 小时的机器时间，算不可逆，正好等于算可逆；判据文字里的 {usd}、{hours} 由它填。smoke 是估撤销成本之前可以跑的冒烟的上限。",
+  "_note": "The list of irreversible actions, the basis for writing decision packages and judging whether a thing can be undone: each category says what it covers (covers) and which of the criteria it falls under (criteria). The data file of a decision names a category by its id: irreversible of an option lists the categories that the option does, each with one sentence, for example “start Docker Desktop” for privileged_app. The upload checks here whether a category is on the list; a decision with a category in any of its options has to be called irreversible, and one that falls only under the criteria of threshold goes by the cost to undo; the list is the minimum that has to be called irreversible, and for anything else the author judges by the criteria. setup makes the section “Irreversible actions” of .solo-lab/org/org.md from it. The hook does not read this list and stops no command by it, so nothing here says how a command is recognised or let through. sheet_rows are the rows of the section “Resources” of a charter that belong to a category. threshold holds the limits of the criteria that its criteria names (1, 4) (1.2.0): when undoing costs more than usd US dollars, or needs more than hours hours of machine time run again, it is irreversible, and exactly that much is reversible; {usd} and {hours} in the text of the criteria are filled in from it. smoke is the limit of the smoke test that may be run before the cost to undo is estimated.",
   "schema_version": 3,
   "threshold": {"usd": 20, "hours": 3, "criteria": [1, 4]},
   "smoke": {"minutes": 15, "usd": 20},
   "criteria": {
-    "1": "花钱或占用额度，撤销要花超过 {usd} 美元，或者要重跑超过 {hours} 小时的机器时间：付费调用、追加预算、使用付费的云资源",
-    "2": "改权限、身份或机器的系统状态：sudo、安装要管理员权限的组件、改凭据文件的权限、新建系统账号、改 Docker Desktop 的资源设置、改网络和防火墙",
-    "3": "离开本机或组织：发给导师和合作人的材料、公开发布、把数据交给外部服务",
-    "4": "定下付费运行所依赖的实验条件，撤销要花超过 {usd} 美元，或者要重跑超过 {hours} 小时的机器时间：执行环境、模型和生成设置、数据划分、预算",
-    "5": "销毁或移动数据：删除、覆盖、挪动原始数据和评测集的副本，改其他目录的读写权限"
+    "1": "Spending money or using up a quota, where undoing costs more than {usd} US dollars or needs more than {hours} hours of machine time run again: paid calls, adding to the budget, using paid cloud resources",
+    "2": "Changing permissions, identities or the system state of the machine: sudo, installing components that need administrator rights, changing the permissions of credential files, creating system accounts, changing the resource settings of Docker Desktop, changing the network and the firewall",
+    "3": "Leaving this machine or the organisation: material sent to the advisor and to collaborators, publishing, giving data to outside services",
+    "4": "Fixing experiment conditions that paid runs depend on, where undoing costs more than {usd} US dollars or needs more than {hours} hours of machine time run again: the execution environment, the model and generation settings, the data split, the budget",
+    "5": "Destroying or moving data: deleting, overwriting or moving raw data and copies of the eval sets, changing the read and write permissions of other directories"
   },
   "categories": [
     {
       "id": "admin",
-      "name": "管理员权限",
-      "covers": "sudo、su、doas",
+      "name": "Admin rights",
+      "covers": "sudo, su, doas",
       "criteria": [2]
     },
     {
       "id": "privileged_app",
-      "name": "特权应用",
-      "covers": "启动会装特权组件的应用，先列 Docker Desktop（open -a Docker）",
+      "name": "Privileged app",
+      "covers": "Starting an app that installs a privileged component; Docker Desktop (open -a Docker) is the first on the list",
       "criteria": [2]
     },
     {
       "id": "system",
-      "name": "系统和账号",
-      "covers": "launchctl、defaults write、systemsetup、networksetup、pfctl，用 security 改钥匙串；用 sysadminctl、dscl 新建账号",
+      "name": "System and accounts",
+      "covers": "launchctl, defaults write, systemsetup, networksetup, pfctl, changing the keychain with security; creating accounts with sysadminctl or dscl",
       "criteria": [2]
     },
     {
       "id": "permission",
-      "name": "权限",
-      "covers": "对 .env、~/.ssh、*.pem、*.key 这类凭据文件，以及项目目录和临时目录以外的路径 chmod、chown、chgrp",
+      "name": "File permissions",
+      "covers": "chmod, chown, chgrp on credential files such as .env, ~/.ssh, *.pem, *.key, and on paths outside the project directory and the temporary directories",
       "criteria": [2]
     },
     {
       "id": "docker_resources",
-      "name": "Docker 资源",
-      "covers": "改 Docker Desktop 的设置文件，或用命令改内存和 CPU",
+      "name": "Docker resources",
+      "covers": "Changing the settings file of Docker Desktop, or the memory and the CPUs by a command",
       "criteria": [2]
     },
     {
       "id": "send_out",
-      "name": "对外发送",
-      "covers": "发邮件，给研究员以外的人或群发消息，git push，用 scp、rsync、ssh 把数据或作业送到别的主机",
+      "name": "Sent outside",
+      "covers": "Sending mail, messages to groups or to anybody but the researcher, git push, sending data or jobs to another host with scp, rsync or ssh",
       "criteria": [3, 1],
-      "criteria_note": "在集群上跑作业还占额度，也算判据 1"
+      "criteria_note": "running jobs on the cluster also uses up a quota, so criterion 1 counts too"
     },
     {
       "id": "protected",
-      "name": "受保护路径",
-      "covers": "用 shell 命令删除、移动、覆盖任务文件里登记的受保护路径（默认是评测脚本、评测集和接口），或改它们的权限",
+      "name": "Protected paths",
+      "covers": "Deleting, moving or overwriting by shell command the protected paths registered in the task file (by default the eval scripts, the eval sets and the interfaces), or changing their permissions",
       "criteria": [5],
-      "criteria_note": "收窄到受保护路径"
+      "criteria_note": "narrowed to the protected paths"
     },
     {
       "id": "spend",
-      "name": "花钱",
-      "covers": "付费调用、追加预算、付费云资源",
+      "name": "Spending",
+      "covers": "Paid calls, adding to the budget, paid cloud resources",
       "criteria": [1]
     },
     {
       "id": "paid_run_conditions",
-      "name": "付费运行的条件",
-      "covers": "执行环境、模型和生成设置、数据划分、预算",
+      "name": "Paid-run conditions",
+      "covers": "The execution environment, the model and generation settings, the data split, the budget",
       "criteria": [4],
-      "sheet_rows": ["执行环境", "计算资源"]
+      "sheet_rows": ["Execution environment", "Computing"]
     }
   ]
 }

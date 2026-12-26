@@ -1,170 +1,186 @@
-# 访谈问题单
+# Questions for each document
 
-每节列出要弄清的问题，以及先去哪里查。查得到的先查，查不到的才问研究员。各节对应正式实验流程的哪一步、由谁写，见 `../SKILL.md` 开头的表。
+For each section: what to find out, and where to look first. Look before you ask, and ask the researcher only what cannot be found. Which step a document belongs to and who writes it is in the table at the top of `../SKILL.md`.
 
-## 需求文档
+## Requirements doc
 
-### 要解决的问题和目标用户
+### The problem and who has it
 
-- 谁会用这个结果，他现在怎么做，代价有多大？
-- 不做会怎样？
-- 先查：研究任务单的目标和已知的上下文。
+- Who will use the result, how do they manage today, and what does that cost them?
+- What happens if nothing is done?
+- Look first: the goal and “What is known” in the charter.
 
-### 现状工作流和基线
+### How it is done today
 
-- 现在的做法一轮要多久、花多少，效果是多少？这些数字有记录可查吗？
-- 先查：已有的实验日志、运行记录、访谈记录。
+- How long does one round take today, what does it cost, how good is it? Is there a record of these numbers?
+- Look first: experiment logs, run records, notes of interviews.
 
-### 成功判据
+### What counts as success
 
-- 做成了算什么，写成数字或可检查的条件？它和研究任务单的成功标准对得上吗？
-- 每条判据用什么证据检验，在多长时间内能检验？
-- 先查：研究任务单的成功标准。
+- What counts as success, as a number or a condition that can be checked? Does it agree with the success criteria of the charter?
+- What evidence settles each criterion, and how soon can it be had?
+- Look first: the success criteria of the charter.
 
-### 约束和停止条件
+### What must not change, and when to stop
 
-- 哪些东西不能变：预算、外部硬期限（写明是什么约束、哪天）、不能碰的系统或数据？
-- 到什么程度就不再追加投入？
-- 先查：研究任务单的范围和资源上限。
+- What is fixed: the budget, a deadline from outside (what it is and which day), systems or data nobody may touch?
+- At what point is nothing more put into it?
+- Look first: the scope and the resources in the charter.
 
-### 试点方案
+### Trying it out
 
-- 做完以后交给谁试用、试多久？看哪些行为判断有没有人真用？
+- Who tries it once it is done, and for how long? Which behaviour tells that somebody really uses it?
 
-## 实验规格
+## Context doc
 
-### 一句话
+- What is known about the question, and how sure is it? What did earlier tasks of this project conclude?
+- Which code exists, in which commit, and does it run here? What would have to change?
+- Is there a run of the baseline of our own? If not, who reproduces it, or where is a published number?
+- How much do repeated runs of the baseline differ? How many repeats does the distance to the threshold need?
+- What does one run cost, with the evaluation?
+- Which data could the eval set be made of?
+- Look first: `ledger.py settled`, delivery docs of the task session, run records, the repositories the charter names, publications.
 
-- 这个实验检验什么假设、提高哪个指标、对照哪个基线、在多少预算内？
-- 先查：研究任务单、需求文档的成功判据。
+## Experiment spec
 
-### 目标指标
+### One sentence
 
-- 指标叫什么，越高越好还是越低越好，在哪个划分上算？
-- 多个种子或多次重复怎么合成一个分数？
-- 提高多少才算数？用什么检验或置信区间判断？比较的两边是不是同一版评测集？
-- 哪些指标不能变差，容许多大幅度？
-- 调试时看开发集上的哪个分数？正式分由质量序列在什么时候跑？
-- 先查：评测脚本输出哪些指标、已有的基线结果、需求文档里的成功判据。
+- Which hypothesis does the experiment test, which metric does it improve, against which baseline, on what budget?
+- Look first: the charter, the requirements doc.
 
-### 假设和阈值
+### Success criteria
 
-- 这条任务要检验的说法是什么？一次评测能不能判定它？
-- 正式分到多少算成立，到多少算不成立，什么情况算无法判定？
-- 基线分数是多少，出自哪份复现的交付包、哪次运行？还没有基线的，是先请 +0 复现，还是先拿公开数字？
-- 基线重复跑的方差有多大？每个结果重复跑几次？阈值和基线的差距比波动大多少？
-- 先查：+0 做复现的交付包和运行记录、公开数字的出处、评测协议的“重复和不确定性”。
+- Which criteria of the charter hold as they are, and which need a number now that the baseline is known?
+- Look first: the charter, the table at the end of the context doc.
 
-### 总预算
+### Metric
 
-- 这条研究任务一共能用多少，单位是什么？超了谁叫停？追加预算要研究员签字。
-- 先查：研究任务单的资源上限、集群或云账号的配额、已有运行记录里一次运行的耗时和花费。
+- What is the metric called, is higher or lower better, on which split is it computed?
+- How do several seeds or repeats make one score?
+- How much better counts? Which test or confidence interval decides? Are both sides measured on the same version of the eval set?
+- Which metrics must not get worse, and by how much may they?
+- Which score on dev is watched while debugging? When does the quality team run the official score?
+- Look first: what the scoring scripts print, earlier results of the baseline.
 
-### 基线
+### Hypothesis and thresholds, noise estimate
 
-- 基线是哪次运行，运行 ID 是什么，用的是哪个评测集版本？还没有自己跑的基线，公开数字出自哪里？
-- 先查：+0 做复现的交付包和运行记录、评测协议的“存放和版本”。
+- What claim is tested? Can one evaluation settle it?
+- From which official score on is it supported, up to which is it not, and when is it inconclusive?
+- What does the baseline score, in which run? Is it one of ours or a published number?
+- How much do repeated runs of the baseline differ? How often is each result repeated? How many times the noise is the distance between threshold and baseline?
+- Look first: the table at the end of the context doc, the section on repeats and uncertainty in the eval protocol.
 
-## 实验方案
+### Total budget
 
-### 可改范围
+- How much may this task use in all, in which unit? Who calls a halt? More budget takes the signature of the researcher.
+- Look first: the resources in the charter, quotas of the cluster or the cloud account, time and cost of one run in the run records.
 
-- 能改哪些东西：代码模块、配置、超参、提示词，还是模型权重？改到什么程度，能不能换模型结构、加依赖？
-- 哪些文件即使落在可写路径里也不能碰：评测脚本、数据、依赖锁定文件、随机种子的来源？
-- 一个候选是什么：一个 git 快照、一份配置，还是一组权重？要附什么说明？
-- 从哪个版本起步？它按评测协议跑出的分数是多少？
-- 能用哪些依赖和外部服务？能不能联网下载？
-- 先查：代码库的目录结构、训练和评测的入口、依赖锁定文件、git 历史、已有的运行记录。
+### Baseline
 
-### 实验资源
+- Which run is it, what is its run ID, on which version of the eval set? Where was a published number published?
+- Look first: the delivery doc of the reproduction, the section of the eval protocol on where the data is and in which version.
 
-- 用什么计成本：GPU 小时、API 费用、token、墙钟时间？评测本身的花费，比如 LLM 评审的 token，算不算？
-- 单个候选最多用多少？每一轮最多用多少？总预算写在规格里，签字以后冻结，各段加起来不超过它。
-- 谁来计量、记在哪里？计时从哪一步开始、到哪一步结束？
-- 超了谁叫停？追加预算要研究员签字。
-- 先查：研究任务单的资源上限、集群或云账号的配额、API 的计费方式、已有运行记录里一次运行的耗时和花费。
+## Experiment plan
 
-### 搜索方法
+### What may be changed
 
-- 外层怎样生成候选、怎样挑下一个要扩展的候选、什么时候停？
-- 失败的候选怎么记？
-- 先查：已有的搜索代码和运行记录。
+- Code, configuration, hyperparameters, prompts, or model weights? How far: may the architecture change, may dependencies be added?
+- Which files does nobody touch, though they lie in an editable path: scoring scripts, data, lock files, the source of the seeds?
+- What is a candidate: a git snapshot, a configuration, a set of weights? What comes with it?
+- Which version does it start from, and what does it score by the eval protocol?
+- Which dependencies and outside services may be used? Is the network open?
+- Look first: the folders of the repository, the entry points of training and evaluation, lock files, the git history, earlier runs.
 
-### 这一轮怎么跑
+### What it costs
 
-- 这一轮跑哪些变体，各自和什么对照？哪个实验最便宜、最先能证伪假设？
-- 运行顺序怎么排？每一段给多少预算，加起来超不超过签过字的总预算？
-- 每个结果重复几次、用哪些种子？
-- 开发集上看到什么结果，才把候选交质量序列出正式分？这一轮交哪一个？
-- 工程序列要实现什么：搜索流程、运行记录格式、断点续跑？基础设施要强制执行哪些约束？
-- 这是第几轮？上一轮留下了什么结论和没跑完的东西？
-- 先查：签过字的规格、上一轮的运行记录和结论文档、`runs/README.md` 里定的运行记录格式。
+- What is counted: GPU hours, API fees, tokens, wall-clock time? Does the evaluation count, the tokens of an LLM judge for example?
+- What is the most for one candidate, and for one round?
+- Who measures and where is it written down? From which step to which does the clock run?
+- Who calls a halt?
+- Look first: the charter, quotas, how the API is billed, time and cost of one run in the run records.
 
-## 评测协议
+### Search
 
-### 一句话
+- How are candidates made, how is the next one picked, when does it stop?
+- How is a failed candidate recorded?
+- Look first: search code that exists, and its run records.
 
-- 用什么数据、怎么打分、优化过程中谁能看到什么？
+### This round
 
-### 这个分数代表什么
+- Which variants run, each against what? Which run is the cheapest that could prove the hypothesis wrong?
+- In which order, and what does each stage cost? Do the stages stay within the budget that was signed?
+- What has to hold before the next stage begins, and what happens if it does not?
+- How often is each result repeated, on which seeds?
+- Which result on dev sends a candidate to the quality team? Which one in this round?
+- What does Engineering build: the search, the run records, resuming after a stop? What does Infrastructure enforce?
+- What did the round before leave behind?
+- Look first: the signed spec, run records and conclusions of the round before, the format of the run records in `runs/README.md`.
 
-- 分数回答什么问题？对哪些场景、哪些用户有效，哪些场景不适用？
-- 先查：研究任务单的目标、需求文档里的用户判据。
+## Eval protocol
 
-### 数据
+### One sentence
 
-- 数据从哪里来、有多大、怎么标注、标注质量如何？
-- 已知有哪些问题：噪声、重复、分布偏移？
-- 先查：数据文件的条数和字段、数据说明、标注规范。
+- Which data, how is it scored, who sees what while candidates are improved?
 
-### 存放和版本
+### What the score stands for
 
-- 每份数据放在哪：项目里的路径，还是别的系统？正本在哪？
-- 版本怎么定：本地文件的校验和，还是那个系统里固定的版本号？Eval Set 整体叫哪个版本？
-- 谁能改，改了怎么定新版本？改动要研究员签字。
-- 先查：数据目录、文件的校验和（比如 SHA-256）、存放数据的系统里的版本记录。
+- Which question does it answer? For which situations and users does it hold, and for which not?
+- Look first: the goal in the charter, the requirements doc.
 
-### 划分和可见性
+### Data
 
-- 开发集和正式集怎么划：用哪个脚本、哪个随机种子？按时间、按用户，还是随机划？
-- 外层优化器能看到什么：开发集的汇总分数、逐条结果，还是都看不到？
-- 正式集放在哪里，除了质量序列谁都读不到吗？每一轮只跑一次，怎么记跑过没有？
-- 怎么防泄漏：去重、按时间切分、检查训练数据里有没有评测数据？
-- 先查：划分脚本、数据里的时间字段和 ID 字段、已有的去重记录。
+- Where does it come from, how much is there, how was it labelled, how good are the labels?
+- What is wrong with it as far as anybody knows: noise, duplicates, a shift in the distribution?
+- Look first: the number of entries and the fields of the files, notes on the data, the rules for labelling.
 
-### 接入方式
+### Where it is, and the versions
 
-- 评测入口是什么命令？
-- 在别的系统上跑评测的：被测对象、字段映射、提示词、生成参数、并发和重试在那里怎么设？
-- 先查：评测脚本的参数、已有的评测配置。
+- Where is each file: a path in the project, or another system? Which copy counts?
+- What fixes the version: a checksum of the file, or a version number in that system? What is the version of the whole eval set called?
+- Who may change it, and how does it get a new version? A change takes the signature of the researcher.
+- Look first: the data folder, checksums (SHA-256 for example), the version history of the system that holds the data.
 
-### 打分
+### Split, and who sees what
 
-- 指标怎么算、怎么聚合？
-- 用 LLM 评审的：评审模型和提示词是哪个版本？和人工标注的一致性测过没有？
-- 先查：打分代码、评审模型和提示词的版本。
+- How are dev and test split: by which script, with which seed? By time, by user, at random?
+- What does the search see of dev: the total, each entry, nothing?
+- Where is test, and can nobody but the quality team read it? How is it recorded that it ran in this round?
+- What keeps it from leaking: removing duplicates, a split by time, a check of the training data for eval data?
+- Look first: the script that splits, the fields for time and ID, earlier checks for duplicates.
 
-### 重复和不确定性
+### How a candidate is run
 
-- 重复几次、种子怎么定？置信区间或标准误怎么算？
-- 先查：已有结果的方差、评测脚本的种子参数。
+- Which command starts the evaluation?
+- When it runs on another system: how are the candidate, the fields, the prompt, the generation settings, concurrency and retries set there?
+- Look first: the parameters of the scoring script, configurations that exist.
 
-### 证据标准
+### Scoring
 
-- 一个正式分要附哪些记录才算数：运行 ID、逐条输出、复现命令、评测集和打分脚本的版本？
-- 对评测本身查什么：数据泄漏、打分脚本漏洞？多久审计一次？
-- 先查：组织规则里的通用规则和质量序列的分工（`.solo-lab/org/org.md`）。
+- How is the metric computed, and how are entries put together?
+- With an LLM judge: which model and which version of the prompt? Was it compared with human labels?
+- Look first: the scoring code, model and prompt of the judge.
 
-### 成本
+### Repeats and uncertainty
 
-- 跑一次完整评测要多少时间、多少钱？
-- 先查：一次评测运行的耗时和 token 用量。
+- How often, on which seeds? How is the confidence interval or the standard error computed?
+- Look first: the variance of earlier results, the seed parameter of the scoring script.
 
-### 运行记录
+### Evidence
 
-- 每次评测要记下什么：代码 commit、配置、数据版本、实验 ID？逐条输出放在哪？
-- 先查：`runs/README.md` 里定的运行记录格式。
+- What has to come with an official score: run IDs, the output for each entry, the command that repeats it, the versions of eval set and scoring script?
+- How is the evaluation itself checked: leaks, holes in the scoring script? How often?
+- Look first: the common rules and the part of the quality team in `.solo-lab/org/org.md`.
 
-### 已知局限
+### Cost
 
-- 这个协议测不到什么？已知有哪些偏差？
+- How long does one full evaluation take, and what does it cost?
+- Look first: time and tokens of one evaluation run.
+
+### Run records
+
+- What is written down each time: commit, configuration, version of the data, experiment ID? Where is the output for each entry?
+- Look first: the format of the run records in `runs/README.md`.
+
+### Known limits
+
+- What can this protocol not measure? Which biases are known?

@@ -1,319 +1,352 @@
 ---
 name: ledger
-description: 读写智能体组织的任务账本（飞书项目）和任务包文档（飞书文档）。读账本用 ledger.py，谁都能用；写文档用 docs.py，建文档谁都能做：上传包和交付包、把工作项 ID 写回文档、修订、上传每一步的产出文档、挂过程文档、替换状态包、追加交接记录；写工作项用 workitem.py，只有书记员 pmo-scribe 能运行：登记（默认动作写选项名的决策登记即执行）、填交付包字段、确认节点（决策的“决定”可以记下研究员选的选项、改执行方）、回滚、研究任务回滚以后快进、归档、改字段、加评论。走流程的四类工作项都是节点流程，推进一步之前先用 ledger.py next 问空间这一步的验收方是谁、还缺什么。研究员待办是另一类，走状态流，由提出的会话用 todo.py 写：记一条、报完成、重开、对账。查决策队列、待验收、进行中的需求、没归档的研究任务、等研究员亲手做的研究员待办，沿来源工作项回溯，想知道一条工作项走到哪一步、该谁推进，要上传或修订文档，要请书记员登记、确认或回滚节点，要记或了结一条研究员待办，或者账本命令报错时使用。
+description: Read and write the ledger of the agent organisation (the Feishu project) and the documents of the task packages (Feishu documents). Anybody reads it with ledger.py. Any session that holds a claim writes documents with docs.py: uploads of packages and deliveries, the work item ID, revisions, the documents of a step, working notes, status blocks, the Activity log. Only the scribe writes work items, with workitem.py: registering, confirming, rolling back and forward, archiving, fields and comments. The session that raises a researcher to-do writes it with todo.py. Use it to see the decision queue, what waits to be accepted, requests in progress, project tasks that are not archived and what the researcher has to do by hand; to trace a work item back to its source; to find out which step it is at and who moves it on; to upload or revise a document; to ask the scribe to register, confirm or roll back; to raise or settle a researcher to-do; and when a ledger command reports an error.
 ---
 
-# 账本
+# The ledger
 
-飞书项目记一件事走到了哪一步，飞书文档记这件事的内容。项目里 `.claude/solo-lab/bin/` 下有四个脚本，都在项目目录里运行：
+The Feishu project records which step a matter is at, the Feishu documents record what it says. Under `.claude/solo-lab/bin/` in the project there are four scripts, all run in the project directory:
 
-- `ledger.py` 读账本，谁都能用。
-- `docs.py` 写文档。建文档谁都能做：包、研究任务单、交付包、每一步的产出文档和支撑它们的过程文档，认领了的会话都能传进飞书文档、修订，回执记下每一版是谁传的。让文档生效（把链接填进字段、确认节点）归书记员。
-- `workitem.py` 写工作项，只有书记员 `PMO-p0-ledger` 能运行：建工作项、填字段、确认和回滚节点、归档、加评论。别的会话运行会被 hook 拦下。
-- `todo.py` 写研究员待办，提出的会话自己运行，不经书记员。
+- `ledger.py` reads the ledger. Anybody may use it.
+- `docs.py` writes documents. Anybody may make one: any session that holds a claim can put packages, charters, deliveries, the documents of each step and the working notes behind them into Feishu documents, and revise them. The receipt says who uploaded each version. To make a document count (its link put into a field, a step confirmed) is up to the scribe.
+- `workitem.py` writes work items. Only the scribe `PMO-ledger` can run it: make work items, fill in fields, confirm and roll back steps, archive, comment. With `--apply` the script asks which session runs it and refuses any but the scribe and the researcher's own; anybody may run a preview.
+- `todo.py` writes researcher to-dos. The session that raises one runs it itself, without the scribe.
 
-书记员不上传、不修订、不删文档；别的会话不写走流程的四类工作项，要写时给书记员发【登记请求】。
+The scribe uploads, revises and deletes no document. The other sessions do not write the four types of work item that go through a flow; to have one written, they send the scribe a 【Registration request】.
 
-四类工作项（研究任务、同序列需求、跨序列需求、决策）都是节点流程，每个流程以书记员确认的“归档”节点收尾。有哪些流程、节点怎么排、每一步的验收方和必填项，以飞书空间为准，脚本运行时现读，规则文件里不写。所以推进一步之前先问空间，不照记忆里的流程做。
+The four types (project task, same-team request, cross-team request, decision) are all flows of steps, and each flow ends with the step “Archive”, which the scribe confirms. Which flows there are, how the steps are ordered, who accepts each step and which fields it requires is as the Feishu space has it: the scripts read it when they run, and the rule files do not say it. So before you move a step on, ask the space, and do not go by the flow as you remember it.
 
-研究员待办是另一类：用的是空间自带的缺陷类型，走状态流，没有节点，也不以归档收尾。它只有待处理和已解决两个状态，由 `todo.py` 转，见“研究员待办”一节。
+A researcher to-do is of another kind: it uses the defect type that the space comes with, is a state flow without steps, and does not end with an archive. It has two states only, to do and resolved, and `todo.py` moves it between them, see “Researcher to-dos”.
 
-- 每条命令的参数、输出和报错：`references/commands.md`。
-- 工作项类型和主文档、槽位、知识库节点树，去哪里看本项目的流程和字段：`references/structure.md`。
+- The arguments, the output and the errors of each command: `references/commands.md`.
+- The types of work item and their main documents, the slots, the node tree of the knowledge base, and where to look up the flows and fields of this project: `references/structure.md`.
 
-## 读：谁都能用
+## Reading: for everybody
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/ledger.py get <工作项 ID>            # 类型、流程、状态、名称和有值的字段
-python3.12 -I .claude/solo-lab/bin/ledger.py next <工作项 ID>           # 走到哪一步、这一步的验收方是谁、还缺什么
-python3.12 -I .claude/solo-lab/bin/ledger.py query queue               # 决策队列：待决定的决策，和研究员定了、执行方是研究员、还没归档的（标“待执行”），插队的在前、其余按登记时间从早到晚，每行带版本、紧急程度、回复期限、执行方、研究员要做的事和主文档链接；队列后面另列还没定的简版决策和等研究员亲手做的研究员待办
-python3.12 -I .claude/solo-lab/bin/ledger.py query todo                # 等研究员亲手做的研究员待办；他在飞书任务里打了勾、还没对账的单列
-python3.12 -I .claude/solo-lab/bin/ledger.py query verifying           # 待验收的同序列需求
-python3.12 -I .claude/solo-lab/bin/ledger.py query open --sequence alg # 进行中的同序列需求，只看算法序列；open、cross 每行带截止时间，过了的标“已过”
-python3.12 -I .claude/solo-lab/bin/ledger.py query cross               # 进行中的跨序列需求
-python3.12 -I .claude/solo-lab/bin/ledger.py query tasks               # 没归档的研究任务，每行带当前节点和它的验收方
-python3.12 -I .claude/solo-lab/bin/ledger.py took 同序列需求            # 写期限之前先看：本项目最近 10 条结束了的同类工作项各用了多久，和最短、中位、最长
-python3.12 -I .claude/solo-lab/bin/ledger.py query recent              # 近 7 天更新过的同序列需求
-python3.12 -I .claude/solo-lab/bin/ledger.py query source:<工作项 ID>   # 由某个工作项引出的工作项
-python3.12 -I .claude/solo-lab/bin/ledger.py trace <工作项 ID>          # 沿来源工作项往回查
-python3.12 -I .claude/solo-lab/bin/ledger.py status <工作项 ID>         # 主文档的状态包
-python3.12 -I .claude/solo-lab/bin/ledger.py mql queue                 # 只打印 MQL，不查
-python3.12 -I .claude/solo-lab/bin/ledger.py settled --task <研究任务 ID>   # 定下来的决定和有结论的研究任务，每条一行；--cards 出卡片，--into 写进决策包草稿
+python3.12 -I .claude/solo-lab/bin/ledger.py get <work item ID>        # type, flow, state, name and the fields that have a value
+python3.12 -I .claude/solo-lab/bin/ledger.py next <work item ID>       # which step it is at, who accepts this step, what is still missing
+python3.12 -I .claude/solo-lab/bin/ledger.py query queue               # the decision queue: the decisions to be decided, and those that the researcher has decided, that they carry out and that are not archived yet (marked “To carry out”); those that jump the queue first, the others by the time of registration, earliest first; each line has the version, the urgency, the day it is wanted by, who carries it out, what the researcher has to do and the link of the main document; after the queue, the quick decisions not settled yet and the researcher to-dos that wait for the researcher to do them by hand
+python3.12 -I .claude/solo-lab/bin/ledger.py query todo                # the researcher to-dos that wait for the researcher to do them by hand; those ticked in the Feishu tasks and not synced yet stand by themselves
+python3.12 -I .claude/solo-lab/bin/ledger.py query verifying           # the same-team requests that wait to be accepted
+python3.12 -I .claude/solo-lab/bin/ledger.py query open --sequence alg # the open same-team requests of one team, the one registered first on top; each line of open and cross says how many days ago that was
+python3.12 -I .claude/solo-lab/bin/ledger.py query cross               # the cross-team requests in progress
+python3.12 -I .claude/solo-lab/bin/ledger.py query tasks               # the project tasks not archived, each line with the step it is at and who accepts it
+python3.12 -I .claude/solo-lab/bin/ledger.py took same_seq             # look at this before you write a deadline: how long each of the last 10 work items of the same type that ended in this project took, with the shortest, the median and the longest
+python3.12 -I .claude/solo-lab/bin/ledger.py query recent              # the same-team requests updated in the last 7 days
+python3.12 -I .claude/solo-lab/bin/ledger.py query task:<task ID>        # the open requests and decisions under a project task
+python3.12 -I .claude/solo-lab/bin/ledger.py status <work item ID>     # the status block of the main document; of a project task, after it, what sessions decided for the researcher within their authority
+python3.12 -I .claude/solo-lab/bin/ledger.py mql queue                 # only prints the MQL, does not query
+python3.12 -I .claude/solo-lab/bin/ledger.py settled --task <project task ID>   # the decisions that were settled and the project tasks that have a conclusion, one line each; --cards prints cards, --into writes into the data file of a decision which of them it cites
 ```
 
-- 命令里的工作项 ID 写数字，不带 `#`：shell 把 `#` 开头的词当注释。
-- 这些查询都不含“已终止”的工作项。每页 50 项，多的自动翻页；输出读不懂时停下报错，不当成空结果。
-- `--sequence` 写序列的标识或中文名：product、alg、rnd、infra、quality、pmo、comms，或者“算法”这样的中文名。按“发出方”筛；跨序列需求没有发出方，按“承接序列”筛，查到的是要这个序列承接的。
-- 文档用 `lark-cli docs +fetch --doc <链接> --as user` 读。先读大纲（`--scope outline --detail with-ids`）拿到块 ID，再只读需要的那一节（`--scope section --start-block-id <ID>`），省上下文。
+- Write the work item ID in a command as digits, without `#`: the shell takes a word that begins with `#` for a comment.
+- None of these queries has work items that were terminated on the web page (which is not the same as archived). There are 50 to a page, and further pages are fetched by themselves. When the output cannot be read it stops with an error, and does not take it for an empty result.
+- `--sequence` takes the identifier or the name of a team: product, alg, rnd, infra, quality, pmo, comms, or a name such as “Algorithm”. It filters by “From”; for cross-team requests by “To”, so what it finds is what this team is to take on.
+- Read a document with `lark-cli docs +fetch --doc <link> --as user`. To save context, read the outline first (`--scope outline --detail with-ids`) for the block IDs, then only the section you need (`--scope section --start-block-id <ID>`).
 
-## 推进之前先问空间
+## Ask the space before you move a step on
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/ledger.py next 2101
 ```
 
 ```text
-#2101  研究任务·正式实验  签字冻结  检索增强的效果
-  这一步：签字冻结（freeze），验收方：算法 +1
-    待填 冻结签字（freeze_signoff）
-    “冻结签字”填一条研究员批准的决策工作项的 ID，确认前由脚本核对
-  下一步：代码编写
-  书记员推进：workitem.py confirm 2101 --by <会话名>
+#2101  Project task·Formal experiment  Sign off  What retrieval augmentation adds
+  This step: Sign off (freeze), acceptor: Alg-coordinator
+    to fill Sign-off decision (freeze_signoff)
+    The confirmation of the decision by which the researcher signs fills “Sign-off decision”: no --set
+  Next step: Build
+  The scribe moves it on: python3.12 -I .claude/solo-lab/bin/workitem.py confirm 2101 --by <session> --apply
 ```
 
-这是一条正式实验走到第 5 步时的输出，节点和字段以你的空间为准。
+This is the output for a formal experiment at step 5. The steps and the fields are as your space has them.
 
-- 第一行是工作项 ID、类型和流程、状态、名称。
-- “这一步”是进行中的节点和它的验收方。下面每行一个完成时必填的字段，标着“已填”或“待填”；约定里的字段后面带着括号里的槽位标识。
-- “书记员推进”是接下来该跑的写命令；走到最后一步时写的是 `archive`。研究任务回滚以后，回滚列了不重做的步骤或者退过了签字冻结的，到快进点以前“书记员推进”写的是 forward，括号里写着沿用哪几步、签字冻结填哪条决策、停在哪一步：照它快进，不要一步一步 `confirm`。
+- The first line has the work item ID, the type and the flow, the state and the name.
+- "This step: … (…), acceptor: …" is the step in progress and who accepts it. Each line below it is a field that has to be filled in to finish it, marked "filled" or "to fill". In brackets after it stands its identifier, which is what you write in `--set`: a field of the contract has the identifier of its slot, one without a slot the identifier in the group `field` of the terms `.claude/solo-lab/orgspec/terms.en.json`, and one that has neither its field_key.
+- "The scribe moves it on: …" is the write command to run next; at the last step it says `archive`. After a project task went back, it names `forward` as long as there are steps to pass over, and says under it which ones and where it stops: run that, do not `confirm` them one by one.
 
-验收方签这一步通过，也决定谁可以请书记员推进这一步；干活的序列由它用需求包拉进来。`--by` 写提出请求的会话名，脚本拿它和验收方比对。工作项的“发出方”字段记的是序列，跨序列需求的发出方按“发起序列”认；同序列需求的第一步“定方案”由发出方提出，`--by` 写发出方序列 +1 的会话名：
+Whoever accepts a step signs that it passes, and is therefore also the one who may ask the scribe to move it on; they bring in the teams that do the work with request packages. `--by` takes the name of the session that asks, and the script holds it against who accepts the step. The field “From” of a work item records the team. The first step of a same-team request, “Agree on plan”, is asked for by its sender: `--by` takes the session name of the coordinator of the team that sent it:
 
-| `next` 里写的验收方 | 谁来提 |
+| Who accepts it, as `next` says | Who asks |
 | --- | --- |
-| `<序列名> +1`，比如“算法 +1” | 这个序列的 +1 会话，比如 `Alg-p1` |
-| `发出方（<序列名> +1）`、`承接方（<序列名> +1）` | 这个序列的 +1 会话 |
-| `承接方（<会话名>）` | 括号里的那个会话，或者它所在序列的 +1 |
-| `研究员` | 只有研究员，写 `--by 研究员` |
-| `…（工作项上还没记是谁）` | 脚本不拦，写上提出请求的会话名 |
-| `书记员` | 书记员自己做，不用 `--by` |
+| `<team> coordinator`, such as “Alg-coordinator” | The coordinator session of this team, such as `Alg-coordinator` |
+| `Issuer (<team> coordinator)`, `Assignee (<team> coordinator)` | The coordinator session of this team |
+| `Assignee (<session>)` | The session in the brackets, or the coordinator of its team |
+| `Maker (<team> coordinator)`, `Reviewer (<team> coordinator)`, `Publisher (<team> coordinator)` | The coordinator of that team, whom the one-pager of a general task names |
+| `Maker (…)`, `Reviewer (…)`, `Publisher (…)` without a team | “SoloLab data” does not say who yet, and nobody confirms the step. First put it in: `update <ID> --data --by <the coordinator who opened the task> --note '<why>'` |
+| `Researcher` | Only the researcher: write `--by researcher` |
+| `… (the work item does not say who yet)` | The script does not stop it; write the name of the session that asks |
+| `Scribe` | The scribe does it itself, without `--by` |
 
-研究员交代的事，哪一步都可以写 `--by 研究员`。
+For what the researcher told you to do, `--by researcher` goes at any step.
 
-不是书记员的会话不写工作项。这一步的验收方是你时，把产出备齐（要填链接的产出文档先用 `docs.py attach` 传好，见“写文档”一节），再给书记员 `PMO-p0-ledger` 发【登记请求】：
+A session that is not the scribe writes no work item. When you are the one that accepts this step, get its output ready (a document whose link goes into a field first goes up with `docs.py attach`, see “Writing documents: anybody makes them, the scribe makes them count”), then send the scribe `PMO-ledger` a 【Registration request】:
 
 ```text
-登记请求
-- 确认节点：#<工作项 ID>，由 <你的会话名> 提出，必填项：<字段名>=<值>；链接字段可以写 <字段名>=@<本地文件>
+Registration request
+- Confirm the step: #<work item ID>, by <your session name>, required fields: <field>=<value>; a link field can have <field>=@<local file>
 ```
 
-已经确认的那一步的产出要换新版，节点不回退：这份文档的作者或那一步的验收方传好新文档，请书记员“改字段：#<工作项 ID>，由 <你的会话名> 提出，<字段名>=@<本地文件>”，再写一句这一版改了什么，书记员记成工作项上的评论。研究任务签字以后，冻结的几样（成功标准、评测集版本、评测协议、规格、规格版本、波动估计、总预算）不这样换：传新文档和改字段脚本都会拦下，要改先写决策包请研究员批准回退。
+When the output of a step that is confirmed already is to be replaced with a new version, the step does not go back: the author of the document or whoever accepts that step puts the new document up and asks the scribe “Change a field: #<work item ID>, by <your session name>, <field>=@<local file>”, with one sentence on what this version changes, which the scribe records as a comment on the work item. Once a project task is signed, what is frozen (the success criteria, the version of the eval set, the eval protocol, the spec, its version, the noise estimate, the total budget) is not replaced this way: the scripts stop both the upload of a new document and the change of the field. To change it, first go back to step 3, see “Going back”.
 
-## 写文档：谁都能建，生效归书记员
+## Writing documents: anybody makes them, the scribe makes them count
 
-`docs.py` 的命令加了 `--apply` 才写，不加是预览。上传、修订、挂文档，认领了的会话都能跑，回执记下每一版是谁传的，替别的会话起草和修订也可以。文档要等书记员把链接填进字段、确认了节点才生效；研究任务签字以后，冻结的几样不收新文档。下表“谁来跑”一栏点了名的几条，写完马上生效，或者是替别人说话，只认那个会话：别的会话运行会停下，写明该谁来跑。
+The commands of `docs.py` write only with `--apply`; without it they are a preview. Any session that holds a claim can upload, revise and attach documents, also draft and revise for another session; the receipt says who uploaded each version. A document counts only once the scribe has put its link into the field and confirmed the step. Once a project task is signed, what is frozen takes no new document. The few that name somebody under “Who runs it” in the table below count as soon as they are written, or speak for somebody else, and only that session may run them: run by another session, they stop and say who is to run them.
 
-| 要做的事 | 谁来跑 | 命令 | 会做什么 |
+A package, a charter, a one-pager and a quick decision are each written as two files of one name: `<draft>.md`, the text, and `<draft>.json`, what the scripts need. The script writes the lines at the top of the document from the `.json`; where the text says something else, the `.json` counts. Which keys each kind has, and where the examples are, stands in `references/commands.md` under “The data file”. To check a draft, run its command without `--apply`.
+
+| What to do | Who runs it | Command | What it does |
 | --- | --- | --- | --- |
-| 上传需求包、决策包、研究任务单 | 认领了的会话，一般是作者。发出方只写了序列、没写会话名的研究任务单（比如 `产品 +1`）只认这个序列的 +1，发出方写“研究员”的上传和登记都拒收；渠道是研究员主动发起的决策包只认包头的发出方 | `upload <草稿> [--doc <链接>\|new] [--replace]` | 检查草稿，把它传成飞书文档，补“状态包”和“交接记录”，回执记在 `.solo-lab/packages/sent/upload-<草稿文件名>.json`。传过的不再传；传了以后草稿又改过、还没登记的，按块写回，链接不变（网页上改过的先 `pull`） |
-| 上传交付包 | 认领了的会话，一般是承接的会话 | `upload <草稿> [--doc <链接>\|new]` | 挂到它答复的那条需求的主文档下 |
-| 把工作项 ID 写回文档 | 认领了的会话，一般是作者 | `relink <工作项 ID>` | 书记员登记以后跑：把 ID 写进主文档的“关联工作项”一行和标题，文档身份和链接不变 |
-| 修订已经登记的需求包、决策包、研究任务单 | 认领了的会话；待决定的决策、换了发出方的研究任务单只认工作项上发出方那个序列的 +1 | `revise <ID> <新草稿> --note '<改了什么>' [--replace]` | 见“修订” |
-| 上传一步的产出文档 | 认领了的会话，一般是写它的会话 | `attach <工作项 ID> <字段> <本地文件>` | 传到这条工作项的主文档下，标题是 `<字段>（<作者会话名>，第 N 版）：<标题>`，打印链接。书记员填这个字段时写 `--set <字段>=@<本地文件>`，脚本照文件找到这份文档。下发需求的方案由承接的 +0 这样上传：`attach <工作项 ID> 方案 <方案文件>` |
-| 挂过程文档 | 认领了的会话 | `page <工作项 ID> <本地文件> --note '<写了什么>' [--field <字段>] [--doc <链接>\|new] [--replace]` | 不进字段、要研究员读或批注的支撑材料（基线文档、白话说明、调研记录这一类）挂到它支撑的文档下：不带 `--field` 挂在主文档下，带了挂在这个字段现在那份文档下。内容变了按块写回，链接不变，交接记录多一行。回执记在 `.solo-lab/packages/sent/page-<工作项 ID>-<文件名>.json` |
-| 替换状态包 | 路由、入口，或这条工作项的负责会话 | `status-block <ID> --file <文件>` | 整段替换主文档里“状态包”到“交接记录”之间的内容 |
-| 追加交接记录 | 自己记自己的 | `append <ID> --file <文件>` | 第一行要带自己的会话标签；追加到文末 |
-| 拉回文档 | 认领了的会话 | `pull <草稿或文档链接>` | 把飞书上现在的内容写回本地草稿。研究员可能在网页上改过的过程文档、简版决策和还没登记的文档，改之前先拉回 |
-| 上传简版决策 | 各序列 +1、入口 | `brief <草稿> [--doc <链接>\|new] [--replace]` | 照模板检查，传到“简版决策”节点下，打印链接。不建工作项，不进决策队列，书记员不用做任何事 |
-| 把研究员的回答写回简版决策 | 入口，或者它的作者 | `brief <链接或草稿> --words '<原话>' [--promote 是\|否]` | 原话写回文档，标题前加“已定”；之后这份文档不再改 |
-| 把定了的简版决策升级成决策项 | 作者 | `brief <链接或草稿> --package` | 生成一份决策包草稿（渠道：研究员主动发起），打印上传、登记、写回 ID 的三步 |
-| 建知识库节点 | 书记员 | `ensure-node <键>`、`ensure-node all` | 知识空间里已有同名节点就直接用，没有才建，写进 `.solo-lab/feishu/ids.json` |
+| Upload a request package, a decision package, a charter or a one-pager | Any session that holds a claim, as a rule its author. A decision with `"channel": "researcher"`: only the coordinator of the team in `from`. `from` is a session, never the researcher: a task they proposed is written by the coordinator that takes it on | `upload <draft> [--doc <document link>\|new] [--replace]` | Checks the two files, makes the Feishu document, adds “Status block” and “Activity log”, and keeps a receipt in `.solo-lab/packages/sent/upload-<file>.json`. Files that did not change are not uploaded twice. Files that changed before the registration go into the document block by block, under the same link |
+| Upload a delivery doc | Any session that holds a claim, as a rule the one that delivers | `upload <draft> [--doc <document link>\|new]` | Puts it under the main document of the request in `answers`. Changed files go up again as the next version, in a document of its own; the script counts |
+| Write the ID into the document | Any session that holds a claim, as a rule its author | `relink <work item ID>` | After the registration: the ID goes into the line “Work item” of the main document and into its title. The document and its link stay |
+| Write the next version of a registered request package, decision package, charter or one-pager | Any session that holds a claim. A decision that waits, and a next version whose `from` is of another team: only the coordinator of the team the work item has in “From” | `revise <ID> <draft> --note '<what changed>' [--replace]` | See “Revise” |
+| Upload the document of a step | Any session that holds a claim, as a rule the one that wrote it | `attach <ID> <field> <file> [--replace]` | Puts it into the node of its field under the project task, on a request under the main document. Its title is `<field> (<session>, version <N>): <title>`; the command prints the link. The scribe fills the field with `--set <field>=@<file>`: the script finds the document by the file. The task session that takes on a request within a team puts its plan up like this: `attach <ID> plan_link <file>` |
+| Upload a working note, a report or handoff notes | Any session that holds a claim | `page <ID> <file> --note '<what it says>' [--kind report\|handover \| --field <field>] [--doc <document link>\|new] [--replace]` | For what goes into no field and the researcher reads or comments on: a baseline write-up, an explanation in plain words, notes of a survey. On a project task it goes into “Working notes”, with `--kind report` into “Results”, with `--kind handover` into “Handoffs”. On any other work item it goes under the main document. With `--field` it goes under the document in that field. A changed file goes into the document block by block, under the same link, and “Activity log” gets a line. The receipt is `.solo-lab/packages/sent/page-<ID>-<file>.json` |
+| Replace the status block | The router, the entry, or the session responsible for this work item | `status-block <ID> --file <file>` | Replaces the whole of what stands between “Status block” and “Activity log” in the main document |
+| Add to the Activity log | Each session for itself | `append <ID> --file <file>` | The first line has to carry the tag of your own session; it goes to the end of the document |
+| Read Feishu again | Any session that holds a claim | `pull <ID>`. Before the registration, and for a quick decision or a working note: `pull <draft or document link>` | Writes the two files as Feishu has them now, of a working note its one `.md`, and of a registered work item its receipt too. Run it before you change what the researcher may have edited on the web, when files or receipt are gone, and after a command that stopped halfway |
+| Upload a quick decision | The session in `from`: a coordinator or the entry | `brief <draft> [--doc <document link>\|new] [--replace]` | Checks the two files and puts the document under “Decisions” of the project task in `source_task`. It is no work item and not in the decision queue, and the scribe has nothing to do |
+| Write the researcher's answer into a quick decision | The entry, or its author | `brief <link or draft> --words '<their words>' [--promote yes\|no]` | Writes their words into the document and puts “Decided \| ” in front of the title; the document does not change after that |
+| Promote a quick decision that is decided | Its author | `brief <link or draft> --package` | Writes the two files of a decision package (`"channel": "researcher"`), names the keys its author still has to fill in, and prints the three steps: upload, register, write the ID back |
+| Make the nodes at the top of the knowledge space | The scribe | `ensure-node <key>`, `ensure-node all` | Takes a node that is there under the same title, makes the ones that are not, and writes them into `.solo-lab/feishu/ids.json` |
 
-- 飞书上的是正本。`page`、`brief` 和登记前重传的 `upload` 按块写回：只换改了的块，没改的块上的批注都在；退到按节换时，改了的那一节整节重写，节里的批注都脱离原位。改动的块或节上原来有几条批注，输出里写着，照着告诉研究员。写之前脚本读一次文档现在的正文和写法，和上次写入或拉回以后记下的摘要对不上，就是有人在网页上改过（只改了格式也算；1.1.11 以前传的过程文档和简版决策，头一次重传只比正文），脚本停下：先 `pull` 拉回，在拉回的内容上改再重跑。研究员说了不要网页上的改动，才加 `--replace` 整篇覆盖。`revise` 整段换掉主文档开头（“状态包”以前），网页上改过同样停下，合进新草稿再重跑。只加了批注的不拦。
-- 字段文档出了新版不用删旧版。书记员把新链接填进字段时，脚本把当前版挂在主文档下，这个字段的旧版和带 `--field` 的过程文档挂到当前版下面，移动的是原节点，链接不变。
-- 过程文档只放支撑材料。要研究员定的事写简版决策或决策包，要他动手的事记研究员待办，把过程文档的链接写进去，不整篇抄。
+- What Feishu holds is what counts. `upload` before the registration, `page`, `brief` and `revise` write a next version block by block: comments on the blocks that did not change stay. Where the blocks do not line up, a section that changed is written whole and its comments lose their place. The output counts the comments that did; tell the researcher.
+- Before they write a next version, these four and `attach` look whether somebody has edited the document on the web since the last write or `pull`. An edit stops the command: "Nothing was written: … has been edited on the web since it was last written or pulled. …", with what each place was and is now. Bring each into the draft, a line above the text into the `.json`, then run the same command again with `--replace`. Leave out only what the researcher says is to go. A comment stops nothing.
+- Do not delete the earlier versions of a document in a field. When the scribe fills the field with the link of the next one, the script puts them under it, with the working notes given with `--field`. Every link stays the same.
+- Working notes hold supporting material only. What the researcher has to settle goes into a quick decision or a decision package, what they have to do by hand into a researcher to-do; put the link of the working note into it, and do not copy the whole of it.
 
-### 登记分三步
+### A registration takes three steps
 
-一份包从草稿到工作项，是两个会话、三步：
+From the draft to the work item, a package goes through two sessions and three steps:
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/docs.py upload .solo-lab/packages/drafts/alg/20261103-需求包-消融A.md --apply        # 1. 作者上传
-python3.12 -I .claude/solo-lab/bin/workitem.py register .solo-lab/packages/drafts/alg/20261103-需求包-消融A.md --apply  # 2. 书记员建工作项
-python3.12 -I .claude/solo-lab/bin/docs.py relink 2103 --apply                                               # 3. 作者把工作项 ID 写回文档
+python3.12 -I .claude/solo-lab/bin/docs.py upload .solo-lab/packages/drafts/alg/20261103-request-ablation-A.md --apply        # 1. the author uploads it
+python3.12 -I .claude/solo-lab/bin/workitem.py register .solo-lab/packages/drafts/alg/20261103-request-ablation-A.md --apply  # 2. the scribe makes the work item
+python3.12 -I .claude/solo-lab/bin/docs.py relink 2103 --apply                                                     # 3. the author writes the work item ID into the document
 ```
 
-- 第 1 步的输出最后一句写着接下来给书记员发什么；第 2 步的回执里带着工作项 ID 和第 3 步的命令。
-- 书记员不建文档。草稿没上传、或者上传以后改过，`register` 停下，打印作者该跑的 `docs.py upload` 命令：把它回给请求方，不替它传。
-- 跨序列的需求包先交路由查重，由路由请书记员登记；入口自己写的包也交路由。别的包由作者直接请书记员登记。
+- The last sentence of the output of step 1 says what to send the scribe next; the receipt of step 2 has the work item ID and the command of step 3.
+- The scribe makes no document. When the draft was not uploaded, or changed since, `register` stops and prints the `docs.py upload` command that the author is to run: give it back to whoever asked, and do not upload for them.
+- A cross-team request package first goes to the router, which looks for duplicates and asks the scribe to register it; a package that the entry wrote itself goes to the router too. For any other package the author asks the scribe directly.
 
-### 下发的需求先交方案
+### A request handed down starts with a plan
 
-各序列只有 +1 和 +0 两级。+1 下发给 +0 的需求只定目标和验收标准，做法由承接的 +0 写成方案，+1 确认了才执行。同序列需求的第一步就是“定方案”：
+A team has two levels only, coordinator and task session. A request that a coordinator hands down to a task session sets only the goal and the acceptance criteria. How it is done, the task session that takes it on writes as a plan, and it is carried out only once the coordinator has confirmed that. The first step of a same-team request is “Agree on plan”:
 
-1. 承接的 +0 照任务包技能的 `assets/plan.md` 写方案，运行 `docs.py attach <工作项 ID> 方案 <方案文件> --apply`，用【通知 #ID】把文件路径告诉发出方 +1。
-2. +1 看过可以，给书记员发登记请求：“确认节点：#<ID>，由 <+1 的会话名> 提出，必填项：方案=@<方案文件>”。要改的，告诉 +0 改什么，不确认。
-3. 书记员运行 `workitem.py confirm <ID> --by <+1 的会话名> --set 方案=@<方案文件> --apply`，需求从“待开工”进到“执行中”；+1 用【继续 #ID】告诉 +0 动手。
+1. The task session that takes it on writes the plan by `assets/plan.md` of the task package skill, runs `docs.py attach <work item ID> plan_link <plan file> --apply`, and tells the coordinator that sent it the path of the file with 【Notice #ID】.
+2. When the coordinator has read it and agrees, it sends the scribe a registration request: “Confirm the step: #<ID>, by <session name of the coordinator>, required fields: plan_link=@<plan file>”. When something is to change, it tells the task session what, and does not confirm.
+3. The scribe runs `workitem.py confirm <ID> --by <session name of the coordinator> --set plan_link=@<plan file> --apply`, and the request goes from “To start” to “In progress”; the coordinator tells the task session to begin with 【Go ahead #ID】.
 
-这一步只有发出方能提：承接的 +0 自己请书记员确认，脚本会停下。方案确认以后要换，+0 交下一版，+1 请书记员用 `workitem.py update <ID> --set 方案=@<新的方案文件> --by <+1 的会话名> --note '<改了什么>' --apply` 换字段，说明记成评论。
+Only the sender can ask for this step: when the task session that takes it on asks the scribe to confirm it, the script stops. When the plan is to be replaced after it was confirmed, the task session hands in the next version, and the coordinator asks the scribe to replace the field with `workitem.py update <ID> --set plan_link=@<new plan file> --by <session name of the coordinator> --note '<what changed>' --apply`; the note is recorded as a comment.
 
-## 写工作项：只有书记员
+## Writing work items: the scribe alone
 
-`workitem.py` 的命令加了 `--apply` 才写，只有书记员能运行。不加 `--apply` 是预览，什么都不写。只有 `register` 先不加 `--apply` 跑一遍，核对打印出来的 meegle 命令，再加 `--apply` 执行：建出来的工作项命令行删不掉，要研究员在网页上删。其余七条（`update`、`comment`、`reply`、`confirm`、`rollback`、`forward`、`archive`）直接加 `--apply` 写：验收方、必填字段、签字、选项名、回退依据这些，脚本在写之前照样核对，对不上什么都不写。
+The commands of `workitem.py` write only with `--apply`, and only the scribe can run them so. Without `--apply` they are a preview and write nothing. Only `register` is first run without `--apply`: check the meegle commands it prints, then run it with `--apply`, since the command line cannot delete a work item once it is made; the researcher has to delete it on the web page. The other ten (`update`, `comment`, `reply`, `confirm`, `send-back`, `deprecate`, `overturn`, `rollback`, `forward`, `archive`) are written with `--apply` right away: who accepts the step, the required fields, the signature, the names of the options and the grounds for going back are checked by the script before it writes all the same, and when something does not match it writes nothing.
 
-| 要做的事 | 命令 | 会做什么 |
+| What to do | Command | What it does |
 | --- | --- | --- |
-| 登记需求包、决策包、研究任务单 | `register <草稿> [--task <ID>] [--source <ID>] [--set <字段>=<值>] [--resume] [--doc <链接>]` | 先检查草稿、流程和新建时的必填字段，读作者的上传回执，有一样不行就不建。建工作项，各角色都填研究员本人；决策包包头的“执行方”和“研究员要做的事”写进同名字段，空间里没有这两个字段就不写；主文档链接写进工作项，加一条登记评论。决策包的默认动作写的是选项名的，接着确认“决定”（登记即执行，见“确认节点”）。没有上传回执时（比如作者在另一台机器上传的），用 `--doc <链接>` 给出文档 |
-| 填交付包字段 | `reply <草稿> [--doc <链接>]` | 读承接方的上传回执，把交付包的链接写进它答复的那条需求的“交付包”字段；不新建工作项，不传文档。验收不通过、改好后重新交的，承接方把包头“版本”加 1 重新上传，再 `reply`：字段换成新链接，上一版留在原处 |
-| 确认当前这一步 | `confirm <ID> --by <会话名> [--set <字段>=<值>] [--option <选项>] [--executor <会话名>] [--note '<说明>']` | 见“确认节点” |
-| 退回到已完成的一步 | `rollback <ID> --to <节点> --reason '<原因>' --by <会话名>`；研究任务用 `--decision <决策 ID>` | 见“回滚” |
-| 研究任务回滚以后快进 | `forward <ID> --by <会话名>` | 从现在这一步起逐步确认到快进点之前，原来填的沿用，签字冻结填回退依据里的决策；见“回滚” |
-| 归档 | `archive <ID>` | 见“归档” |
-| 改字段 | `update <ID> --set <字段>=<值> [--by <会话名> --note '<说明>']` | 值留空是清空这个字段。字段已经是这个值的不重写，链接字段只整理它的文档。给已经确认的那一步的产出换新版要带 `--by` 和 `--note`，见“换新版” |
-| 评论 | `comment <ID> --text '<内容>'` | 开头没有会话标签的自动补 |
+| Register a request package, a decision package, a charter or a one-pager | `register <draft> [--set <field>=<value>] [--resume]` | Takes the values from the receipt of the author's upload. It stops when the draft was not uploaded or changed since, when somebody edited the lines at the top of its document on the web, or when the space asks for a field that nothing fills. For a project task it first makes seven nodes under the main document. It makes the work item, with the researcher in each role, the link in “Main doc” and what the scripts need in “SoloLab data”, and leaves a comment. A decision whose `default` is the letter of an option is decided at once: “Decide” is confirmed too, see “Confirm a step” |
+| Put a delivery into its request | `reply <draft>` | Takes the link from the receipt of the upload and writes it into “Delivery doc” of the request, with what was decided within authority in its “SoloLab data”. It makes no work item and uploads nothing. When a delivery is handed in again, the author uploads it anew and you run `reply` once more: the field takes the new link, the earlier document stays |
+| Confirm the step it is at | `confirm <ID> --by <session> [--set <field>=<value>] [--option <option>] [--executor <session>] [--note '<note>']` | See “Confirm a step” |
+| The researcher does not approve a decision | `send-back <ID> --by researcher --note '<their words>'` | It stays at “To decide”, and what it froze stays on hold. Their words become a comment, and the Feishu task is ticked. The line of the output "Put into the receipt: …" says what the author does next |
+| The researcher says that a decision is not to be made, or no longer counts | `deprecate <ID> --by researcher --note '<their words>'` | “Decision status” turns to “DEPRECATED”. One at “To decide” is archived with their words as “Decision text”, and what it froze is free. One that is decided keeps its step, and their words become a comment |
+| The researcher takes back what they decided | `overturn <ID> --by researcher --note '<their words>'` | What the decision approved is withdrawn on its project task, whose next step then stops. The decision is back at “To decide” and waits for them, with what it froze. With the ID of a general task it takes back what they approved by finishing “Write spec” on the web page |
+| Back to a step that is done | `rollback <ID> --to <step> --reason '<why>' --by <session>`; a project task also takes `--keep '<step>, <step>'` | See “Going back” |
+| A project task that went back, on to the first step that is done again | `forward <ID> --by <session>` | It confirms the steps in between with what they hold. The signature stands while nothing that was signed has changed. See “Going back” |
+| Archive | `archive <ID>` | See “Archive” |
+| Change a field | `update <ID> --set <field>=<value> [--by <session> --note '<note>']` | An empty value clears the field. A field that has this value already is not written again, and of a link field only its documents are put in their places. To replace the output of a step that is confirmed already, `--by` and `--note` are needed, see “Put in a new version” |
+| Put a next version into the work item, or write “SoloLab data” back | `update <ID> --data` | Writes “SoloLab data” whole, as the receipt has it, and with it the name of the work item and the fields that say the same for people. `docs.py revise` prints this command. It is also the way to undo a change that somebody made in “SoloLab data” on the web |
+| Change who does each step of a general task, or which steps are skipped | `update <ID> --data --by <session> --note '<why>'` | For the coordinator who opened the task, or the researcher, once “Refine idea” is confirmed. That coordinator first changes the `.json` of the one-pager and writes the next version; `docs.py revise` then prints this command. A comment says what it was, what it is and why. Before “Write spec” is skipped, the researcher is asked |
+| Comment | `comment <ID> --text '<text>'` | A session tag is added when the text does not begin with one |
 
-### 确认节点
-
-```bash
-python3.12 -I .claude/solo-lab/bin/workitem.py confirm 2101 --by Alg-p1 --set 实验轮次=1 --set 实验方案=<文档链接>
-```
-
-- `--by` 写提出请求的会话名，它要是这一步的验收方；研究员交代的写 `--by 研究员`；同序列需求的“定方案”由发出方提出，写发出方序列 +1 的会话名。
-- 必填字段用 `--set` 传。之前已经用 `update` 或 `reply` 填好的不用再传；还缺什么，脚本问过空间以后列出来。链接字段写 `--set <字段>=@<本地文件>` 时不读文件内容：脚本照文件找用 `docs.py attach` 传好的那份文档，把链接填进去；没传、或者传了以后文件改过，脚本停下，把输出里那条 `docs.py attach` 命令回给请求方。链接字段写完，脚本接着整理这个字段的文档（当前版挂在主文档下，旧版和它的过程文档挂在当前版下）；已经删掉的文档跳过并列出，没移到位的也列出来，字段的值不受影响，照输出里那条 `update` 命令重跑就接着整理。
-- `--set` 不换已经确认的步骤的产出：给它们写了和现在不同的值的，脚本停下，什么都不写；去掉这几个 `--set` 再确认，要换新版的另用 `update`（见“换新版”）。值和现在一样的照常通过。研究任务签字以后，冻结的几样在哪一步都不换，见“确认之前脚本自己核对什么”。
-- 脚本先做完全部核对，再写字段、确认节点，然后回读：节点要是已完成，并打印现在走到哪一步、什么状态。
-- 请求里写了一句说明的，加 `--note '<说明>'`，确认以后记成评论 `“<节点>”完成（<会话名>）：<说明>`。同序列需求的“验收”，+1 对交付的评审结论这样留，工程 +1 评审代码的结论也是。
-- 最后一步不用 `confirm`，用 `archive`。
-- 决策确认了“决定”这一步，输出里有一行以“执行方：”开头，写“执行方：<研究员或会话名>。”，取自登记回执，也就是决策包包头的“执行方”；这次确认加了 `--executor` 的，是改成的那个会话。书记员接着通知执行方：执行方是会话的，把决定内容发给它，请它照决定执行，执行完马上请书记员归档；它就是这次的请求方的，写进回执，不另发。执行方是入口的，它不找书记员：发给它的【通知】末句写的是照决定办完、请路由安排归档，照输出的原文发。执行方是研究员的，不另发，入口按清单列给研究员。
-- 在跨序列需求和研究任务上每写一次（登记、填交付包字段、确认、回滚、归档）、给同序列需求填交付包字段时，输出里多一行“这条回执另发一份给路由 PMO-p0-router”：把同一条回执也发给路由，请求方就是路由的不用再发。路由靠这份回执改状态包、把里程碑告诉入口。跨序列需求由两个 +1 直接往来、各自来提登记请求；新建由路由来提，入口自己写的包也由路由来提。入口承接的，接单、退回和交付的登记请求也由路由来提，写“由 <入口的会话名> 提出”。
-- 确认决策的“决定”时，可以加 `--option` 写研究员选的选项（选项表第一列的名字；带空格的加引号，比如 `--option '本机 Docker'`），表里一个都没选写 `--option 无`。它只是记录：脚本核对选项名，记进回执的 `option`，再加一条评论，带上这个选项列的不可逆的动作；不加也能确认。hook 不看它，不可逆事项清单里的命令 hook 都不拦。
-- 确认决策的“决定”时，可以加 `--executor <会话名>` 改执行方：包头“执行方”写的是研究员、研究员选的选项却不用他动手时用。只收各序列的 +1、入口和路由，过和包头一样的检查；要改成研究员的，脚本拒绝，请发出方写下一版，它自己 `docs.py revise` 以后再确认。生效以后回执的 `executor` 是这个会话、`researcher_action` 是 null，空间里有“执行方”“研究员要做的事”两个字段的随这一步写成会话名和“无”，再加一条评论；之后照执行方是会话的规矩走，`query queue` 不再把它列成等研究员执行。这条决策回滚到“待决定”时，执行方改回包头写的。
-- 登记即执行：决策包的默认动作写的是选项表里的一个选项名的（可逆、执行方是会话、不用研究员亲手做事），`register` 登记完接着确认“决定”，不等研究员，也不建飞书任务。决定内容写“登记即执行：<选项>：<做法>”，回执的 `decided_by` 记“登记即执行”；输出和确认“决定”一样，找“执行方：”开头的那一行，照它通知执行方。研究员要推翻的，回滚到“待决定”，再照他选的选项确认。默认动作写“等研究员”的，登记后停在“待决定”。
-
-### 换新版
+### Confirm a step
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/workitem.py update 2101 --set 需求文档=@.solo-lab/spec/prd.md --by Product-p0-01 --note '评测集加上长尾类别'
+python3.12 -I .claude/solo-lab/bin/workitem.py confirm 2101 --by Alg-coordinator --set experiment_round=1 --set experiment_plan=<document link>
 ```
 
-- 已经确认的那一步的产出要换新版，节点不回退：作者照旧用 `docs.py attach` 传新文档，书记员用 `update` 带 `--by` 和 `--note` 换上。给已经确认的步骤的必填字段换值、没带 `--by` 的，脚本停下，什么都不写；`confirm` 的 `--set` 也不换它们。
-- `--by` 只认这份文档的作者（`attach` 回执里记的上传会话）或那一步的验收方，研究员交代的写 `研究员`；值不是 `attach` 传的文档的（交付包、手写的链接、文字），只认验收方和研究员。`--note` 必填。
-- 换上以后加一条评论 `<字段>换成第 N 版（<会话名>）：<说明>`，N 是这份文档是这个字段的第几版。值和现在一样的不重写、不加评论，超时以后照原样重跑不会多出一条。
-- 正在进行的那一步、还没走到的步骤，必填字段照旧只用 `--set` 填，不用这两个参数。
-- 研究任务签字以后（“冻结签字”有值），冻结的几样不换新版，带不带 `--by` 脚本都停下，什么都不写，见“确认之前脚本自己核对什么”。实验方案、需求文档这些不在冻结范围里的照样换。
+- `--by` takes the name of the session that asks, which has to be the one that accepts this step. For what the researcher told you to do, write `--by researcher`. “Agree on plan” of a same-team request is asked for by its sender: write the session name of the coordinator of the team that sent it.
+- Required fields go in with `--set`. What `update` or `reply` filled in before does not go in again; what is still missing the script lists, once it has asked the space. With `--set <field>=@<local file>` for a link field the content of the file is not read: the script finds the document that `docs.py attach` put up for this file and fills in its link. When it was not put up, or the file changed since, the script stops: give the `docs.py attach` command in the output back to whoever asked. Once a link field is written, the script goes on to put the documents of this field in their places (the current version under the main document, earlier versions and its working notes under the current version); documents that were deleted are passed over and listed. When one of them could not be moved, the command stops there with the field written already: go on moving with the command printed at the end of the output.
+- `--set` does not replace the output of steps that are confirmed already: when it gives them another value than they have now, the script stops and writes nothing. Leave these `--set` out and confirm again; to put in a new version, use `update` for it (see “Put in a new version”). A value that is the same as now goes through as usual. Once a project task is signed, what is frozen is not replaced at any step, see “What the script checks before a confirmation”.
+- The script first makes all its checks, then writes the fields and confirms the step, then reads it back: the step has to be finished. It prints which step the item is at now and in which state.
+- When the request has a note, add `--note '<note>'`: after the confirmation it is recorded as the comment `“<step>” done (<session>): <note>`. What the sender of a request says of the plan or of the delivery goes into “Activity log” of the request package instead, and “Accept delivery” is not confirmed without it. When the plan was changed, “Agree on plan” waits until the version before has an opinion of the coordinator, written with `docs.py append`.
+- The last step does not take `confirm` but `archive`.
+- When the step “Decide” of a decision is confirmed, the output has a line "Carried out by: …." with Researcher or a session name, taken from the `executor` of the decision; when this confirmation had `--executor`, it is the session that this names. The scribe then notifies whoever carries it out. When a session does, send it what was decided, and ask it to carry that out and to have the scribe archive it as soon as it is done; when it is the one that asked this time, write it into the receipt and send nothing else. When the entry carries it out, it does not go to the scribe: the last sentence of the 【Notice】 to it says to do as decided and to have the router get it archived; send it as the output has it. When the researcher carries it out, send nothing: the entry lists it for the researcher in its list.
+- Each write on a cross-team request or a project task (registering, filling in the delivery, confirming, going back, archiving), and filling in the delivery of a same-team request, adds a line to the output, "… this receipt goes to the router … too …": send the same receipt to the router as well, unless the router is the one that asked. The router goes by this receipt to change the status block and to tell the entry of milestones. On a cross-team request the two coordinator deal with each other directly, and each sends its own registration requests; a new one is brought by the router, and so is a package that the entry wrote itself. When the entry takes one on, the registration requests for taking it on, rolling it back and delivering are brought by the router too, with “by <session name of the entry>”.
+- When “Decide” of a decision is confirmed, `--option` can say which option the researcher picked (its letter, such as `--option A`, or the whole name in the first column of the table of options, in quotes); when they picked none in the table, write `--option None`. It is only a record: the script checks the name of the option, writes it into `option` of the receipt, and adds a comment with the irreversible actions that this option lists. It can be confirmed without it too. The hook does not look at it, and stops none of the commands on the list of irreversible actions.
+- With “Decide” you may add `--executor <session>`: it hands the decision to a session, for when `executor` is `"researcher"` and the researcher picked an option that needs nothing done by hand. It takes the coordinator of a team, the entry or the router. For the opposite, the author writes the next version with `docs.py revise`, and you confirm after that. From then on “SoloLab data” and the receipt have the session and no action of the researcher, a comment says so, and `query queue` lists the decision no longer. A roll-back to “To decide” leaves the session in place; the author's next version says who it is from then on.
+- Decided by its registration: when `default` is the letter of an option (the decision is reversible, a session carries it out, and the researcher has nothing to do by hand), `register` goes on to confirm “Decide”, waits for nobody and makes no Feishu task. The text of the decision is “Decided at registration: <option>: <what is done>”, and `decided_by` in “SoloLab data” has `registration`; the output is as when “Decide” is confirmed: find the line that begins with "Carried out by: " and notify whoever carries it out by it. When the researcher wants to overturn it, roll it back to “To decide” and confirm it again with the option they pick. One with `"default": "wait"` stops at “To decide” after the registration.
 
-### 修订
+### Put in a new version
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/docs.py revise 2140 .solo-lab/packages/drafts/infra/20261122-决策包-隔离方式-v2.md --note '去掉同账号沙箱：沙箱规则调不完'
+python3.12 -I .claude/solo-lab/bin/workitem.py update 2101 --set requirements_doc=@.solo-lab/spec/prd.md --by Product-01 --note 'The eval set now has the long-tail classes'
 ```
 
-- 修订书记员不跑。已经登记的需求包、研究任务单要出下一版，认领了的会话都能传：替作者改的，输出里提醒一句把这次修订告诉它。待决定的决策、换了发出方的研究任务单只认工作项上发出方那个序列的 +1。新草稿是主文档开头到“状态包”之前那部分改好的样子，包头“版本”比上一版大 1，“关联工作项”写这条工作项的 ID 或“待建”。研究任务单也用它：不写“版本”，脚本自己数；过了第一步也能修订，输出里提醒一句后面各步定下的文档不跟着变。交付包不用它（改好后包头“版本”加 1，用 `docs.py upload` 重新交）。修订稿没有“# <包名>：<事项>”标题行的，事项照旧。
-- 脚本先核对：包类型、关系都和工作项登记的一致，草稿过包检查，版本号是上一版加 1，决策还在“待决定”，别的包的工作项还没关闭。有一样不过就停下，什么都不写。
-- 然后把主文档从开头到“状态包”标题之前整段换成新草稿，“状态包”和“交接记录”保留，交接记录追加一行“[<运行命令的会话的标签>] 第 N 版（日期）：<改了什么>”。文档链接不变，旧版本留在飞书文档的历史版本里。主文档开头在上次修订以后被人在网页上改过的，脚本停下，什么都不写：把网页上的改动合进修订稿再重跑，确认不要了加 `--replace`。
-- 回执和本地决策状态跟着新版本更新，登记时间不变。修订稿里的“关联工作项”写回成工作项 ID，它不会被当成新包再登记。中途失败的，报错写明已经写了什么：修好后重跑同一条命令接着做，交接记录不会多出一行。
-- 修订不写工作项。这一版改了记在工作项上的内容时（紧急程度、同序列需求的需求包写了日期的回复期限对应的截止时间、决策的执行方和研究员要做的事），输出里有一行以 `python3.12 -I .claude/solo-lab/bin/workitem.py update` 开头，是一条现成的 `workitem.py update <ID> --set … --apply` 命令：把它放进【登记请求】发给书记员，书记员照着运行。研究任务单的修订还多一行以 `python3.12 -I .claude/solo-lab/bin/workitem.py comment` 开头的命令，`workitem.py comment <ID> --text '研究任务单第 N 版（<会话名>）：<改了什么>' --apply`，书记员照样运行，把修订的说明记成研究任务上的评论；预算、并发、步数这类门槛以内的条件改动就这样留下记录。
-- 修订不推给研究员：他下次来谈时，`query queue` 的那一行显示新的版本号。
+- When the output of a step that is confirmed already is to be replaced with a new version, the step does not go back: the author puts the new document up with `docs.py attach` as usual, and the scribe puts it in with `update`, with `--by` and `--note`. When a required field of a confirmed step gets another value without `--by`, the script stops and writes nothing; `--set` of `confirm` does not replace it either.
+- `--by` takes only the author of this document (the session recorded in the receipt of `attach`) or whoever accepts that step, and `researcher` for what the researcher told you to do. When the value is no document that `attach` put up (a delivery, a link written by hand, a text), it takes only whoever accepts the step and the researcher. `--note` is required.
+- Once it is in, a comment is added, `<field> changed to version <N> (<session>): <note>`, where N says which version of this field this document is. A value that is the same as now is not written again, and when there is a comment on this change already no other is added; so when it is run again as it was after a timeout, there is no second one.
+- For the step in progress and the steps not reached yet, required fields are filled in with `--set` alone, without these two arguments. A document that no step requires, such as the code spec of a formal experiment, takes them for its next version, and goes in without them too.
+- Once a project task is signed, as long as step 3 “Design experiment” is finished, what is frozen is not replaced with a new version: the script stops with or without `--by` and writes nothing, see “What the script checks before a confirmation”. What is not frozen, such as the experiment plan and the requirements doc, is replaced as usual.
 
-### 本地决策状态
-
-`.claude/state/gates.json` 只记决策队列来、还在待决定的决策：事项、紧急程度、登记时间、可逆性、默认动作、版本、选项表、冻结的动作，回滚过的另记回滚的时间。登记、修订时写进去，确认“决定”、归档、终止时移出；签字结果是退回的签字决策移出时留下它冻结的动作，到同一研究任务的签字决策批准、或者任务归档、终止为止（记在 `returned` 里，inbox hook 照样每轮提示）；回滚到“待决定”的重新写进去，并记下它回滚过。登记即执行的决策登记时不写进去。`workitem.py` 和 `docs.py revise` 加 `--apply` 时写它。inbox hook 照它每轮给池会话一行冻结提示；guard hook 不读它，冻结的动作和不可逆事项清单里的命令 hook 都不拦，靠各会话照规则办。1.0.4、1.0.5 写的文件里的放行记录读的时候忽略，下次写的时候丢掉。研究员主动发起的决策不进待定决策，补位请求也不进。
-
-### 回滚
+### Revise
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/workitem.py rollback 2103 --to 执行 --reason '第 2 条验收标准没有证据' --by Product-p1
-python3.12 -I .claude/solo-lab/bin/workitem.py rollback 2101 --to 方案完善 --reason '评测集要加一个边界条件' --decision 2110
-python3.12 -I .claude/solo-lab/bin/workitem.py forward 2101 --by Alg-p1
+python3.12 -I .claude/solo-lab/bin/docs.py revise 2140 .solo-lab/packages/drafts/infra/20261122-decision-isolation.md --note 'The same-account sandbox is out: its rules take no end of tuning'
 ```
 
-- `--to` 写一个已完成的节点，名字或节点 ID 都行。`--reason` 必填，原因进操作记录。
-- 需求、决策的回滚由工作项当前这一步的验收方提出，`--by` 照确认时的规则核对。验收不通过，是发出方请书记员回滚到“执行”；跨序列需求不接，是承接方回滚到“提出”。工作项只剩归档没做时，由要退回的那一步的验收方提出。
-- 研究任务的回滚由研究员决定。退到哪一步、为什么、哪几步不重做，写进决策包的“回退”一节；研究员批准后带 `--decision <决策工作项 ID>`，脚本照签字的规则核对这条决策，再照登记回执里记的这一节回滚：`--to` 写“退到”的那一步，一次退几步也是一条命令。
-- 已经归档的要重新打开：需求、决策只接研究员交代的，写 `--by 研究员`；研究任务照样带 `--decision`。
-- 需求、决策的回滚不走决策，带了 `--decision` 脚本会停下。
-- 需求、决策回滚以后，从退回的那一步到原来所在的那一步，各步的必填字段都清空，新建时就必填的字段留着。旧值打印在输出里，也留在操作记录里。这几步要重做才能再确认。
-- 研究任务回滚以后只清空要重做的。脚本从退到的那一步往后数，跳过签字冻结（它要重签），依次数过“不重做的步骤”列的各步，第一步没列的是快进点：退过签字冻结时清空“冻结签字”，再清空快进点到原来所在那一步的必填字段。退到的那一步和列着的各步原来填的留着，退到的那一步由它的验收方改完。“回退依据”写上这条决策的主文档链接，任务上留一条评论，写退到哪一步、哪几步不重做、快进点。决策包没写“回退”一节、`--to` 和“退到”对不上、列的步骤不连着（比如列了“代码评审与部署”、没列“代码编写”）、列了签字冻结或还没做完的步骤，脚本停下，什么都不写，请提出回退的 +1 另写一份决策包。
-- 退到的那一步改完，它的验收方请你快进：`forward <研究任务 ID> --by <会话名>`。脚本从“回退依据”找到那条决策，照它的“回退”一节，从现在这一步起逐步确认，到快进点之前停下，快进点那一步回到进行中。原来填的就是各步的产出，不重交；只核对现在这一步谁来提，后面各步回退依据里的决策已经批准了。走到签字冻结时，“冻结签字”填这条决策（批一次）。每确认一步留一条评论“快进：沿用原来的产出”。哪一步的必填字段是空的，快进停在那一步，报缺什么，验收方填好再快进。“回退依据”是空的不能快进。
-- 决策回滚到“待决定”：决策队列来的重新进本地决策状态，冻结的动作重新生效，飞书任务重新打开（登记即执行的这时建），从此等研究员定。确认时用 `--executor` 改过的执行方，改回包头写的。
+- The scribe does not run it. Change the two files the work item was registered from, or a copy, and leave `work_item` and `version` in the `.json` as they are: the script counts the version. Any session that holds a claim may write the next version; run by another than the author, the output says whom to tell. A decision that waits, and a next version whose `from` is of another team, are for the coordinator of the team in “From” alone.
+- It stops, and writes nothing, when the files do not pass their check, go on from an earlier version, or change what stays as it was registered (`kind`, `flow`, `source_task`, the type); when a decision is not at “To decide” any more, or another work item is closed; and when somebody edited the document above “Status block” on the web.
+- It writes the blocks above “Status block” that changed, and a line in “Activity log”: `[<tag of the session that runs it>] Version <N> (<date>): <what changed>`. The document and its link stay. A project task past its first step may be revised; the documents of its later steps do not change with it. A delivery is not revised: change its files and upload it again.
+- It does not write the work item. There is a line in the output that begins with `python3.12 -I .claude/solo-lab/bin/workitem.py update`, the command `workitem.py update <ID> --data --apply`: put it into a 【Registration request】, and the scribe runs it as it stands. When a one-pager changes who does each step after “Refine idea”, the command has `--by` and `--note '<why>'` in it: write the reason in place of `<why>` first. Of a charter or a one-pager a second line follows that begins with `python3.12 -I .claude/solo-lab/bin/workitem.py comment`; the scribe runs it too, and the note stays as a comment on the project task. That is how a change of the budget, the concurrency or the number of steps within the threshold is recorded.
+- When nobody has run the first command, the scribe's next command that writes this work item puts the new version in first; `comment` does not.
+- When it stops halfway, run the commands that the output ends with. The line in “Activity log” is not written twice.
+- A revision is not pushed to the researcher: the next time they come to talk, its line in `query queue` shows the new version number.
 
-### 归档
+### The local decision state
+
+`.claude/state/gates.json` has only the decisions that come through the decision queue and are still to be decided: the matter, the urgency, the time of registration, who carries it out, the day it is wanted by, the table of options, the actions on hold, and of one that was rolled back also when. The rest is in the registration receipts. One is written into it when it is registered and revised, and taken out when “Decide” is confirmed, when it is archived and when it is terminated; one that is rolled back to “To decide” is written into it again, with a note that it was rolled back, but not when its new version has left the decision queue. A decision that is decided by its registration is not written into it at registration. A decision that was sent back stays in it, since what it froze stays on hold. `workitem.py` and `docs.py revise` write it when run with `--apply`. By it, the inbox hook gives the sessions of the pool a line in each turn on what is on hold. The guard hook does not read it, and the hooks stop neither the actions on hold nor the commands on the list of irreversible actions: each session has to keep to the rules by itself. The records of permission in files that 1.0.4 and 1.0.5 wrote are ignored when it is read and dropped when it is next written. A decision that the researcher started does not go into the pending decisions, and neither does a refill request.
+
+### Going back
+
+```bash
+python3.12 -I .claude/solo-lab/bin/workitem.py rollback 2103 --to '<name of the step “Do the work”>' --reason 'Nothing shows that criterion 2 holds' --by Product-coordinator
+python3.12 -I .claude/solo-lab/bin/workitem.py rollback 2101 --to '<name of the step “Design experiment”>' --reason 'The spec needs a second baseline' --by RnD-coordinator --keep '<step>, <step>'
+python3.12 -I .claude/solo-lab/bin/workitem.py forward 2101 --by Alg-coordinator
+```
+
+- `--to` takes a step that is finished: for the first step write the node ID `started`, for any other the name of the step or its node ID. For the names of the steps see the section “Flows” of `.solo-lab/feishu/space.md`, or run `python3.12 -I .claude/solo-lab/bin/space.py show --target . flows`. When the name is not in the flow, the script writes nothing and lists the steps of this work item. `--reason` is required, and goes into the record of operations.
+- No decision is needed, in none of the flows. Whoever accepts the step the item is at asks for it, and `--by` is checked as in a confirmation. A delivery that is not accepted goes back to “Do the work”, asked for by its sender. A cross-team request nobody takes on goes back to “Raise”, asked for by the team it went to. When only the archive is left, whoever accepts the step it goes back to asks.
+- An item that is archived is reopened for the researcher alone: `--by researcher`.
+- Of a request or a decision, the required fields of every step from the one gone back to are cleared, all but those the new-item page requires. The old values are in the output and in the record of operations. These steps are done again.
+- Of a project task, `--keep` names the steps right after the one gone back to that are not done again, one after the other, with commas between them. “Sign off” is passed over without being named. The first step that is not named is where the steps are done again from: their required fields are cleared. The step gone back to keeps its values, and so do the kept steps and “Sign-off decision”. A step left out in between, or one that is not done yet, is refused, and nothing is written.
+- How far it went, and why, stands in “SoloLab data” of the task and in a comment on it. Whoever accepts the step gone back to changes what is to change. What the signature froze changes at step 3 “Design experiment” alone, so another round goes back to step 4, and a new version of the spec or the protocol to step 3.
+- Then the same coordinator asks for `forward <project task ID> --by <session>`. It confirms the steps up to the first one that is done again, with what they hold. At “Sign off” nothing is asked while what was signed has not changed. When it has, the fast-forward stops there and prints what was and what is: the researcher approves that version, then the same command goes on. A step with an empty required field stops it too, until the field is filled in.
+- When a decision is rolled back to “To decide”: one that came through the decision queue goes into the local decision state again, the actions it froze are on hold again, and its Feishu task is opened again (of one that was decided by its registration it is made now). From then on it waits for the researcher to decide. Who carries it out does not go back when `--executor` changed it at the confirmation.
+
+### General tasks
+
+A general task is a project task in the flow “General”: work that is no experiment and hands something over. The coordinator who opens it writes a one-pager. Its data file says who makes, reviews and publishes (`roster`), which steps are left out and why (`skips`), and which code repository it is. Each request to the scribe is one message; the scribe runs its commands one after the other, and the output of each names what comes next.
+
+| Request | From | Commands |
+| --- | --- | --- |
+| The task is settled with the researcher | The coordinator who opens it | `register <draft>`, then `confirm <ID> --by <session> --note '<what the researcher said>'` for “Interview”, then `confirm <ID> --by <session>` for “Refine idea” |
+| A decision that asks for the approval of the code spec | Product-coordinator | `register <draft>` |
+| The researcher approved it | The router, with their words | `confirm <decision ID> --by researcher --set decided_text='<their words>'`, then `confirm <ID> --by <session> --set code_spec=<link>` for “Write spec”, then `archive <decision ID>` |
+| “Plan” | Alg-coordinator | `confirm <ID> --by <session> --set code_plan=<link> --set code_tasks=<link>` |
+| “Build” | The coordinator of the maker | `confirm <ID> --by <session> --set delivery_link=<link>` |
+| “Review” | The coordinator of the reviewer | `confirm <ID> --by <session> --set code_review=<link>` |
+| “Ship” | The coordinator of the publisher | `confirm <ID> --by <session> --standing <key>,<key>`, or `--no-standing '<why>'` |
+| The archive | The coordinator who opened it | `archive <ID>` |
+
+That is seven requests when “Ship” is left out. A small piece of work without a spec and a plan takes four: the first, “Build”, “Review” and the archive. When only the requirements are wanted, all five steps from “Write spec” to “Ship” are left out, and there are two: the first and the archive. A task that is registered while it is still being talked over takes two more, since “Interview” and “Refine idea” are asked for on their own.
+
+- **Leaving steps out.** The scripts go past the steps in `skips` by themselves, with a comment that says why, and tell only the coordinator of the step where the task stops. Before “Write spec” goes into `skips`, the coordinator who opens the task asks the researcher, and writes it there only once they have agreed. No script stops it: the comment is all that is left.
+- **Another roster later.** The coordinator who opened the task, or the researcher, changes it: the next version of the one-pager, then the command that `docs.py revise` prints. A step that stops because the one-pager and “SoloLab data” differ has two ways on: the scribe runs that command, or the version after it says again what the one before said.
+- **No packages between steps.** The next coordinator gets one message with the links of what there is to read. A request package is for help from outside the task.
+- **Going back.** `rollback <ID> --to <step> --reason '<why>' --by <session>`, without a decision. When a review finds something wrong, Quality puts the review doc up first and has its link in the reason; the maker is told. What the researcher approved is not asked for again while it is the same.
+- **When a write fails halfway**, run what the output ends with, then read the task with `ledger.py next <ID>` before anything else.
+
+### Archive
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/workitem.py archive 2103
 ```
 
-- 工作项要已经走到最后一步：`next` 的“书记员推进”一行写着 `archive`。
-- 脚本先把主文档整棵子树移到“归档文档/<序列>”下，移动的是原节点，文档链接不变；再确认最后一步，回读状态是“归档”。序列看“发出方”，跨序列需求看“承接序列”。
-- 没有这个序列的归档节点会停下，先跑 `docs.py ensure-node archive/<序列标识> --apply`。
-- 文档移好了、节点没确认成的，修好后跑 `archive <ID> --moved`，只确认最后一步。
-- 决策归档表示执行完了。执行方是会话的，它照决定执行完马上来请归档。执行方是入口的，它请路由安排归档，登记请求由路由来提。执行方是研究员的（回执里 `executor` 是“研究员”；没有这一项的旧回执，`researcher_action` 有值的算研究员），归档的登记请求要写“由 研究员 提出”，带他说做完了的原话；归档前先 `comment` 记下他做了什么。
-- 决策归档或者在网页上被终止，脚本把它移出本地决策状态里的待定决策，冻结解除。签字结果是退回的签字决策移出时留下它冻结的动作，到同一研究任务的签字决策批准、或者任务归档、终止为止。
+- The work item has to be at its last step: the line "The scribe moves it on: …" of `next` says `archive`.
+- Of a project task the documents are moved first: the main document goes under “Archived tasks” with everything in its nodes, and every link stays. The output names the requests and decisions under it that are still open. That stops nothing.
+- Of a request or a decision nothing is moved: its document stays in the nodes of its project task.
+- When the documents moved and the step failed, run the same command again once that is put right: it only confirms the step.
+- A decision that is archived has been carried out. When a session carries it out, it asks for the archive as soon as it has done so. When the entry carries it out, it asks the router to have it archived, and the router brings the registration request. When the researcher carries it out (`executor` of the decision is `"researcher"`), the registration request for the archive has to say “by researcher”, with the words in which they said that it is done; before you archive it, record with `comment` what they did.
+- When a decision is archived, or is terminated on the web page, the script takes it out of the pending decisions in the local decision state, and what it froze is no longer on hold.
 
-## 研究员待办：提出的会话直接写
+## Researcher to-dos: the session that raises one writes it
 
-只要研究员动一下手、没有选项要他挑的事（恢复集群连接、下载数据、连 VPN、跑一条只有他能跑的命令这类），记成研究员待办。每条是飞书项目里的一条工作项，配一份背景文档和一条指给研究员的飞书任务：飞书任务是他看待办和打勾的地方，工作项是账本。提出的会话自己运行 `todo.py`，不发登记请求；这几条命令没有 `--apply`，运行就写。
+What only takes a hand of the researcher and has no options for them to pick from (bring the connection to the cluster back, download data, connect the VPN, run a command that only they can run, and the like) is recorded as a researcher to-do. Each is a work item in the Feishu project, with a background document and a Feishu task assigned to the researcher: the Feishu task is where they see the to-do and tick it, the work item is the ledger. The session that raises it runs `todo.py` itself and sends no registration request. These commands have no `--apply`: they write when they are run.
 
-| 要做的事 | 谁来跑 | 命令 | 会做什么 |
+| What to do | Who runs it | Command | What it does |
 | --- | --- | --- | --- |
-| 记一条 | 认领了的会话 | `todo.py add --text '<要他做什么>' --why '<为什么，不做会卡住什么>' --done-when '<做完怎么算数>' [--for <所属工作项 ID>] [--body <补充背景的文件>]` | 三样都要写。脚本生成背景文档传到知识库的“研究员待办”节点下，建工作项，建飞书任务，把任务链接写回工作项，再通知入口。工作项的“提出方”记运行它的会话的序列，研究员自己加的记“研究员”；推不出序列的会话（认领已释放、认领表读不出）当场停下。同一个会话、同样的 `--text` 已经有一条没解决的，不再建 |
-| 补传 | 认领了的会话 | `todo.py push` | 飞书一时写不上、空间或知识库还没备齐时，那一条先留在本地；补齐以后从断掉的那一步接着做，不重复建 |
-| 做完了，或者不用做了 | 入口、提出的会话、研究员自己的会话 | `todo.py done <编号或工作项 ID> --note '<他的原话，或者核对到的结果>'` | 原话记成工作项的评论，工作项转成已解决，飞书任务标完成，给提出的会话留言请它核对。不用做了的写 `--note '不用做了：<原因>'` |
-| 没做成，重开 | 同上 | `todo.py reopen <编号或工作项 ID> --note '<差什么>'` | 工作项回到待处理，飞书任务重新打开，通知入口再跟研究员说一声 |
-| 对账 | 入口，或者研究员自己的会话 | `todo.py sync` | 研究员在飞书任务里打了勾的，工作项转成已解决，通知提出的会话；工作项在别处已经转成已解决的，补勾飞书任务。只认工作项和飞书任务互相指着对方的，对不上的列出来不动 |
+| Record one | A session that holds a claim | `todo.py add --text '<what they have to do>' --why '<why, and what gets stuck without it>' --done-when '<how to tell that it is done>' [--for <ID of the work item it is for>] [--body <file with more background>]` | All three are needed. The script writes the background document and puts it under the node “Researcher to-dos” of the knowledge base, makes the work item and the Feishu task, writes the link of the task into the work item, then notifies the entry. “From” of the work item has the team of the session that runs it, and “Researcher” for one that the researcher adds. A session whose team cannot be told (its claim is released, or the claims cannot be read) stops at once. When the same session has one with the same `--text` that is not resolved, no other is made |
+| Upload the rest | A session that holds a claim | `todo.py push` | When Feishu cannot be written for the moment, or the space or the knowledge base is not ready yet, that one stays local at first; once what is missing is there, this goes on from the step where it broke off, and makes nothing twice |
+| It is done, or no longer needed | The entry, the session that raised it, the researcher's own session | `todo.py done <number or work item ID> --note '<their words, or what was found on checking>'` | The words are recorded as a comment on the work item, the work item becomes resolved, the Feishu task is marked complete, and the session that raised it gets a message to check it. For one that is no longer needed, write `--note 'No longer needed: <why>'` |
+| It did not work out: reopen | The same | `todo.py reopen <number or work item ID> --note '<what is missing>'` | The work item goes back to the state to do, the Feishu task opens again, and the entry is notified to tell the researcher once more |
+| Sync | The entry, or the researcher's own session | `todo.py sync` | For those that the researcher ticked in the Feishu tasks, the work item becomes resolved and the session that raised it is notified. For those whose work item became resolved elsewhere, the Feishu task is ticked as well. It goes only by a work item and a Feishu task that point to each other; what does not match is listed and left alone |
 
-- 研究员在飞书任务里打勾，或者在对话里说做完了、不用做了，都算解决。他打勾的那一刻没有会话知道，要等入口对账，提出的会话才收到通知；有会话等着的，请他在入口说一声。
-- 提醒研究员有任务要做是入口的事，飞书不推送：`add` 通知入口，入口在对话里告诉他，他来谈时列出还没做的。急事先在对话里请他做，同时记下。
-- 做没做成由提出的会话照“做完怎么算数”核对，脚本只核对两边对得上。别的会话听到研究员说做完了，告诉入口，不自己跑 `done`。
-- 建错的、不做了的工作项归档不了，请研究员在网页上终止，也记成研究员待办：`--for <工作项 ID> --text '在网页上终止 #<工作项 ID>'`。
-- 查：`ledger.py query todo` 列等他做的，每行带着报完成的命令；他已经打勾、飞书项目还没更新的，单列成“已打勾，等对账”。`ledger.py query queue` 在决策队列后面也列。查询只读不写。还没写上飞书的只在 `pool.py show` 里。
-- 要研究员动手的那一步，写得出做什么、为什么、做完怎么算数时再记，`--for` 写引出它的决策；不照决策包头“研究员要做的事”预先建。
-- 同一份任务清单（“<空间名> 等研究员处理”）里还有等研究员定的决策和简版决策，由 `workitem.py` 和 `docs.py` 在登记、确认、回滚、归档、上传和写回回答时顺手建、勾、重开。他给这两种打勾不算拍板，插件不读，`todo.py sync` 只认研究员待办。哪些建、什么时候勾见 `references/commands.md` 的“等研究员定的决策和简版决策”。
-- 项目任务清单里的任务只由 `todo.py`、`workitem.py`、`docs.py` 写。hook 不拦 lark-cli 的任务写命令，靠这条规则：所有会话用的是研究员一个账号，会话能自己打勾就等于能替他报完成，直接改也会和本地记录对不上。
+- It counts as resolved when the researcher ticks the Feishu task, or says in the conversation that it is done or no longer needed. No session knows at the moment they tick it: the session that raised it is notified only once the entry has synced. When a session is waiting for it, ask them to say a word in the entry.
+- To remind the researcher that there is something to do is up to the entry; Feishu does not push it. `add` notifies the entry, the entry tells them in the conversation, and lists what is not done yet when they come to talk. When it is urgent, first ask them in the conversation to do it, and record it at the same time.
+- Whether it worked out is checked by the session that raised it, against “Done when”; the script only checks that the two sides match. Another session that hears the researcher say that it is done tells the entry, and does not run `done` itself.
+- A work item that was made by mistake, or whose work was dropped, cannot be archived. Ask the researcher to terminate it on the web page, and record that as a researcher to-do too: `--for <work item ID> --text 'Terminate #<work item ID> on the web page'`.
+- To look: `ledger.py query todo` lists what waits for them, each line with the command that reports it done. Those they have ticked and the Feishu project does not have yet stand by themselves under "Ticked, and waiting for the sync …". `ledger.py query queue` lists them after the decision queue too. A query only reads, and writes nothing. Those not on Feishu yet are only in `pool.py show`.
+- Record what the researcher has to do by hand only when you can write what to do, why, and how to tell that it is done; `--for` takes the decision that it came from. Do not make one ahead from the `researcher_action` of a decision.
+- The same task list (“<name of the space>: waiting for the researcher”) also has the decisions and the quick decisions that wait for the researcher to decide. `workitem.py` and `docs.py` make, tick and reopen them along the way when they register, confirm, roll back, archive, upload and write an answer back. When the researcher ticks one of these two, that decides nothing: the plugin does not read it, and `todo.py sync` goes only by researcher to-dos. For which ones are made and when they are ticked, see “Decisions and quick decisions that wait for the researcher” in `references/commands.md`.
+- Only `todo.py`, `workitem.py` and `docs.py` write the tasks in the task list of the project. The hook does not stop the commands of lark-cli that write tasks; it rests on this rule. All sessions use the one account of the researcher, so a session that could tick a task itself could in effect report things done in their place; and a direct change no longer matches the local records.
 
-## 确认之前脚本自己核对什么
+## What the script checks before a confirmation
 
-必填项齐不齐由空间说了算。另有三件事由脚本自己核对，都在写入之前做，有一件不过就停下，什么都不写。
+Whether the required fields are complete is for the space to say. The following is checked by the script itself, all before it writes; when one of them does not pass, it stops and writes nothing.
 
-**谁来提。** `--by` 写的会话要是这一步的验收方，规则见“推进之前先问空间”的表。提的人不对，把请求退回去，让验收方来提。
+**Who asks.** The session in `--by` has to be the one that accepts this step, by the table in “Ask the space before you move a step on”. When it is not, send the request back, for the one that accepts the step to ask.
 
-**签字字段引用的决策合不合格。** 这一步的完成表单要求填签字字段时，字段里填一条决策工作项的 ID。约定里的签字字段是“冻结签字”，参考模板把它放在正式实验流程的第 5 步“签字冻结”。脚本读这条决策，五项都满足才放行：
+**What the researcher signed.** A formal experiment is signed at “Sign off”. The researcher decides a decision with `"signs": ["sign_off"]`, and its confirmation keeps on the task what they signed: the links of “Experiment spec” and “Eval protocol”, the total budget, the version of the eval set, the decision and their words. It fills “Sign-off decision” too; no request asks for that field. The script holds what they signed against what the task has now, at “Sign off” and once more at the step that asks for “Conclusion”, on `confirm` and on `forward`. At the second it holds the text of the two documents as well, line by line. It asks nothing else of the decision: not when it was decided, nor whether it is archived by now.
 
-- 类型是决策。
-- 状态是“待执行”或“归档”。
-- “签字结果”是“批准”。
-- “所属研究任务”是正在确认的这条工作项。
-- 它是在任务走到现在这一步之后决定的：比的是决策“决定”一步的完成时间和任务这一步的开始时间。
+When nothing on the task says that they signed, or one of the four is another one, it stops. For what changed it shows both, as it was and as it is, with two commands. Ask the researcher which counts:
 
-第五项让一条决定只用一次：回滚以后，原来的签字作废，批准回滚的那条决定也不能再批一次回滚。例外是批一次：批准回滚的决策包附上了改完的新版本，研究员批准，它就同时是重新冻结的签字，“回退依据”记着的这条决策在这次回滚以后能给签字冻结用一次，快进走到签字冻结时脚本把它填进“冻结签字”。只认回滚写上的：这条决策的登记回执要记着“回退”一节，它批准的回滚要退过签字冻结；“回退依据”不手填，`update` 和 `confirm --set` 写它都停下。再退一次要另一条决策，“回退依据”换成它，前一条就不能再签。
+- What they signed: the `update` it prints puts that back. The lines of a text go back on the web page.
+- What the task has now: they say so in their words, and the `confirm` it prints records the approval anew on the same decision. A new decision that signs does the same.
 
-脚本只看这五项。这条决策签的是不是这一步的内容，看决策包的“待签版本”一节，对不上就退回请求方。回滚时带的 `--decision`，也照这五项核对。
+**What the researcher approved of the code spec.** The same goes for the section “What approving this means” of “Code spec”, in both flows. Each `confirm` and `forward` of a project task from the step they approve it at, and `archive`, holds it line by line against what they approved. What the lines it prints ask for stands under “When a command fails” in the command reference.
 
-**冻结的几样签字以后不改。** 签字冻结的是约定里的一张清单，对应五样：成功标准、评测集版本、评测协议、假设和阈值（规格、规格版本、波动估计）、总预算。“冻结签字”有值以后，三处写入改它们都会停下，什么都不写，报“改冻结的几样要走回退：先写决策包请研究员批准，再用 workitem.py rollback --decision”：
+**What is frozen does not change after the signature.** The signature freezes four things: the experiment spec (which has the success criteria, the hypothesis and thresholds, and the noise estimate), the eval protocol, the version of its eval set, and the total budget. Once “Sign-off decision” has a value, the three writes that would change them stop and write nothing. They report `is signed, and “<field>” is frozen` and the command that goes back to step 3:
 
-- 书记员的 `update`，带不带 `--by` 都一样。
-- 书记员的 `confirm --set`。
-- 作者的 `docs.py attach`：给这几个字段传新文档。
+- `update` of the scribe, with or without `--by`.
+- `confirm --set` of the scribe.
+- `docs.py attach` of the author, which puts up a new document for these fields.
 
-值和现在一样的照常通过。“冻结签字”本身也一样，`update` 和 `confirm --set` 不清空、不换：只有回退清空它。清单以外的字段（实验方案、需求文档、运行 ID 这些）签字以后照样换新版。把报错退回请求方：要改，由它写决策包请研究员批准回退；回退过了签字冻结那一步，“冻结签字”清空，这几样又能改，改完快进、重新冻结。
+A value that is the same as now goes through as usual. The same holds for “Sign-off decision” itself: `update` and `confirm --set` neither clear nor replace it, and going back does not touch it either. The fields that are not on the list (the experiment plan, the requirements doc, the run IDs) take new versions after the signature as before. Send the message back to the requester. When it has to change, the task goes back to step 3, where these can be changed; the fast-forward then stops at “Sign off”, and the researcher approves the new version once. What they signed a value as still goes in at any time: so a change on the web page is put back.
 
-网页上的改动拦不住。确认要求填“结论”的那一步（报告撰写）之前，脚本读操作记录，对一遍清单里的字段和“冻结签字”在签字之后有没有被改过，网页上的手工改动也查得到。改过的，脚本列出每一处改动并停下，这一步不确认。把列出的改动报给路由，路由转告入口，等研究员决定：只能回退，写决策包请研究员批准，回滚到要改的那一步，改完快进、重新冻结。
+A change on the web page cannot be stopped, and is found only at the two steps named above. Only the four things that the researcher signed are checked: when any other on the list was changed on the web page, the script does not see it.
 
-## 字段怎么写
+## How to write the fields
 
-`--set <字段>=<值>` 可以重复。字段有三种写法，认的是同一个字段：
+`--set <field>=<value>` can be given more than once. There are three ways to write a field, and all mean the same one. Write the identifier in commands: it does not change when the name in Feishu does:
 
-- 空间里的字段名：`--set 成功标准='留出集准确率不低于 0.85'`。
-- 槽位标识，约定里的字段才有：`--set main_doc=<链接>`、`--set due=2026-12-20`。
-- field_key：同名字段不止一个时用它。
+- The identifier: a slot of the contract, `--set total_budget=120`, `--set spec_doc=@.solo-lab/spec/spec.md`.
+- The name of the field in the space: it goes too; when the name has a space in it, put the whole in quotes.
+- The field_key: use it when more than one field has the same name.
 
-这个类型有哪些字段，看 `.solo-lab/feishu/space.md`；哪些字段有槽位标识，看 `ledger.py get` 的输出，字段名后面括号里的就是。
+For the fields that a type has, see `.solo-lab/feishu/space.md`; for those that have a slot identifier, see the output of `ledger.py get`: it is what stands in brackets after the name of the field.
 
-值按人读的样子写，脚本换成飞书要的格式：日期写 `YYYY-MM-DD`，单选写选项名，开关写“是”或“否”。值留空是清空这个字段。`@文件` 在链接字段上是“用这个文件传好的那份文档”（先 `docs.py attach`），在别的字段上是读文件内容。完整的写法见 `references/commands.md` 的“值怎么写”。
+Write values as a person reads them, and the script puts them into the form that Feishu asks for: a date as `YYYY-MM-DD`, a single choice as the identifier or the name of the option, a switch as “yes” or “no”. An empty value clears the field. `@file` means “the document that was put up for this file” in a link field (first `docs.py attach`), and reads the content of the file in any other field. For all of it, see “How to write the values” in `references/commands.md`.
 
-## 卡住的事写在状态包里
+## What is stuck goes into the status block
 
-工作项上没有记卡住的字段，也没有“阻塞”这个状态。卡在哪、等谁，用消息告诉路由，路由写进研究任务的状态包（`ledger.py status <研究任务 ID>`）。
+A work item has no field for being stuck, and there is no state “blocked”. Where it is stuck and whom it waits for, tell the router in a message; the router writes it into the status block of the project task (`ledger.py status <project task ID>`).
 
-## 出错时
+## When a command fails
 
-报错以“出错：”开头，后面多半写着接下来该跑什么，先照它做。逐条的原因和处理办法在 `references/commands.md` 的“出错时”。
+An error begins with "Error: ", and mostly goes on with what to run next: do that first. For the cause of each and what to do about it, see “When a command fails” in `references/commands.md`.
 
-- 预览里的结果行以“预览：会…”开头，最后一行是“这是预览，没有写飞书”。以“登记：”“确认：”“回滚：”“归档：”开头的行才是写成了。
-- 写命令超时、或者返回里没有 ID 和链接时，这一步可能已经写进飞书。先在网页上核对，再决定要不要重跑。上传用 `--doc <链接>` 或 `--doc new` 接着做，登记用 `--resume`，归档用 `--moved`，不从头再来。
-- “（<会话名>）不能…”：这条命令只认特定的会话，比如待决定的决策只由作者修订，状态包、简版决策、验收和研究员待办的了结各有该跑的会话。报错里写着该谁来跑，把命令转给它。
-- “…在上次写入以后有人在网页上改过，没有写。…”：照报错里的 `pull` 命令拉回，在拉回的内容上改再重跑；研究员说了不要网页上的改动，才加 `--replace`。`revise` 报的“…在上次上传以后有人在网页上改过正文，没有覆盖。”：把网页上的改动合进新草稿再重跑。
-- “还没绑定飞书空间”“字段还没绑定”这一类是绑定的问题。退回请求方，请研究员照技能 `solo-lab:setup` 绑定，对不上的地方用技能 `solo-lab:space-bind` 处理。书记员不代跑，也不拿别的字段顶替。
-- “账本正在被别的写入占用”：等那条命令写完再试，不删锁文件。
-- 写入连续失败两次就停，不换着法子重试。把命令、报错原文和返回的 logid 写进异常清单。
+- The lines with results in a preview begin with "Preview: this would …", and the last line is "This is a preview, and nothing was written in Feishu. …". Only a line that begins with "Registered: ", "Confirmed: ", "Rolled back: " or "Archived: " means that it was written.
+- A command that stopped after its first write lists below the error what is written, what is not certain and what is not written. Put right what stopped it, then run the commands that the output ends with, in their order: they make up what is missing and write nothing twice. Where the output says to look on the web page first, look, and take the case that you find. One thing they do not make up: when `forward` stopped at the comment on a step it had confirmed, leave that comment first with `workitem.py comment`, worded as “forward” in the command reference has it, then run them.
+- "… cannot …: …": this command is only for certain sessions. A decision to be decided, for example, is revised by its author alone, and the status block, a quick decision, an acceptance and settling a researcher to-do each have the sessions that run them. The error says who is to run it: pass the command on to them.
+- "Nothing was written: … has been edited on the web since it was last written or pulled. …": bring each place it lists into the draft, then run the same command again with `--replace`.
+- "Nothing was written. The field … of #… does not agree with the receipt here: …": somebody changed “SoloLab data” on the web. When that was meant, `docs.py pull <ID> --apply` takes it over; when it was not, the scribe writes the field back with `workitem.py update <ID> --data --apply`. Then run the command again.
+- "Nothing was written. Who does each step of #…, or which steps are skipped, has been edited on its one-pager, …": ask the researcher which counts. The coordinator it names runs the `docs.py revise` in the message. When the page counts, that coordinator then asks the scribe for the `workitem.py update` in it, without which the scripts go by the old one. Then run the command again.
+- "Nothing was written. Who does each step of #…, or which steps are skipped, was changed in its one-pager, …", and "Nothing was written. … of #… does not say who does each step nor which steps are skipped: …": the coordinator it names, who opened the task, asks the scribe for the `workitem.py update` in the message. Then run the command again.
+- All cases of this kind, with what counts and how to go on, stand in `references/commands.md` under “Where Feishu and the files here differ”.
+- "the Feishu project space of this project is not bound yet", "… is not bound yet. …" and the like are matters of the binding. Send it back to whoever asked, and have the researcher bind the space by the skill `solo-lab:setup`; what does not match is dealt with by the skill `solo-lab:space-bind`. The scribe does not run it for them, and puts no other field in its place.
+- "Another write holds the ledger …": wait until that command has finished writing and try again; do not delete the lock file.
+- After two failures in a row to write, stop, and do not go on trying in other ways. Put the command, the words of the error and the logid that came back into the list of exceptions.
 
-## 拿不准时
+## When you are not sure
 
-- 草稿通不过检查、包头读不出必填项：退回请求方，附上检查输出，不替作者改内容。
-- 草稿没上传、上传以后改过：把脚本打印的 `docs.py upload` 命令回给请求方，不替它传。
-- 提请求的会话不是这一步的验收方：退回请求方，让验收方来提。
-- 签字的决策不合格、冻结的字段在网页上被改过：把脚本列出的问题报给路由，路由转告入口，等研究员决定。
-- 请求要改冻结的几样、被脚本拦下：退回请求方，附上报错。
-- 来源工作项不存在、已关闭：不登记，退回请求方确认。
-- 账本和文档对不上：两边都不改，写进异常清单。
-- 终止工作项命令行做不了，要研究员在网页上做：请他终止，记成一条研究员待办（`todo.py add --for <工作项 ID> --text '在网页上终止 #<工作项 ID>' …`）。终止以后，会话池认领表里它的条目由入口用 `pool.py show --prune` 对照账本清掉。
+- The two files do not pass their check: send the lines of the output back to the one who asked. Do not write in the author's files.
+- The draft was not uploaded, or changed since the upload: give the `docs.py upload` command that the script prints back to whoever asked, and do not upload for them.
+- The session that asks is not the one that accepts this step: send it back to whoever asked, for the one that accepts the step to ask.
+- What the researcher signed or approved does not match what the task has now: report what was and what is now, as the script lists them, to the router; the router tells the entry, which asks the researcher which one counts.
+- The request would change what is frozen and the script stops it: send it back to whoever asked, with the error.
+- The source work item does not exist or is closed: do not register it, send it back to whoever asked to have it confirmed.
+- The ledger and a document do not match: change neither, and put it into the list of exceptions.
+- The command line cannot terminate a work item, the researcher has to do it on the web page: ask them to, and record it as a researcher to-do (`todo.py add --for <work item ID> --text 'Terminate #<work item ID> on the web page' …`). Once it is terminated, the entry clears its entries from the claims of the session pool, holding them against the ledger, with `pool.py show --prune`.

@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """Write a document's new text back into Feishu block by block (1.1.11, problem 56).
 
-Feishu is the source of truth. A document the researcher may have edited on the web is pulled back first
-(`docs.py pull`), the session edits what it pulled, and the edit goes back block by block: only the top-level
-blocks that changed are written (block_replace, block_insert_after, block_delete). The document's history shows
-that change and nothing else, and the comments on the blocks that did not change stay where they were.
+Feishu is the source of truth. What the researcher edited on the web (changed) goes into the draft first, and the next
+version goes back block by block: only the top-level blocks that changed are written (block_replace, block_insert_after,
+block_delete). The document's history shows that change and nothing else, and the comments on the blocks that did not
+change stay where they were.
 
 The draft is held against the document as Feishu has it now, read twice: as Markdown, the form a draft is in,
 and as XML with ids, whose top-level blocks (a heading, a paragraph, a list item, a table each) are what the
 writes name. The two have to count the same blocks, headings and list items in the same places. When they do
 not (a nested list, a table Feishu exports otherwise), the sections are compared instead, a heading and what
-follows it up to the next heading, and a section that changed is replaced whole, as `docs.py revise` replaces
-a main document's opening. When the headings do not line up either, nothing is written: the caller says so.
+follows it up to the next heading, and a section that changed is replaced whole. When the headings do not line up
+either, nothing is written: the caller says so.
 Python 3.12 standard library only.
 """
+import collections
 import difflib
-import hashlib
 import html
 import re
 import xml.etree.ElementTree as ET
@@ -107,11 +107,14 @@ def md_blocks(text):
     return blocks
 
 
+BARE_LINK = re.compile(r"\[(https?://[^\]\s]+)\]\(\1\)")              # what Feishu's export makes of an address that stands in a text (2026-12-25)
+
+
 def unescaped(line):
     r"""A line without the backslash escapes Feishu's export adds (\_ \* \[ \< and the like), code spans left as they
-    are: a backslash there is the character itself."""
+    are: a backslash there is the character itself. An address that Feishu made a link of itself reads as it was written."""
     parts = re.split(r"(`+[^`]*`+)", line)
-    return "".join(part if k % 2 else re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", part) for k, part in enumerate(parts))
+    return "".join(part if k % 2 else BARE_LINK.sub(r"\1", re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", part)) for k, part in enumerate(parts))
 
 
 def norm(text, kind=None):
@@ -219,7 +222,7 @@ TAG = re.compile(r"(?<!\\)</?[A-Za-z][\w:-]*(?:\s[^<>\n]*)?/?>")
 
 def plain(text):
     """What Markdown says without its marks: link and image targets, tags (only what looks like one, outside code:
-    `<草稿>` and "p < 0.05" are words), backslash escapes and entities out."""
+    `<draft>` and "p < 0.05" are words), backslash escapes and entities out."""
     parts = re.split(r"(`+[^`]*`+)", text)
     out = []
     for k, t in enumerate(parts):
@@ -261,11 +264,29 @@ def md_skeleton(kind, text):
     return "".join(words)
 
 
-def export_digest(markdown):
-    """A digest of a document's text as Feishu exports it (without the title line), marks included: a heading's
-    level, a link's address, bold. The receipt keeps it after every write and pull; comments are not in the export,
-    so a comment changes nothing here."""
-    return hashlib.sha256("\n\n".join(key(k, t) for k, t in md_blocks(markdown)).encode("utf-8")).hexdigest()
+def changed(base, now):
+    """[(what it was, what it is now)]: the places where two exports of one document differ, block by block, "" for a
+    block only one of them has. Marks count: a heading's level, a link's address, bold. Comments are not in an export."""
+    was, reads, out = md_blocks(base), md_blocks(now), []
+    keys = [[key(*block) for block in blocks] for blocks in (was, reads)]
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, *keys, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if i2 - i1 == j2 - j1:                              # as many blocks as before: each is a place of its own
+            out += [(a[1], b[1]) for a, b in zip(was[i1:i2], reads[j1:j2])]
+        else:
+            out.append((joined(was[i1:i2]).strip("\n"), joined(reads[j1:j2]).strip("\n")))
+    return out
+
+
+def left_out(places, now, body):
+    """Those of places (what changed found between a base and now) that body does not have: a block written there is not in
+    it, or one deleted there is in it again. Blocks are counted, since one that says "none" may stand in several places."""
+    reads, gets = (collections.Counter(key(*block) for block in md_blocks(text)) for text in (now, body))
+
+    def more(a, b, text):
+        return any(a[k] > b[k] for k in (key(*block) for block in md_blocks(text)))
+    return [(was, is_now) for was, is_now in places if more(reads, gets, is_now) or more(gets, reads, was)]
 
 
 def heading_text(text):

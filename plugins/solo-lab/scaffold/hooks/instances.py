@@ -4,17 +4,17 @@
 - SessionStart ends a wait for the researcher's trust (1.1.11, pool.note_trusted: the first
   session that starts in the project after init wrote its hooks there for the first time, the
   initialising session aside), records the session's desktop ID and Claude Code version, turns a
-  waiting permit into a claim, re-attaches a claim after the context was cleared
-  (1.1.9: the session's desktop ID, its old session offline; pool.may_reattach), and injects the
+  waiting permit into a claim, re-attaches a claim after the context was cleared or a turn was
+  rewritten and re-sent (the session's desktop ID, its old process ended; pool.may_reattach), and injects the
   role text with the open items on startup, resume, compaction and /clear. After
-  a compaction (source compact) the text ends with the research tasks of the work
-  items the session holds and the command that reads each task's 状态包
+  a compaction (source compact) the text ends with the project tasks of the work
+  items the session holds and the command that reads each task's Status block
   (pool.status_hint): the session reads it before it goes on (1.0.6).
 - SessionEnd marks the session offline and keeps its claim.
 - Stop, StopFailure, Notification, PermissionRequest and PermissionDenied keep the
   session's status (idle, idle_bg, failed, waiting_researcher) and counters;
   PostCompact keeps the compaction summary in .claude/logs/compact/<name>.jsonl
-  and prints that same line about the research tasks: the log has it, and whoever
+  and prints that same line about the project tasks: the log has it, and whoever
   reads the session's transcript sees what the session was told. The line reaches
   the model through SessionStart, the event whose output is added to the context.
 - SubagentStart tells a subagent that it is not a pool session: it signs as the
@@ -50,25 +50,29 @@ def claude_version():
     return m.group(1) if m else None
 
 
-UNCLAIMED = ("只有开局第一句写着“认领 <角色>（会话名 …）”的会话才认领：照那句话运行 pool.py claim，读输出里的角色说明。"
-             "第一句没有这句话的，是研究员自己的会话，不要自己认领，也不替池里的角色干活；找人用 pool.py show。")
-UNREADABLE = ("会话池的认领表 .claude/state/pool.json 读不出来。照你原来的角色接着干，不要重新认领，也不要改这个文件；"
-              "告诉研究员认领表坏了。在修好以前，写账本这类硬规则管的操作都会被拒。")
-AGENT_FLAG = ("这是研究员在终端里用 claude --agent %s 开的聚焦会话，不在会话池里：照这个角色的说明干活，但没有飞书和账本的写权；"
-              "要委托，就给池里的会话发消息（找人用 pool.py show），谈定的事写成决策包草稿，交给池里本序列的 +1 上传、请书记员登记。")
-# 1.1.9: what it cannot do, said as it is (problem 44); and how the researcher takes a claim back after a clear
-# the app's process left no end to (quit by force, say).
-DESK_CONFLICT = ("本会话和已认领的 %(name)s 共用一个桌面会话 ID%(open)s。多半是从那个会话里起的进程，不代表任何角色，"
-                 "不能写飞书工作项和账本，传不了文档，也不读它的收件箱；加研究员待办会记在“和已认领会话共用桌面会话 ID 的进程”名下。"
-                 "如果这是 %(name)s 清空上下文以后的会话、原来的进程其实已经关掉（比如强退过应用），请研究员在本会话里单独发一句“接回 %(name)s”。"
-                 "回复研究员时先说明这件事。")
-STILL_OPEN = "，%s 原来的进程没有留下结束记录"
+UNCLAIMED = ("Only a session whose first message says “Claim <role> (session name …)” claims: run pool.py claim as that line says, and read the role text in its output. "
+             "A session without that line is one of the researcher's own: do not claim a role, and do not do the work of a role of the pool; find a session with pool.py show.")
+UNREADABLE = ("The claims table .claude/state/pool.json cannot be read. Go on in the role you had, do not claim again, and do not change this file; "
+              "tell the researcher that the claims table is broken. Until it is put right, everything the hard rules cover, such as writing the ledger, is refused.")
+AGENT_FLAG = ("This is a session the researcher opened in the terminal with claude --agent %s, outside the session pool: work by the text of this role, but without the right to write to Feishu and the ledger; "
+              "to assign work, send a message to a session of the pool (find it with pool.py show), and write what was settled as a draft of a decision package for the coordinator of your team in the pool, which uploads it and asks the scribe to register it.")
+# 1.1.9: what it cannot do, said as it is (problem 44); and how the researcher takes a claim back when the old
+# process left no end (the app quit by force, say) or ended too late.
+DESK_CONFLICT = ("This process holds no role. It shares its desktop session ID with %(name)s, and that claim belongs to another "
+                 "process%(open)s. Either it was started from inside that session, or it is %(name)s itself after its context was "
+                 "cleared or a turn was rewritten and re-sent, and the old process ended late or left no end (the app was quit by "
+                 "force, say). It cannot write Feishu work items or the ledger, cannot upload documents and does not read the inbox "
+                 "of %(name)s; a to-do it adds for the researcher is filed under “%(label)s”. In the second case, ask the "
+                 "researcher to send “%(word)s %(name)s” in this session, alone, as one message. Tell the researcher this first "
+                 "in your reply.")
+STILL_OPEN = ", which has no end on record"
 
 
-def desk_conflict_text(root, name):
+def desk_conflict_text(policy, root, name):
     pl, ok = pool.load(root)
     claim = pl["claims"].get(name) if ok else None
-    return DESK_CONFLICT % {"name": name, "open": "" if claim and pool.offline(root, claim) else STILL_OPEN % name}
+    return DESK_CONFLICT % {"name": name, "open": "" if claim and pool.offline(root, claim) else STILL_OPEN,
+                            "label": pool.ORIGIN_LABEL["desk_conflict"], "word": policy["said"]["take_back"][0]}
 
 
 def pool_start(data, policy, root, sid, desk):
@@ -76,13 +80,16 @@ def pool_start(data, policy, root, sid, desk):
     try:                                           # 1.1.11: a desktop session started here: the app trusts the directory
         pool.note_trusted(root, sid, source, desk)
     except Exception as e:                         # the role text below matters more than this record
-        sys.stderr.write("[instances] 记录目录信任出错：%s\n" % e)
+        sys.stderr.write("[instances] the trust of the directory could not be recorded: %s\n" % e)
     prev = pool.load_session(root, sid)
     stamp = pool.stamp()
 
     def change(st):
         st.setdefault("started_at", stamp)
-        st.update({"source": source, "version": claude_version(), "cwd": data.get("cwd"),
+        if source not in ("compact", "resume"):    # these go on with the session ID: what began it stays (pool.not_reattached)
+            st["source"] = source
+        st.setdefault("source", source)
+        st.update({"version": claude_version(), "cwd": data.get("cwd"),
                    "desktop_app": os.environ.get("CLAUDE_CODE_DESKTOP_APP_VERSION")})
         if source != "compact":                    # an automatic compaction can happen in the middle of a turn
             st.update({"status": "idle", "status_at": stamp})
@@ -96,24 +103,25 @@ def pool_start(data, policy, root, sid, desk):
         keep_desk(root, who.name, sid, desk)
     if who.origin != "claim":
         if who.origin == "tombstone":
-            emit("SessionStart", "本会话原来的认领已经释放，现在不代表任何角色。" + UNCLAIMED)
+            emit("SessionStart", "The claim this session had is released, and it stands for no role now. " + UNCLAIMED)
         elif who.origin in ("permit", "pending"):
-            emit("SessionStart", "本会话有 %s 的认领许可，还没转正：照开局的说明运行 pool.py claim。" % who.role)
+            emit("SessionStart", "This session has a permit to claim %s and is not promoted yet: run pool.py claim, as the opening line says." % who.role)
         elif who.origin == "pool_unreadable":
             emit("SessionStart", UNREADABLE)
         elif who.origin == "agent_flag":
             emit("SessionStart", AGENT_FLAG % who.role)
         elif who.origin == "desk_conflict":
-            pool.log_event(root, {"event": "desk_conflict", "name": who.conflict, "session_id": sid, "desk": desk or None})
-            emit("SessionStart", desk_conflict_text(root, who.conflict))
+            pool.log_event(root, {"event": "desk_conflict", "name": who.conflict, "source": source, "session_id": sid,
+                                  "desk": desk or None})
+            emit("SessionStart", desk_conflict_text(policy, root, who.conflict))
         else:
             emit("SessionStart", UNCLAIMED)
         return 0
     current = pool.manifest_version(root)
     seen = prev.get("plugin_version")
-    reason = "规则已更新（插件 %s → %s），以下面的角色说明为准。" % (seen, current) if seen and current and seen != current else ""
+    reason = "The rules were updated (plugin %s → %s); go by the role text below. " % (seen, current) if seen and current and seen != current else ""
     if who.reattached:
-        reason = "上下文清空后接回认领。" + reason
+        reason = "Claim re-attached after the context was cleared or a turn was rewritten and re-sent. " + reason
     pool.update_session(root, sid, lambda st: st.update({"plugin_version": current, "name": who.name}))
     pl, _ = pool.load(root)
     emit("SessionStart", pool.injection(root, policy, who.claim, reason, owners=pl.get("owners"),
@@ -203,7 +211,7 @@ def pool_event(data, event, policy, root):
         claim = pool.claim_by_session(pl, sid) if ok else None
         name = (claim or {}).get("name") or "session-" + sid[:8]
         hint = None
-        if claim:                                  # a pool session: which research tasks' 状态包 it reads next
+        if claim:                                  # a pool session: which project tasks' Status block it reads next
             hint = pool.compaction_hint(root, policy, claim, pl.get("owners"), pool.load_session(root, sid).get("work_item"))
         path = os.path.join(root, ".claude", "logs", "compact", re.sub(r"[^A-Za-z0-9_.-]", "_", name) + ".jsonl")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -236,12 +244,12 @@ def main():
             return 0
         if event == "SubagentStart":             # pool names belong to sessions; a subagent signs as its parent
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": (
-                "你是开你的会话临时派出的 %s 子智能体，不是会话池里的会话，没有自己的会话名，也没有飞书写权。"
-                "不要用 %s 这样的池位名署名；包、评论和交付都写开你的会话的名字，结果交给它。" % (
+                "You are a %s subagent that the session which opened you started for one piece of work, not a session of the pool: you have no session name of your own and no right to write to Feishu. "
+                "Do not sign with the name of a pool slot such as %s; packages, comments and deliveries carry the name of the session that started you, and your result goes to it." % (
                     agent_type, pool.slot_name(pol, 1)))}}, ensure_ascii=False))
         return 0
     except Exception as e:  # never block
-        sys.stderr.write("[instances] 记录实例出错：%s\n" % e)
+        sys.stderr.write("[instances] the instance could not be recorded: %s\n" % e)
     return 0
 
 

@@ -1,179 +1,145 @@
 ---
 name: spec
-description: 正式实验流程里的文档怎么写、怎么签：第 1 步“需求理解与澄清”的需求文档（产品 +1），第 3 步“技术方案设计”的实验方案（算法 +1），第 4 步“方案完善”的 Eval Set、评测协议（质量 +1）和实验规格（算法 +1，含“假设和阈值”一节、波动估计，以及基线的运行 ID 和评测集版本）。先自己查代码库、评测脚本和数据写出草稿，只把查不到的问题拿去问研究员，每条标明来源。规格定下以后，研究员在第 5 步“签字冻结”签字，签字后成功标准、评测集版本、评测协议、规格（含假设和阈值）、总预算一起冻结；签字以后怎么改也写在这里。用户说“写需求文档”“建评测集”“定评测协议”“写规格”“定假设和阈值”“阈值怎么定”“写实验方案”“指标怎么定”“数据集怎么划分”“评测数据怎么固定版本”“签字以后还能不能改”时使用。开研究任务、写研究任务单不在本技能范围，用 solo-lab:charter。
+description: Write and sign the documents of a formal experiment: the requirements doc at step 1 “Clarify requirements” (Product-coordinator), the context doc at step 2 “Gather context”, the experiment spec at step 3 “Design experiment” (Alg-coordinator, with the eval set and the eval protocol of Quality-coordinator), the experiment plan at step 4 “Finalize plan”, the researcher's signature at step 5 “Sign off”, and how things change after it. Use it when the researcher says, in any language, “write the requirements doc”, “write the context doc”, “build the eval set”, “set the eval protocol”, “set the hypotheses and thresholds”, “write the experiment plan”, “how is the metric chosen”, “how is the dataset split”, “how is the eval data versioned”, “can it change after the signature” or “run another round”. “write the spec” goes by the task at hand: this skill for a formal experiment, solo-lab:general-task for a general task. With no task at hand, ask which one is meant. A charter is written with solo-lab:charter.
 ---
 
-# 需求文档、评测协议、实验规格和实验方案
+# Requirements, context, experiment spec, eval protocol and experiment plan
 
-正式实验流程靠管住测量把关：Eval Set 和阈值在出结果之前定下，由研究员签字后冻结；正式分数只由质量序列在冻结的 Eval Set 上跑出；结论只对照签过字的阈值。第 1、3、4 步把这些东西写成文档，第 5 步交研究员签字。
+A formal experiment is kept honest by its measurement. What counts as success is written down before there is a result, and the researcher signs it. The official score comes from the quality team alone, on the frozen eval set. The conclusion goes by the thresholds that were signed, and by nothing else.
 
-| 步 | 节点 | 验收方 | 配合 | 写什么 |
+| Step | Name | Accepted by | With | What is written |
 | --- | --- | --- | --- | --- |
-| 1 | 需求理解与澄清 | 产品 +1 | 无 | 需求文档 `.solo-lab/spec/requirements.md` |
-| 3 | 技术方案设计 | 算法 +1 | 无 | 实验方案 |
-| 4 | 方案完善 | 算法 +1 | 质量 +1：建并冻结 Eval Set，写评测协议，核对阈值 | 实验规格 `.solo-lab/spec/spec.md`，含“假设和阈值”一节、波动估计和基线；评测协议 `.solo-lab/spec/eval-protocol.md`；Eval Set 和它的版本；成功标准；总预算 |
-| 5 | 签字冻结 | 算法 +1 | 研究员签字 | 签字的决策包 |
+| 1 | Clarify requirements | Product-coordinator | | The requirements doc, `.solo-lab/spec/requirements.md` |
+| 2 | Gather context | Alg-coordinator | | The context doc, from `assets/context.md`. Its last section is a table with the inputs for the spec |
+| 3 | Design experiment | Alg-coordinator | Quality-coordinator builds the eval set, writes the eval protocol and checks the thresholds | The experiment spec, `.solo-lab/spec/spec.md`; the eval protocol, `.solo-lab/spec/eval-protocol.md`; the total budget |
+| 4 | Finalize plan | Alg-coordinator | | The experiment plan, from `assets/plan.md`. When new code is needed also “Code spec”, “Implementation plan” and “Task list” |
+| 5 | Sign off | Alg-coordinator | The researcher signs, once | One decision package |
 
-- 每一步完成时必填什么，以飞书空间为准：`python3.12 -I .claude/solo-lab/bin/ledger.py next <研究任务 ID>` 现读，流程对照在项目的 `.solo-lab/org/phases.md`。
-- 研究问题、目标和成功标准写在研究任务单里，这几份文档引用它，不重复。
-- 配合方的活，由这一步验收方的 +1 发跨序列的需求包去请，不拆并行的步骤。
-- 文档写在本地。要填进研究任务链接字段的（需求文档、评测协议、规格、实验方案），写它的会话自己上传，一般是这一步验收方的 +1，评测协议是质量 +1：运行 `python3.12 -I .claude/solo-lab/bin/docs.py attach <任务 ID> <字段> <本地文件> --apply`，文档挂到研究任务单下面，脚本打印链接。登记请求里把字段写成 `<字段>=@<本地文件>`，书记员照文件找到这份文档、填上链接；研究员签字前要看的，把 attach 打印的链接写进决策包。文件改过再传是一篇新文档、新链接，字段不会悄悄变；签字以后，冻结的几样连新文档都传不上。委托给 +0 去查、去整理的产出，验收通过以后用它交付包文档的链接。产出齐了，这一步验收方的 +1 给书记员发登记请求确认节点，写明各必填字段的值。
+- What a step requires is what the space says: `python3.12 -I .claude/solo-lab/bin/ledger.py next <project task ID>`. The steps of the flow are in `.solo-lab/org/phases.md` of the project.
+- The question, the goal and the first wording of the success criteria are in the charter. These documents refer to it and do not repeat it.
+- When another team is needed, the coordinator that accepts the step sends it a cross-team request. A step is not split into parallel ones.
+- Write the documents locally. Whoever wrote one puts it up: `python3.12 -I .claude/solo-lab/bin/docs.py attach <project task ID> <field> <file> --apply`. It goes under the charter, and the command prints its link. Then ask the scribe for the step with a 【Registration request】: which step of which task, your session name, and `<field>=@<file>` for each document. A file that was changed since has to be attached again. For work a task session did, give the link of its delivery doc once you have accepted it.
 
-## 谁来写、在哪里写
+## Who writes, and where
 
-- 研究任务走到第 1、3、4、5 步时，这一步验收方的 +1 用本技能起草；质量 +1 接到跨序列的需求包后，用本技能写评测协议。
-- 研究员可以直接点开这个 +1 的会话谈。谈定的事由这个 +1 写成决策包（渠道：研究员主动发起），自己上传，请书记员登记、确认“决定”，再告诉路由；没写进账本的决定不算数。
-- 被其他 agent 会话叫醒的轮次不向研究员提问：把问题写进决策包，自己上传、登记，用【需拍板 #ID】交给路由。
+- The coordinator that accepts the step writes with this skill. Quality-coordinator uses it for the eval protocol, once the cross-team request is there.
+- The researcher may open the session of that coordinator and talk to it. What they settle there the coordinator writes into a decision package with `"channel": "researcher"`, uploads it, has the scribe register it and confirm “Decide”, and tells the router. What is not in the ledger was not decided.
+- In a turn that another session started, ask the researcher nothing. Put the question into a decision package, have it registered, and hand it to the router with 【Decision needed #ID】.
 
-## 怎么写
+## How to write
 
-`.solo-lab/spec/` 下的三份文档，初始化脚本已经按模板生成了草稿；实验方案每一轮一份，照 `assets/plan.md` 写。需求文档和实验方案动笔之前，先运行 `python3.12 -I .claude/solo-lab/bin/docs.py lesson show` 读本序列的经验库，再用 `docs.py lesson show --index` 找别的序列的，相关的写进文档的“经验库核对”一节。
+The project has a draft of the three documents in `.solo-lab/spec/` from the day it was set up. The context doc and the experiment plan are written anew from `assets/`. Before the requirements doc and the experiment plan, read the lessons: `python3.12 -I .claude/solo-lab/bin/docs.py lesson show` for your own team, `docs.py lesson show --index` for the others. What applies goes into the section on lessons.
 
-1. **先查，再问。** 动笔前把能查的查完：研究任务单、代码库的目录和入口、评测脚本、数据文件和规模、git 历史、已有的运行记录。评测数据放在项目目录以外的，查清放在哪个系统、ID 和现在的版本。每节要弄清什么、先去哪里查，见 `references/questions.md`。
-2. **写草稿。** 按模板的小标题写，每条句末标来源：
-   - 〔研究员确认〕：研究员说过或确认过的。
-   - 〔查到：<文件路径或命令>〕：从代码、数据或存放数据的系统里查到的，写明在哪里查到。
-   - 〔推测，待确认〕：查不到、也还没问的。没把握的不要写成确定的样子。初始化时从旧版任务文件填进来的句子也标成这样，同样要问清。
-3. **只问查不到的。** 把标〔推测，待确认〕的条目整理成问题，一次问三五个，附上你的推测和理由，请研究员确认或改正。不发长问卷，不问代码里查得到的事。
-4. **改到没有〔推测，待确认〕，再请研究员签字。** 签字都走决策包，写法见 `solo-lab:packages`。
+1. **Look first, then ask.** Before writing, read what can be read: the charter, the folders and entry points of the code, the scoring scripts, the data files and their size, the git history, earlier runs. For eval data outside the project folder find out which system has it, its ID and its present version. `references/questions.md` says for each section what to find out and where to look.
+2. **Write the draft** under the headings of the template. Every number and every claim ends with where it comes from:
+   - [confirmed by the researcher]: the researcher said it or confirmed it.
+   - [found: <path or command>]: found in the code, the data or the system that holds the data.
+   - [guess, to be confirmed]: not found and not asked yet. Do not make it look certain.
+3. **Ask only what cannot be found.** Turn the lines marked [guess, to be confirmed] into questions, three to five at a time, each with your guess and the reason for it. No long questionnaire, and nothing the code answers.
+4. **Ask for the signature once no line is marked [guess, to be confirmed].**
 
-## 第 1 步：需求文档
+## Step 1: the requirements doc
 
-**需求文档。** 产品 +1 起草，写在 `.solo-lab/spec/requirements.md`：要解决的问题和目标用户、现状工作流和基线、成功判据、约束、停止条件、试点方案。成功判据要和研究任务单的成功标准对得上；判据要改，先回研究任务单。
+Product-coordinator writes `.solo-lab/spec/requirements.md`: the problem and who has it, how it is done today and how well, what counts as success, what must not change, when to stop, how it will be tried out. What counts as success has to agree with the charter; when it changes, the charter changes first.
 
-需求文档不单独签字，也不在冻结的范围里，签字以后照样能换新版。
+It is not signed and not frozen: it takes a new version at any time. Ask the scribe for the step with `requirements_doc=@.solo-lab/spec/requirements.md`. A task that goes on from another and needs nothing new gives the link of the earlier one.
 
-**完成这一步。** 需求文档齐了，产品 +1 请书记员确认节点：
+## Step 2: the context doc
 
-```text
-登记请求
-- 确认节点：#<研究任务 ID>，由 <产品 +1 的会话名> 提出，必填项：需求文档=<链接>
-```
+Alg-coordinator writes it from `assets/context.md`: what is known about the question, what was tried, which code can be used as it is. It ends with a table of six lines, the inputs for the spec: baseline, thresholds, noise, number of runs, unit cost, eval set. Each has a suggested value and where it comes from. A task session may gather the material, by a same-team request.
 
-后续任务沿用前一条的需求文档时，填同一个链接。
+**The baseline.** It comes from the delivery doc of the task session that reproduced it, with the score, the run ID and the version of the scoring script. To reproduce something is work for one agent and no project task of its own: Alg-coordinator sends a same-team request at this step, with this task as its `source_task`. When it was reproduced before, cite that delivery doc. As long as there is no run of ours, write the published number and where it was published.
 
-## 第 3 步：实验方案
+Ask the scribe for the step with `context_doc=@<file>`. Alg-coordinator sends the table back when it is of no use for the spec.
 
-实验方案由算法 +1 照 `assets/plan.md` 写，从第 2 步“资料收集”的材料里提炼这次实验怎么做：可改范围、实验资源、搜索方法、来自需求文档的约束，再加这一轮怎么跑。第 4 步写规格时，要冻住的写进规格，做法留在方案里；方案和定下的规格对不上的，换新版：
+## Step 3: the experiment spec, the eval set and the eval protocol
 
-- 跑哪些变体，各自和什么对照。
-- 运行顺序：先跑最便宜的证伪实验。
-- 每一段的预算，加起来不超过总预算（第 4 步写进规格，第 5 步签字冻结）。
-- 每个结果重复几次、用哪些种子，照规格和评测协议。
-- 开发集上怎么看分数，哪个结果在什么时候交质量序列出正式分。正式集每一轮只跑一次。
-- 运行怎么记：所有运行都进账本，失败的也算。每个变体的结果和运行 ID 列在交付包的“证据和来源”里，研究任务的“运行 ID”填这一轮的。
+This step settles everything the signature freezes. Alg-coordinator writes the spec and gives the total budget. The eval set and the eval protocol are the work of the quality team.
 
-草稿写到 `.solo-lab/packages/drafts/alg/YYYYMMDD-实验方案-<简称>.md`，自己运行 `docs.py attach <研究任务 ID> 实验方案 <草稿路径> --apply` 传到研究任务单下面，再请书记员确认节点：
+**Eval set and eval protocol.** Alg-coordinator sends Quality-coordinator a cross-team request for both.
 
-```text
-登记请求
-- 确认节点：#<研究任务 ID>，由 <算法 +1 的会话名> 提出，必填项：实验方案=@<草稿路径>，实验轮次=<第几轮>
-```
+- The eval set has a dev part and a test part. Whoever runs the experiment touches dev alone. The quality team holds test, and runs it once in each round. How it is split stands in the eval protocol.
+- The eval protocol, `.solo-lab/spec/eval-protocol.md`, says which data, where it is and in which version, how it is split and who sees what, how a candidate is run, how it is scored, how often, and what evidence an official score needs. What can be a script is a script, or data and configuration in a fixed version; the protocol points to it.
+- To freeze is to fix the version: a checksum or a fixed version number for each file, and one version for the whole eval set.
+- Quality-coordinator puts the protocol up together with that version: `python3.12 -I .claude/solo-lab/bin/docs.py attach <project task ID> eval_protocol .solo-lab/spec/eval-protocol.md --eval-set-version <version> --apply`. The version goes into “SoloLab data” of the task with the link. Its delivery names both.
+- The protocol stays as it is while candidates are improved. The quality team proposes a change, and the researcher signs it.
 
-- 第 5 步签字冻结以后，算法 +1 照方案发跨序列的需求包：给工程 +1 写搜索流程、运行记录格式和重复次数；给基础设施 +1 写要由运行环境强制执行的约束。约束工程的规则由算法 +1 直接交给基础设施 +1，不经工程转交。
-- 实验方案不冻结，之后哪一步都可以修订，不用重新签字。修订后重新 `docs.py attach`，请书记员把“实验方案”字段换成新链接，写一句这一版改了什么（书记员记成评论，节点不回退），并告诉受影响的工程 +1 和基础设施 +1。
-- 从技术方案设计到正式运行（第 3–9 步）通常要走好几轮。再来一轮，是把研究任务退回到第 3 步“技术方案设计”，退回由研究员决定，照下面“签字以后怎么改”的回退写决策包；重做第 3 步时，“实验轮次”填这是第几轮。
+**The experiment spec.** Alg-coordinator writes `.solo-lab/spec/spec.md` from the table at the end of the context doc. It holds what is frozen, and nothing on how the work is done:
 
-## 第 4 步：规格、Eval Set 和评测协议
-
-这一步的验收方是算法 +1：规格自己写，Eval Set 和评测协议请质量序列做，成功标准和总预算也在这一步填齐，五样一起在第 5 步冻结。
-
-**Eval Set 和评测协议。** 算法 +1 发跨序列的需求包，请质量 +1 建并冻结 Eval Set、写评测协议；质量 +1 交付 Eval Set 的版本和评测协议。
-
-- Eval Set 分开发集和正式集，评测协议的模板里写作 dev、test。实验方只碰开发集；正式集只由质量序列持有，每一轮只跑一次。划分规则写进评测协议的“划分和可见性”。
-- 评测协议写在 `.solo-lab/spec/eval-protocol.md`：数据、存放和版本、划分和可见性、接入方式、打分、重复和不确定性、证据标准。能执行的部分写成脚本，或者用固定版本的数据和配置，协议里写说明并指向它们。
-- 冻结就是把版本定死：每份数据写明放在哪、校验和或固定的版本号，Eval Set 给一个版本号。这个版本号填进研究任务的“评测集版本”字段。
-- 评测协议填进研究任务的“评测协议”链接字段。质量 +1 写好以后运行 `python3.12 -I .claude/solo-lab/bin/docs.py attach <研究任务 ID> 评测协议 .solo-lab/spec/eval-protocol.md --apply` 上传，连同 Eval Set 的版本一起交付给算法 +1。不整篇抄进决策包或简版决策，要研究员看的写链接。
-- 评测协议在优化过程中保持不变，要改由质量序列提出、研究员签字。
-
-评测协议和 Eval Set 不单独签字：它们的版本随第 5 步“签字冻结”的签字一起冻结，那一步的决策包在“待签版本”里把它们的链接和版本一并列出。
-
-**规格。** 算法 +1 起草，写在 `.solo-lab/spec/spec.md`。它只写签字冻结的几样：目标指标、假设和阈值（含波动估计）、总预算，再加基线和签字。可改范围、实验资源、搜索方法、来自需求文档的约束是怎么做的安排，写在实验方案里：冻结以后实验方案照样能换新版，冻住规格不会连做法一起冻住。
-
-“假设和阈值”一节写这几项：
-
-| 项 | 写什么 |
+| Section | What it says |
 | --- | --- |
-| 假设 | 这条任务要检验的说法，一句话，能被一次评测判定 |
-| 指标和划分 | 用哪个指标，在正式集上算，几个种子怎么合成一个分数；和评测协议一致 |
-| 阈值 | 正式分对照的数字；成立、不成立、无法判定各自的条件都写明 |
-| 波动估计 | 基线的方差，或每个结果重复跑几次。阈值不带波动估计，结论容易落在噪声里 |
-| 依据 | 阈值从哪来：规格“基线”一节的基线、公开数字、需求文档的成功判据 |
+| Success criteria | What counts as success, as numbers or as conditions that can be checked. They come from the charter |
+| Metric | Which metric, on which split, and how several seeds make one score. As the eval protocol has it |
+| Hypothesis and thresholds | The claim this task tests, in one sentence that a single evaluation can settle. The number for Supported, for Not supported and for Inconclusive |
+| Noise estimate | The variance of the baseline, or how often each result is repeated. A threshold without it is easily met by chance |
+| Total budget | The number and its unit. How it is divided stands in the plan |
+| Baseline | The run ID and the version of the eval set it was run on, or the published number and its source |
 
-- 结论只对照这里签过字的阈值：第 10 步“报告撰写”由算法序列写结论，成立、不成立、无法判定三选一。结论文档的第一节固定叫“结论”，三到五句、不超过 600 字，单独拿出来也看得懂：对照的是哪个阈值，正式分是多少、波动多大，成立、不成立还是无法判定，这个结论在什么条件下才算数。以后的决策包和研究任务引这条结论时，`ledger.py settled` 把这一节原样摘过去；过程、图表和分析写在后面的章节里。对照用的是质量序列出的正式分；实验方自己跑的是开发分，只用来调试，不写进结论。
-- 总预算写进规格的“总预算”一节，数字填进研究任务的“总预算”字段，这个字段只收数字；每一段怎么分写在实验方案里，加起来不超过它。
+Every number says where it comes from.
 
-**基线。** 规格的“基线”一节写明基线的运行 ID 和它用的评测集版本，“假设和阈值”里的阈值对照它。基线来自 +0 做复现的交付包：复现是单 agent 的活，不开研究任务，交付包里写分数、运行 ID 和评测脚本版本。常见的是算法 +1 在第 2 步“资料收集”给本序列的 +0 下发一条同序列需求，包头的“所属研究任务”写这条任务；以前已经复现过的，第 2 步引用那份交付包，包括没挂研究任务、“所属研究任务”写“无”的那种。还没有自己跑的基线，写公开数字和出处。基线随规格在第 5 步“签字冻结”一起签，签字以后跟规格一起冻结。
+**Quality-coordinator checks the thresholds** and the noise estimate against the eval protocol, on the same request or on one more, and delivers what it found. When the two teams do not agree, the researcher decides, by a decision package.
 
-**请质量序列核对阈值。** 算法 +1 发跨序列的需求包给质量 +1，请它对照评测协议核对“假设和阈值”；质量 +1 交付核对结果。两个序列谈不拢的，写决策包交研究员裁决。
+**Finish the step** with the three things it takes: `spec_doc=@.solo-lab/spec/spec.md`, `eval_protocol=@.solo-lab/spec/eval-protocol.md`, `total_budget=<number>`. A task that goes on with the eval set of an earlier one attaches the same protocol with the same version.
 
-**完成这一步。** 规格、波动估计、成功标准、Eval Set 的版本、评测协议和总预算都齐了，算法 +1 请书记员确认节点。成功标准取自研究任务单的“成功标准”一节，内容长的写成 `成功标准=@<文件>`：
+## Step 4: the experiment plan
 
-```text
-登记请求
-- 确认节点：#<研究任务 ID>，由 <算法 +1 的会话名> 提出，必填项：规格=<链接>，规格版本=<版本>，波动估计=<一句话>，成功标准=<研究任务单的成功标准>，评测集版本=<版本>，评测协议=@.solo-lab/spec/eval-protocol.md，总预算=<数字>
-```
+Alg-coordinator writes it from `assets/plan.md`: how this round is run, inside what the spec fixes. What may be changed, what is paid for and how it is counted, how candidates are found, which variants run against what, in which order, on which seeds, and what has to hold before the next stage begins. The cheapest run that could prove the hypothesis wrong comes first. The stages together cost no more than the total budget.
 
-“评测协议”写 `@<本地文件>` 时，书记员的脚本照文件找到质量 +1 传好的那份文档；文件在上传以后改过的会停下，请质量 +1 重新 `attach`。这个字段和评测集版本一样，第 5 步签字以后冻结。
+- When new code has to be written, three more documents go up at this step: `code_spec`, what the code has to do and what the researcher approves of it; `code_plan`, how it is built; `code_tasks`, the list of tasks. Alg-coordinator writes them from the templates of `solo-lab:general-task`, in `tasks/<work item ID>/`. `attach` takes `code_spec` with `--approves <file>` and without a cap: the total budget is the cap. RnD-coordinator reads the code spec before the researcher is asked. One decision at step 5 then approves both specs.
+- Write the plan to `.solo-lab/packages/drafts/alg/YYYYMMDD-experiment-plan-<short name>.md` and attach it as `experiment_plan`. Finish the step with `experiment_plan=@<file>`.
+- It is not frozen. At any step after this one it takes a new version without a signature: attach it, ask the scribe to put it in with one line on what changed, and tell RnD-coordinator and Infra-coordinator when it concerns them.
+- After the signature Alg-coordinator sends the requests the plan calls for, both on the same day, so that the code and the environment are made at the same time; the eval set is frozen by then: to RnD-coordinator the search, the format of the run records and the repeats; to Infra-coordinator the limits the environment has to enforce.
+- All runs go into the ledger, those that failed too. The delivery doc lists the result and the run ID of each variant.
 
-后续任务沿用前一条的 Eval Set 时，填同一个版本和评测协议的链接。
+## Step 5: the signature
 
-## 第 5 步：签字冻结
+The researcher signs once in a formal experiment, before the compute is spent. Alg-coordinator writes one decision package:
 
-第 4 步确认以后，任务走到第 5 步“签字冻结”，这一步的验收方是算法 +1，签字的是研究员。算法 +1 这时写决策包：
+- `source_task` is the project task, and `signs` is `["sign_off"]`. With a code spec it is `["sign_off", "code_spec"]`: the researcher approves both in one go.
+- The text lists what is frozen, with links: the spec, the eval protocol, the version of the eval set, the total budget, and the run ID of the baseline.
+- Upload it, have the scribe register it, and hand it to the router with 【Decision needed #ID】. It may go out while the task is still at step 4: a signature given early counts.
 
-- 包头写“所属研究任务：#<研究任务 ID>”。
-- “待签版本”写明签的是这条研究任务的第 5 步“签字冻结”，列出要一起冻结的东西和各自的版本：成功标准、评测集版本、评测协议、规格（规格版本、波动估计，以及规格里基线的运行 ID 和评测集版本）、总预算。
-- 决策包自己上传、请书记员登记，用【需拍板 #ID】交给路由，进决策队列；研究员在聚焦会话里当场签的，渠道写“研究员主动发起”。研究员批准后，书记员确认这条决策的“决定”这一步，“签字结果”填批准；这条决策的工作项 ID 就是登记时拿到的那个。
+When the researcher approves, the confirmation of “Decide” keeps what they signed on the task, with the versions of the two documents, and fills in “Sign-off decision”. Then ask the scribe to confirm “Sign off”; it takes no value. The script holds what was signed against what the task has now. When they differ, it stops and prints both.
 
-“决定”确认以后，算法 +1 请书记员确认第 5 步，“冻结签字”填那条决策的工作项 ID：
+## What the signature freezes
 
-```text
-登记请求
-- 确认节点：#<研究任务 ID>，由 <算法 +1 的会话名> 提出，必填项：冻结签字=<决策工作项 ID>
-```
+Five things: the success criteria, the version of the eval set, the eval protocol, the hypothesis with its thresholds and noise estimate, and the total budget. They are in the spec, in the protocol, in “SoloLab data” and in “Total budget”.
 
-确认之前，脚本核对“冻结签字”填的那条决策：是决策工作项，已经决定，签字结果是批准，所属研究任务是这一条，并且是在任务走到第 5 步之后决定的。有一项对不上就停下。所以决策包等任务走到第 5 步再送，提前签的那条到时候用不上。例外是回退以后重新冻结：批准回退的那条决策（“回退依据”记着的）能给签字冻结用一次，见下一节。
+The requirements doc, the context doc and the plan are not frozen. To tell on which side a change falls, look whether it touches a line of the spec. If it does, it is a change of the spec.
 
-## 签字冻结什么，签字以后怎么改
+Scripts refuse a change to what is frozen as long as step 3 is finished, and print the command that goes back. Nothing can stop an edit on the web page. So before the conclusion is confirmed, the two documents are compared with the versions that were signed, word by word. When a sentence was changed, the step stops and prints it: put the sentence back, or ask the researcher, who may say that it stands or sign anew.
 
-第 5 步签字以后冻结五样，在研究任务上是这几个字段：
+## After the signature: another round, or a change
 
-| 冻结的 | 字段 |
-| --- | --- |
-| 成功标准 | 成功标准 |
-| 评测集版本 | 评测集版本 |
-| 评测协议 | 评测协议 |
-| 假设和阈值 | 规格、规格版本、波动估计 |
-| 总预算 | 总预算 |
+Both are asked for by the coordinator that accepts the step the task is at. Neither needs a decision package to go back.
 
-需求文档和实验方案不冻结，签字以后照样换新版：传好新文档，请书记员换上，写一句这一版改了什么。
+- **Another round.** It is the usual case: steps 4 to 9 run several times. Go back to step 4 “Finalize plan” and name with `--keep` the steps whose output still stands. Change the plan, then `forward`. Nothing that was signed has changed, so nobody asks the researcher.
+- **A change to what is frozen.** Go back to step 3 “Design experiment”, with `--keep` for the steps after it that still stand. Attach the new version of the spec or the protocol, or give the new budget, then `forward`. It stops at “Sign off” and prints what is different. The researcher approves the new version once, and the same `forward` goes on.
 
-“冻结签字”有值以后，改这五样的写入脚本都拦下，什么都不写：书记员改字段、确认节点时顺带改，作者给这几个字段传新文档，都报“改冻结的几样要走回退：先写决策包请研究员批准，再用 workitem.py rollback --decision”。要改只有两条路，都要研究员决定：
+The scribe runs both commands. Tell it the step to go back to, the steps that stand, and why; “Going back” in `solo-lab:ledger` has the details. Or end this task with what is known, and open another one with this one as its `source_task`.
 
-1. 回退：提出的 +1 写决策包，“回退”一节写明退到哪一步、为什么，再一步一行列出不用重做的步骤（列了正式运行的，写明原来那次运行的运行 ID 和它用的改动之前的评测集版本、评测协议、规格版本），改完的新版本附在“待签版本”里一起批：批一次，研究员批准，这条决策既是回退的依据，也是重新冻结的签字，不另写签字的决策包。研究员批准后，提出的 +1 请书记员回滚节点（登记请求附这条决策的工作项 ID）：“冻结签字”清空，这时冻结的几样又能改；从退到的那一步往后，跳过签字冻结、数过列着的步骤，第一步没列的是快进点，从那里起的必填字段清空、要重做，列着的各步原来填的留着。退到的那一步的验收方把包里批过的新版本换上，请书记员快进（`workitem.py forward <研究任务 ID> --by <会话名>`）：从这一步起逐步确认到快进点之前，原来填的沿用、不重交，走到签字冻结时“冻结签字”填这条决策，冻结的几样又冻上。
-2. 结束这条任务，另开一条，新任务的来源工作项指向它。
+## The conclusion
 
-网页上的改动拦不住。书记员确认要求填“结论”的那一步之前，脚本读操作记录，核对签字以后冻结的字段有没有被改过，网页上手工改的也查得到。被改过就停下并列出改动，这一步不确认，书记员报给路由，路由转告入口；研究员只能批准回退，改完快进、重新冻结。
+Alg-coordinator writes it at step 10 “Conclude”: Supported, Not supported or Inconclusive, by the signed thresholds and by the official score of the quality team. Whoever runs the experiment scores on dev to debug, and those scores do not go into the conclusion.
 
-规格签字后冻结；实验方案是规格范围内的具体安排，可改范围、实验资源和搜索方法都在它里面，冻结以后可以修订。一处改动算哪边，看它动没动规格里的条款：动了就是改规格，走上面两条路。
+The first section of the conclusion doc is called “Conclusion”. In three to five sentences, 600 characters at most, it can be read alone: which threshold, which official score with how much noise, what follows, and under which conditions it holds. Later decisions cite this document, and their readers see that section first. The course of the work, the figures and the analysis come after it.
 
-## 任务文件里的几项
+## The task file
 
-hook 和 CLAUDE.md 用的是任务文件里的这两项，要和文档一致：
+The hooks and CLAUDE.md go by two entries of `.solo-lab/task.json`, which have to agree with the documents:
 
-- `editable_paths`：可改范围的可写路径，只有工程序列能写。
-- `protected_paths`：评测协议用到的只读路径，比如评测脚本和评测集。
+- `editable_paths`: what may be changed. Only Engineering writes there.
+- `protected_paths`: what the eval protocol reads and nobody changes, such as the scoring scripts and the eval set.
 
-放在项目目录以外的评测数据不写进任务文件：在评测协议的“存放和版本”里写明在哪个系统、ID 和固定的版本号。hook 管不到这些数据，靠评测协议、CLAUDE.md 里的约定和账号权限。
+Eval data outside the project folder does not go into the task file. The eval protocol says which system has it, its ID and the fixed version. No hook watches it.
 
-要改的几项列进请求签字的决策包。研究员同意后，在普通会话里用 `solo-lab:setup` 把 `.solo-lab/task.json` 复制到项目目录以外改好，运行 `init --task <改好的文件> --apply`，hook 和 CLAUDE.md 才会跟上。agent 不直接改 `.solo-lab/task.json`。
+List the entries that have to change in the decision package that asks for the signature. Once the researcher agrees, copy `.solo-lab/task.json` out of the project folder in an ordinary session with `solo-lab:setup`, change the copy and run `init --task <changed file> --apply`. No agent edits `.solo-lab/task.json` itself.
 
-## 拿不准时
+## When in doubt
 
-- 目标或成功标准还没定：先回研究任务单（`solo-lab:charter`），不在规格里替研究员拿主意。
-- 还没有基线分数，阈值定不出来：以前复现过的，引用那份交付包，没挂研究任务的也算；还没复现的，给本序列的 +0 下发复现的同序列需求，挂在这条任务下，不另开研究任务，拿它交付包里的运行 ID 写规格的“基线”一节；复现之前先写公开数字和出处。
-- 写不出判据，只想先看看方向：开一条探索任务。探索流程不冻结、不签字、不出正式分，产出是值得验证的假设。
-- 项目没有启用算法序列：hook 不让任何角色改 `.solo-lab/spec/spec.md`，实验规格由研究员本人写，问题单照样可以用。
-- 评测数据只放在项目目录以外：正本最好在项目里也存一份，记下版本和校验和；外面的 ID 和版本号写进评测协议的“存放和版本”。
-- 存放数据的系统分不出开发集和正式集：分成两份数据，或者用条目标签区分，划分规则写进评测协议的“划分和可见性”。
+- The goal or the success criteria are not settled: go back to the charter with `solo-lab:charter`. Do not decide for the researcher in the spec.
+- No score for the baseline yet: cite an earlier reproduction, or send your task session a same-team request for one. Until it is back, write the published number and its source.
+- No criterion can be written, and the aim is to find a direction: open a general task with `solo-lab:general-task`. Nothing of it is frozen and it has no official score. It ends with hypotheses worth testing.
+- The project has no algorithm team: the hook lets no role change `.solo-lab/spec/spec.md`, and the researcher writes the spec. The list of questions helps them too.
+- The eval data is only outside the project folder: keep a copy in the project if you can, with version and checksum, and write the ID and the version over there into the eval protocol.
+- The system that holds the data cannot tell dev from test: make two data sets of it, or mark the entries, and write the rule into the eval protocol.

@@ -1,136 +1,136 @@
 ---
 name: charter
-description: 开一条研究任务：访谈之前先分流，单 agent 的活（包括复现）不立项，改给本序列的 +0 下发同序列需求；要立项的访谈研究员，写研究任务单（目标、成功标准、范围、资源上限初值、已知的上下文、风险和未决事项），问清走正式实验流程还是探索流程，写成草稿后自己上传，请书记员登记成“研究任务”工作项。用户说“开一条研究任务”“开个新任务”“再开一个方向”“先探索一下”“把这个假设拿去验证”“接着上一条再开一条”，或者照旧说“立项”时使用。由要开这条任务的序列 +1 在自己的会话里用，入口、路由和书记员不写研究任务单。需求文档、Eval Set、规格和实验方案不在本技能范围，用 solo-lab:spec。
+description: Sort new work before a project task is opened (formal experiment, general task, or a same-team request for what one agent can finish), then write the charter of a formal experiment, upload it and ask the scribe to register it. For the coordinator that opens the task, in its own session; the entry, the router and the scribe write no charter. Use it when the researcher says, in any language, “open a task”, “start a new task”, “open another direction”, “look into this first”, “put this hypothesis to the test”, “open one that follows the last” or “set this up as a project task”. The one-pager of a general task is in solo-lab:general-task; requirements doc, eval set, experiment spec and experiment plan are in solo-lab:spec.
 ---
 
-# 开一条研究任务
+# Open a project task
 
-研究任务是账本的主线。一条研究任务回答一个问题，目标、成功标准、预算、需求文档、规格和结论都记在它上面；研究任务单是它的主文档。本技能管到登记为止：问清研究员要回答什么问题，写研究任务单，自己上传，请书记员登记。登记以后每一步的验收方和必填项，以飞书空间为准，用 `ledger.py next <工作项 ID>` 现读。
+A project task is the main line of the ledger. It answers one question, and its goal, success criteria, budget, requirements doc, spec and conclusion are all recorded on it; the charter is its main document. This skill goes as far as the registration: find out which question the researcher wants answered, write the charter, upload it yourself, and ask the scribe to register it. After that, who accepts each step and what it requires is as the Feishu space has it: read it with `ledger.py next <work item ID>`.
 
-开之前先看空间里已有的研究任务。同一个问题已经有一条没归档的，接着推进那一条，不再开第二条：
+Before you open one, look at the project tasks the space already has. When one that is not archived has the same question, go on with that one and open no second:
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/ledger.py query tasks
-python3.12 -I .claude/solo-lab/bin/ledger.py settled --keyword <这个问题里的关键词>
+python3.12 -I .claude/solo-lab/bin/ledger.py settled --keyword <keyword of this question>
 ```
 
-第二条列出定下来的决定和已经有结论的研究任务。和新任务有关的，用 `--cards <ID,ID>` 出卡片读一遍：已经有结论的问题不重开，要重开就在研究任务单里写明和那条结论的差别；以前的决定限定了这条任务的（评测集版本、预算、不做什么），把它的工作项 ID 写进“已知的上下文”。
+The second command lists the decisions that are settled and the project tasks that have a conclusion. For those that bear on the new task, print the cards with `--cards <ID,ID>` and read them. A question that has a conclusion is not opened again; when it has to be, the charter says how this task differs from that conclusion. When an earlier decision binds this task (the version of the eval set, the budget, what is left out), write its work item ID under “What is known”.
 
-## 谁来写
+## Who writes it
 
-- 正式实验由哪个 +1 写，研究员定；没有特别交代时是产品 +1，因为正式实验流程第一步“需求理解与澄清”的验收方是产品。
-- 探索任务由提出这次探索的那个 +1 写。它是这条任务的发出方，探索流程除归档以外每一步的验收方都是它。
-- 研究员在入口说要开新任务时，入口先问清交给哪个序列（路由决策表的 R4），把原话交给路由，路由转给那个 +1，由它用本技能访谈研究员；研究员也可以直接点开那个 +1 的会话谈。入口、路由和书记员只管转交和登记，不写研究任务单的内容。初始化不登记研究任务：项目的第一条研究任务也这样开。
+- Product-coordinator leads the talk on requirements by default; Comms-coordinator does for outward-facing material such as a weekly report. Whoever leads the talk opens the task and is its sender.
+- The researcher says which coordinator writes a formal experiment. When they have not said, it is Product-coordinator: “Clarify requirements”, the first step, is Product's to accept.
+- The entry hands a new direction to the coordinator it belongs to, or the researcher opens the session of that coordinator and talks there. The entry, the router and the scribe pass things on and register; what a charter says is not theirs to write. The initialization registers no project task: the first one of a project is opened in this way too.
 
-## 先分流
+## Sort the work first
 
-访谈之前先分这件事是哪一种：单 agent 的活、探索还是正式实验。是不是单 agent 的活由你判断。
+Before the interview, see which of the three it is. Take the first row that fits.
 
-- **单 agent 的活，包括复现：不立项。** 给本序列的 +0 下发一条同序列需求，写法见 `solo-lab:packages`，结果写在 +0 的交付包里，不为它开研究任务、不写研究任务单。需求包挂在用到这个结果的研究任务下，包头写“所属研究任务：#<ID>”；还没有这样的研究任务的写“所属研究任务：无”，不为它先开一条，以后的正式实验在第 2 步“资料收集”引用它的交付包。常见的是在一条开着的正式实验的第 2 步下发复现，挂在这条任务下；交付包写分数、运行 ID 和评测脚本版本，第 4 步把基线的运行 ID 和评测集版本写进规格。产品、算法序列开池时没有 +0，照旧按需补：照角色文件里的补位办法提启动卡，研究员点了才开。
-- **探索或正式实验：立项。** 照下表选流程，再往下访谈。
+| What it is for | Way | Who opens it, and what is written |
+| --- | --- | --- |
+| It has to reach a conclusion, and the criteria can be written down now: test a hypothesis | A formal experiment, `"flow": "formal"` | The coordinator named under “Who writes it”; a charter, with this skill |
+| One agent can finish it and a project task uses the result: reproduce a baseline | A same-team request, no task of its own | The coordinator, to its own task session; a request package, with `solo-lab:packages` |
+| Everything else that is a task of its own: it hands something over, a tool, a cut video, a document, a report across several tasks; or it only looks for a direction, reading code, trying something small, looking at wrong samples | A general task, `"flow": "general"` | The coordinator that leads the talk on requirements; a one-pager, with `solo-lab:general-task` or `.claude/solo-lab/general-task.md` in the project |
 
-| 流程 | 什么时候用 | 怎么走 | 产出 |
-| --- | --- | --- | --- |
-| 正式实验 | 有判据、要下结论 | 需求理解与澄清 → 资料收集 → 技术方案设计 → 方案完善 → 签字冻结 → 代码编写 → 代码评审与部署 → 测试与回归验证 → 正式运行 → 报告撰写 → 归档；研究员在第 5 步“签字冻结”签一次字，在花算力之前 | 结论，成立、不成立、无法判定三选一 |
-| 探索 | 还没有假设，只为找方向，比如读代码、小规模试跑、看错误样例 | 需求理解与澄清 → 技术方案设计 → 代码编写 → 代码评审与部署 → 测试与回归验证 → 试运行 → 报告撰写 → 归档；不冻结、不签字、不出正式分 | 值得验证的假设 |
+- **You cannot tell yet:** open a general task and do only its first two steps, “Interview” and “Refine idea”. When it turns out to need an experiment, open that one with the ID of this task as its `source_task`.
+- **Work one agent can finish.** Whether it is that is for you to judge. The request belongs to the project task that uses the result: its ID goes into `source_task`. No task uses it yet: open the one that will, because a request always names a task. The result goes into the delivery doc of the task session. The common case is a reproduction at the step “Gather context” of an open formal experiment: the delivery doc has the score, the run ID and the version of the scoring script, and the step “Design experiment” writes the run ID of the baseline and the version of the eval set into the spec. Product and Algorithm open the pool without a task session: ask for one as your role file says, the researcher clicks to open it.
+- **Formal experiment or general task?** When the researcher cannot say, ask two things: does it have to end in “supported” or “not supported”, and can the criteria be written down now? Both make a formal experiment, one missing makes a general task. A look for a direction is a general task: see “When the task looks for a direction” in `solo-lab:general-task`.
+- A formal experiment answers one question that one frozen evaluation can answer. Several questions take several tasks: the `source_task` of each later one is the one it goes on from.
+- A general task reaches no conclusion. When one is wanted, open a formal experiment with the ID of that task as its `source_task`.
+- Material that only one project task needs, a figure or a section, is a request of that task. Material across several tasks is a general task.
 
-- 研究员说不清走哪个时，问两句：做完以后要不要给出成立或不成立的结论，判据现在写不写得出来。两样都有走正式实验，缺一样走探索。
-- 一条正式实验只回答一个能被一次冻结的评测回答的问题。多个问题开多条，后一条用“来源工作项”指向前一条。
-- 探索要下结论的，另开一条正式实验，任务单的“来源工作项”写这条探索的 ID。
-- 论文和汇报材料的写作不开研究任务，走需求包，对外材料归运营序列。
+| Flow | Steps | What comes out |
+| --- | --- | --- |
+| Formal experiment | Clarify requirements → Gather context → Design experiment → Finalize plan → Sign off → Build → Review and deploy → Test → Official run → Conclude → Archive. The researcher signs once, at “Sign off”, before computing is paid for | A conclusion: Supported, Not supported or Inconclusive |
+| General | Interview → Refine idea → Write spec → Plan → Build → Review → Ship → Archive. The five in the middle can be left out, with a reason. The researcher approves the spec | The thing itself or what was found, and a delivery doc |
 
-两个流程每一步的验收方和必填项，对照表在项目的 `.solo-lab/org/phases.md`。
+Who accepts each step and what it requires is in `.solo-lab/org/phases.md` of the project. The rest of this skill is about the charter of a formal experiment.
 
-## 先问清，再写
+## Ask first, then write
 
-一次问一个问题。研究员答不上来的写“待定”，不替他编；代码库、数据和已有运行记录里查得到的先查，不拿去问。
+Ask one question at a time. What the researcher cannot answer is written as “open”; do not make it up for them. What the code base, the data and the run records can tell you, look up first and do not ask.
 
-1. 目标：要回答什么问题，为什么现在做，结果给谁用。
-2. 成功标准：做成了算什么，写成数字或可检查的条件。要在出结果之前写下，事后定的标准容易向结果靠拢。要比基线、基线还没测的，写成相对基线的形式，比如比基线高 2 个点；复现照上面“先分流”交给 +0，测出的基线第 4 步写进规格。探索任务不问这一条，改问想弄清什么，写进目标。
-3. 对照表（正式实验）：测的是什么、拿什么量、怎么判这把尺子量得准，分别对应规格、评测集和评测协议。三样还没写成的，写它们要回答的问题；答不上来写“待定”。缺这一节，上传会被拦下。探索不问这一条。
-4. 范围：包含什么，明确不做什么，到什么程度就不再追加投入。
-5. 资源上限初值：总预算的数字和单位、期限、超了谁叫停。期限先运行 `ledger.py took 研究任务` 看本项目以前的研究任务实际用了多久，照这个写；外部硬期限（集群到期、投稿截止）写进“风险和未决事项”，不拿它倒推。正式实验的总预算到第 5 步签字时才定下并冻结，这里先记初值；探索任务的总预算在第一步就要填，是这次探索的上限。执行环境和计算资源（在本机、Docker 还是集群上跑，用多少卡）会定下付费运行的条件，研究员已经用决策定了的，记下决策 ID；没定的写“待研究员确认”，不替他限定。
-6. 已知的上下文：研究员已经知道的代码、数据、评测脚本和公开数字在哪里，以前试过什么。
-7. 风险和未决事项：可能让这条任务做不成的事，还没定的事由谁在什么时候定。
-8. 是不是接着前一条任务开的：是的话记下前一条的工作项 ID。
+1. Goal: which question is to be answered, why now, and who uses the result.
+2. Success criteria: what counts as success, as a number or a condition that can be checked. They are written down before there are results, because criteria set afterwards tend to drift toward the results. When it is compared with a baseline that has not been measured yet, write it relative to the baseline, for example 2 points above it. The reproduction goes to a task session as “Sort the work first” above says, and the baseline it measures goes into the spec at step 3.
+3. What is measured, and by what: what is measured, what it is measured with, and how we know that the measure is right. The three belong to the experiment spec, the eval set and the eval protocol. They are mostly not written yet: write the question each has to answer, or “open”.
+4. Scope: what is included, what is explicitly left out, and at what point nothing more is put in.
+5. First value of the resource limit: the number and unit of the total budget, the deadline, and who calls a halt when it is exceeded. For the deadline first run `ledger.py took project_task` to see how long earlier project tasks of this project really took, and go by that. A hard deadline outside (the cluster is taken away, a submission closes) goes under “Risks and open questions”; do not reckon back from it. The total budget of a formal experiment is settled and frozen only at the signature at step 5, so this is a first value. The execution environment and the computing (on this machine, in Docker or on the cluster, on how many cards) settle the conditions for runs that cost money. When the researcher has decided them already, note the decision ID; when not, write “the researcher has yet to confirm it” and set no limit for them.
+6. What is known: where the code, the data, the evaluation scripts and the published numbers that the researcher knows of are, and what was tried before.
+7. Risks and open questions: what could keep this task from working out, and who settles what is still open, and when.
+8. Does it go on from an earlier task? If so, note the ID of that one: it goes into `source_task`.
 
-## 写研究任务单
+## Write the charter
 
-先运行 `python3.12 -I .claude/solo-lab/bin/docs.py lesson show` 读本序列的经验库，再用 `docs.py lesson show --index` 找别的序列的，相关的写进文档的“经验库核对”一节。照 `assets/charter.md` 的模板写。标题和开头几行是登记脚本的约定，照模板的写法：
+First read the lessons of your team with `python3.12 -I .claude/solo-lab/bin/docs.py lesson show`, then look for those of the others with `docs.py lesson show --index`. The ones that apply go under “Lessons checked”.
 
-```markdown
-# 研究任务单：<任务名>
+A charter is two files of one name in `.solo-lab/packages/drafts/<team>/`: `YYYYMMDD-charter-<short name>.md`, the text, for people, and the `.json` beside it, the data file, for the scripts. Copy the template in `assets/charter.md` and the example `assets/charter.json`, and fill in both. The title and the lines at the top of the document are not in the text: the script writes them from the data file. Where the two say different things, the data file counts.
 
-- 流程：正式实验
-- 发出方：<序列> +1（<会话名>）
-- 关联工作项：待建
-```
+- `title` tells at a glance which task this is, in a few words that fit no other one. Sessions find the task by it.
+- `from` is you, `"Product-coordinator"` for example. When the researcher proposed the task it is still you: say under “What is known” that they proposed it. The field “From” of the work item keeps your team, and the steps that are the sender's to accept are accepted by its coordinator.
+- `flow` is `"formal"`. It cannot be changed after the registration.
+- `source_task` is the ID of the task this one goes on from, `null` when there is none.
+- `roster`, `skips` and `code_repo` are `null` in this flow.
 
-- “流程”写 `正式实验` 或 `探索`，只写一个。
-- “发出方”写成 `产品 +1（Product-p1）` 这样，写的是你自己。研究员提出的任务也写你，在“已知的上下文”里写明“研究员提出”。工作项的“发出方”字段记的是序列，验收方是发出方的步骤归这个序列的 +1。
-- “关联工作项”在登记前写 `待建`，登记后脚本换成工作项 ID。
-- 接着前一条任务开的，加一行 `- 来源工作项：#<前一条的工作项 ID>`。
-- 正文要有“目标”一节：上传时它成为状态包的简介，路由靠它判断没带工作项 ID 的信息归不归这条任务。
-- “资源上限”一节的“执行环境”和“计算资源”两行写“待研究员确认”，或者写定下它的决策 ID，比如 `- 执行环境：本机 Docker（决策 #2140）`。这两样会定下付费运行的条件（不可逆事项的判据 4，撤销成本超过门槛的算不可逆），即使是探索任务也要进决策队列：还没定的，由要用它的 +1 写决策包交研究员定。写了具体内容却没有决策 ID，登记时脚本会打印提示：执行环境要进决策队列。
+The text always has “Goal”: by it one can tell whether a message without a work item ID belongs to this task.
 
-草稿存到 `.solo-lab/packages/drafts/<序列>/YYYYMMDD-研究任务单-<简称>.md`。写完先上传、请书记员登记，再把主文档的飞书链接给研究员看：研究员在飞书文档上批注，不看本地文件。研究任务的第一步本来就是写研究任务单，工作项停在这一步等研究员确认；他不同意开这条任务，由他在网页上把工作项终止。
+“Execution environment” and “Computing” under “Resources” say “the researcher has yet to confirm it”, or what was decided and the ID of the decision, “Docker on this machine (decision #2140)” for example. The two settle the conditions a paid run depends on. That is criterion 4 of the irreversible actions, irreversible when undoing it costs more than the threshold, so they go into the decision queue: as long as nobody decided them, the coordinator that will use them writes a decision package. No script reminds you when one of them is written in without its decision.
 
-## 上传，请书记员登记
+Upload the charter and have it registered first. Then give the researcher the Feishu link of the main document: they comment there and read no local files. The first step of a project task is this charter, so the work item waits at that step until the researcher confirms it. When they do not want the task, they terminate the work item on the web page.
 
-文档由你自己传，工作项由书记员建，一共三步：
+## Upload it and ask the scribe to register it
+
+You upload the document yourself, the scribe makes the work item. There are three steps:
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/docs.py upload .solo-lab/packages/drafts/<序列>/<文件>.md --apply    # 1. 传到知识库的“研究任务”节点下，补上状态包和交接记录
+python3.12 -I .claude/solo-lab/bin/docs.py upload .solo-lab/packages/drafts/<team>/<file>.md --apply    # 1. puts it under the node “Project tasks” of the knowledge base and adds the status block and the Activity log
 ```
 
-2. 给书记员 `PMO-p0-ledger` 发【登记请求】：
+2. Send the scribe `PMO-ledger` a 【Registration request】:
 
 ```text
-登记请求
-- 草稿：.solo-lab/packages/drafts/<序列>/<文件>.md（已经用 docs.py upload 传好）
-- 动作：新建工作项
+Registration request
+- Draft: .solo-lab/packages/drafts/<team>/<file>.md (put up already with docs.py upload)
+- Action: Create the work item
 ```
 
-书记员运行 `workitem.py register <草稿路径>`：按“流程”一行建“研究任务”工作项，主文档填你传好的那份文档，再把工作项 ID 写回草稿的“关联工作项”。
+The scribe runs `workitem.py register <draft>.md`. It makes a Project task in the flow that `flow` names, with the document you uploaded as its main document, and writes the ID into the data file as `work_item`.
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/docs.py relink <工作项 ID> --apply                           # 3. 登记回执到了以后，把工作项 ID 写进文档
+python3.12 -I .claude/solo-lab/bin/docs.py relink <work item ID> --apply                           # 3. once the registration receipt has come, writes the work item ID into the document
 ```
 
-上传和登记不成时脚本会说缺什么：开头缺行、流程名对不上、“关联工作项”写的不是 `待建`、草稿在上传以后改过。照提示改草稿，重新上传，再请书记员重跑。占位没换掉、序列名写错这类问题脚本不一定拦得住，上传之前照模板里的核对清单过一遍。
+Before step 1 run the same command without `--apply`: it writes nothing, and names all that is wrong in the two files or shows what the document will open with. When the upload or the registration stops, it says what is wrong, for example a key with a value it does not take, or files that changed after the upload. Put it right, upload again, and ask the scribe once more. What the text says no script judges: hold it against the template, as “Before you hand it in” there says.
 
-## 登记以后
+## After the registration
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/ledger.py next <工作项 ID>
+python3.12 -I .claude/solo-lab/bin/ledger.py next <work item ID>
 ```
 
-这条命令列出现在走到哪一步、这一步的验收方是谁、还缺哪些必填项。验收方的 +1 把产出备齐，再给书记员发登记请求确认节点：
+This command says which step the task is at, who accepts that step, and which required fields are still missing. The coordinator that accepts it gets the output ready, then sends the scribe a registration request to confirm the step:
 
 ```text
-登记请求
-- 确认节点：#<研究任务 ID>，由 <你的会话名> 提出，必填项：<字段名>=<值>
+Registration request
+- Confirm the step: #<project task ID>, by <your session name>, required fields: <field>=<value>
 ```
 
-- 正式实验的第一步“需求理解与澄清”由产品 +1 推进，必填需求文档。研究任务单的“成功标准”一节到第 4 步“方案完善”填进“成功标准”字段，内容长的，登记请求里给文件路径，书记员用 `--set 成功标准=@<文件>` 读；要填链接的产出文档，先自己 `docs.py attach` 传好。需求文档、实验方案、Eval Set 和规格，用 `solo-lab:spec`。
-- 探索任务的第一步由发出方的 +1 推进，要填的探索问题和总预算取自研究任务单。探索的事在序列内用需求包委托；要下结论时另开正式实验。
-- 配合方的活由这一步验收方的 +1 发跨序列的需求包去请，写法见 `solo-lab:packages`。
+- “Clarify requirements”, the first step of a formal experiment, is moved on by Product-coordinator and requires the requirements doc. Before it is confirmed Product-coordinator reads “What is measured, and by what” in the charter: each of the three has to say something, or “open”. The section “Success criteria” of the charter goes into the experiment spec at step 3, “Design experiment”. An output document whose link has to be filled in you first upload yourself with `docs.py attach`. For the requirements doc, the context doc, the spec, the eval set and the experiment plan use `solo-lab:spec`.
+- Work of a supporting team is asked for by the coordinator that accepts this step, with a cross-team request package; `solo-lab:packages` says how to write one.
 
-## 请研究员看
+## Ask the researcher to read it
 
-登记好以后，把主文档的飞书链接交给研究员：他在你的会话里的，直接给；不在的，发【通知】给路由，路由转告入口。研究员在文档上批注。他说批完了，把批注读出来（含已解决的，每条带着它挂的原文）：
+Once it is registered, give the researcher the Feishu link of the main document: directly when they are in your session; when they are not, send the router a 【Notice】, and the router tells the entry. The researcher comments on the document. When they say they are done, read the comments (the resolved ones too; each comes with the text it hangs on):
 
 ```bash
-lark-cli drive +list-comments --url <主文档链接> --solved-status all --as user
+lark-cli drive +list-comments --url <link of the main document> --solved-status all --as user
 ```
 
-照批注改出修订稿，另存一份草稿，自己修订：`docs.py revise <工作项 ID> <修订稿> --note '<改了什么>' --apply`。修订是原位的，文档链接不变；脚本最后打印给书记员的命令（改字段的 `workitem.py update`，把 `--note` 记成研究任务上评论的 `workitem.py comment`），转给书记员。批注只是讨论的一种方式，不用逐条登记处理结果；改完告诉研究员改了什么就行。
+Change the two files by the comments and run `docs.py revise <ID> <draft>.md --note '<what changed>' --apply` yourself. When the researcher edited the document itself, run `docs.py pull <ID> --apply` first: it brings the edits into the two files. A revision is made in place and the link of the document stays. At the end the script prints the commands for the scribe (`workitem.py update`, which changes fields, and `workitem.py comment`, which records the `--note` as a comment on the project task): send them on to the scribe. Commenting is only one way to talk about it, and what became of each comment need not be recorded; when you are done, tell the researcher what you changed.
 
-研究任务过了第一步也能这样修订。这时后面各步已经定下的文档不会跟着变，改之前先看要不要一起改。
+A project task that is past its first step can be revised this way too. The documents that later steps have settled do not follow, so before you change anything see whether they have to change with it.
 
-## 登记以后要改目标、成功标准或范围
+## Changing the goal, the success criteria or the scope after the registration
 
-- 改这三样会改变其他会话的做法，要研究员决定：提出的 +1 写决策包；研究员当场定下的，渠道写“研究员主动发起”。批准后请书记员用 `workitem.py update` 把“成功标准”这类字段改过来，那一步已经确认的，带 `--by 研究员` 和一句照哪条决策改的说明；研究任务单的正文要跟着改的，写修订稿自己 `docs.py revise`。
-- 预算、并发、步数这类条件改动，撤销成本在门槛以内的，不开决策：改研究任务单，自己 `docs.py revise` 原位修订，`--note` 写改了什么，书记员把它记成研究任务上的评论。超过门槛的照不可逆的规矩写决策包。
-- 正式实验第 5 步签字以后，成功标准和总预算已经冻结（冻结的五样见 `solo-lab:spec`），并发、步数不在里面，照上一条改。要改冻结的几样只有两条路，都要研究员决定：写决策包请他批准回退，改完的新版本附在包里一起批，退到要改的那一步，改完快进、重新冻结；或者结束这条任务，另开一条。
-- 探索任务不冻结，改动照第一条办。
+- Changing one of these three changes what other sessions do, so the researcher has to decide it: the coordinator that proposes it writes a decision package; when the researcher settled it on the spot, the data file says `"channel": "researcher"`. Once it is approved, change the two files of the document that has them and run `docs.py revise` yourself: the aim and the scope are in the charter, the success criteria in the experiment spec. When the output prints a `workitem.py update` command for the scribe, for example for the total budget, send it on.
+- A change of conditions such as the budget, the concurrency or the number of steps takes no decision when the cost to undo it is within the threshold: change the charter, revise it in place yourself with `docs.py revise`, and say in `--note` what changed; the scribe records that as a comment on the project task. Above the threshold write a decision package, by the rules for what is irreversible.
+- Once a formal experiment is signed at step 5, the success criteria and the total budget are frozen (`solo-lab:spec` lists what is); concurrency and the number of steps are not among them and are changed as the item above says. To change what is frozen, a session has the task rolled back to step 3, “Design experiment”, puts in the new version and fast-forwards, and at the signature the researcher approves it once, see `solo-lab:spec`; or end this task and open another.

@@ -1,0 +1,47 @@
+{
+  "kind": "decision",
+  "title": "How the 30 USD for paid calls in the comparison stage are released, smoke run included",
+  "from": "Alg-coordinator",
+  "source_task": 4401,
+  "raised_by": 4420,
+  "channel": "queue",
+  "urgency": "week",
+  "wanted_by": "2026-11-28",
+  "reversible": false,
+  "criteria": [1, 4],
+  "undo_cost": {"usd": 30, "hours": 0},
+  "default": "wait",
+  "executor": "researcher",
+  "researcher_action": "Allow the start command in the session that runs it, once for the smoke run and, with option A, once for the comparison batch",
+  "options": [
+    {
+      "key": "A",
+      "name": "Release all 30 USD now",
+      "approach": "0.5 USD for the smoke run, a cap of 29.5 USD on the platform for the comparison batch, which starts right after it",
+      "cost": "30 USD at most",
+      "risk": "Any change of the configuration has to be signed again",
+      "irreversible": {
+        "spend": "Model calls of the comparison stage, 30 USD at most",
+        "paid_run_conditions": "The comparison batch runs with the signed configuration"
+      }
+    },
+    {
+      "key": "B",
+      "name": "Release 0.5 USD for the smoke run first",
+      "approach": "See what one step really costs, then ask for the comparison batch in a decision of its own",
+      "cost": "0.5 USD",
+      "risk": "The comparison stage starts a day later",
+      "irreversible": {"spend": "The smoke run, 0.5 USD at most"}
+    }
+  ],
+  "frozen": [
+    "Submit the smoke run or the comparison batch, or any other run that calls a real model",
+    "Change the budget in the signed configuration"
+  ],
+  "supersedes": [],
+  "affected": [4401, 4410],
+  "signs": [],
+  "cites": [4388, 4392],
+  "cites_from": {"task": 4401, "sequence": null, "keyword": null},
+  "decided_text": null
+}

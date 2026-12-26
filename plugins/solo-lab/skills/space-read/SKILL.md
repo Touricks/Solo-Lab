@@ -1,123 +1,123 @@
 ---
 name: space-read
-description: 读懂项目绑定的飞书项目空间：运行 space.py snapshot 重读空间结构，再讲清有哪些工作项类型、每类走哪个流程、每一步的验收方、完成时要交什么、新建时必填什么。各角色会话开局时、接到不熟悉的工作项类型时、空间配置或模板改过以后使用；用户问“这个空间有哪些流程”“这一步归谁”“这类工作项怎么走”“要填哪些字段”“重读空间”时使用；模板维护者核对模板空间时也用。只读飞书，不改空间配置。流程图只能从一条工作项读出来，还没有工作项的流程读不到节点。槽位没绑上、名字对不上时改用 space-bind。
+description: Understand the Feishu project space this project is bound to. Run space.py snapshot to read the structure of the space again, then explain which types of work item there are, which flow each goes through, who accepts each step, what has to be handed in when it is done, and what a new item requires. Use it when a session with a role starts, when it gets a type of work item it does not know, and after the configuration or the template of the space was changed; when the user asks, in any language, “which flows does this space have”, “whose step is this”, “how does this kind of work item go”, “which fields have to be filled in” or says “read the space again”; and when a template maintainer checks a template space. It only reads Feishu and does not change the configuration of the space. A flow can be read only from a work item, so the steps of a flow without one cannot be read. When a slot is not bound or a name does not match, use space-bind instead.
 ---
 
-# 读懂空间
+# Understanding the space
 
-插件不内置流程。这个项目有哪些工作项类型、每类怎么走、每一步的验收方、要交什么，都在飞书项目空间里。`space.py snapshot` 把空间的结构读成两份文件：`.solo-lab/feishu/space.json` 给脚本用，`.solo-lab/feishu/space.md` 给人看。本技能做两件事：把快照读新，再照快照把空间讲清楚。
+The plugin has no flows built in. Which types of work item this project has, how each goes, who accepts each step and what has to be handed in all stand in the Feishu project space. `space.py snapshot` reads the structure of the space into two files: `.solo-lab/feishu/space.json` for the scripts, `.solo-lab/feishu/space.md` for people. This skill does two things: it brings the snapshot up to date, and then explains the space by the snapshot.
 
-只想知道一条工作项走到哪一步、还缺什么，不用本技能，跑 `python3.12 -I .claude/solo-lab/bin/ledger.py next <工作项 ID>`。
+To know only which step a work item is at and what is still missing, do not use this skill; run `python3.12 -I .claude/solo-lab/bin/ledger.py next <work item ID>`.
 
-## 先重读
+## First read it again
 
-在项目目录里运行：
+Run in the project directory:
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/space.py snapshot --target .           # 预览：读飞书，不写文件
-python3.12 -I .claude/solo-lab/bin/space.py snapshot --target . --apply   # 写入 .solo-lab/feishu/space.json、space.md、binding.md 和 .solo-lab/org/phases.md
+python3.12 -I .claude/solo-lab/bin/space.py snapshot --target .           # preview: reads Feishu, writes no file
+python3.12 -I .claude/solo-lab/bin/space.py snapshot --target . --apply   # writes .solo-lab/feishu/space.json, space.md, binding.md and .solo-lab/org/phases.md
 ```
 
-预览只跑只读的 meegle 命令。它打印和上一份快照相比的变化，每条以“变化：”开头；各流程的表；会改哪几个文件（`[相同]`、`[新建]`、`[更新]`）；项目绑定以后，末尾还有约定核对，核对的和下面的 `space.py check` 一样，对着的是刚读到的结构。`--apply` 连 `.solo-lab/org/phases.md` 和 `.solo-lab/feishu/binding.md` 一起重写，核对出的问题写进 `binding.md` 的“要处理的问题”，不改绑定。照变化决定接着做什么：
+The preview runs only meegle commands that read. It prints what changed against the last snapshot, each change beginning with "Changed: "; the tables of the flows; and which files would change (`[unchanged]`, `[new]`, `[updated]`). Once the project is bound, a contract check stands at the end as well. It checks the same as `space.py check` below, against the structure just read. `--apply` also writes `.solo-lab/org/phases.md` and `.solo-lab/feishu/binding.md` again. The problems the check finds go into “Problems to solve” of `binding.md`, and the binding does not change. Go by the changes for what to do next:
 
-| 预览里看到 | 怎么办 |
+| What the preview shows | What to do |
 | --- | --- |
-| 没有“变化：”行，本地已经有快照 | 快照是新的，不用写入，直接讲 |
-| 本地还没有快照 | 加 `--apply` 写入 |
-| 字段、选项、角色有增减或改名；“流程“…”的节点、验收方或必填项变了” | 加 `--apply` 写入，再跑约定核对。流程或角色变了的，把变化告诉入口 |
-| “状态改名 …” | 加 `--apply` 写入，再跑约定核对，它会报“空间里现在是…，绑定记的是…”。报给入口，请研究员重新绑定；在那以前，按状态查的账本查询用的还是旧名字，查不到东西 |
-| “类型“…”没有了（或停用了）” | 先不写入，报给入口：这个类型在空间里被删了，或者被停用了。重新绑定用技能 `solo-lab:space-bind` |
+| No line "Changed: ", and there is a snapshot here already | The snapshot is up to date. There is nothing to write; explain right away |
+| There is no snapshot here yet | Add `--apply` to write it |
+| Fields, options or roles were added, removed or renamed; "…: the steps, the acceptors or the required fields of the flow “…” changed" | Add `--apply` to write it, then run the contract check. When a flow or a role changed, tell the entry what changed |
+| "…: … renamed: …", and what is renamed is states | Add `--apply` to write it, then run the contract check, which reports "in the space it is … now, and in the binding …". Report it to the entry, and ask the researcher to bind again. Until then the ledger queries by state still use the old name and find nothing |
+| "the type “…” is gone (or disabled)" | Do not write yet, and report it to the entry: this type was deleted in the space, or disabled. Bind again with the skill `solo-lab:space-bind` |
 
-写入以后跑一遍约定核对，它只看本地的快照和绑定，不读飞书：
+Once it is written run the contract check. It looks only at the snapshot and the binding here and does not read Feishu:
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/space.py check --target .
 ```
 
-最后一行以“通过”结尾就接着讲。列出问题的，报给入口，用技能 `solo-lab:space-bind` 处理。
+When the last line ends with "passed", go on to explain. When it lists problems, report them to the entry, which has them dealt with by the skill `solo-lab:space-bind`.
 
-开池时各会话同时开局，不用每个都重读。`.solo-lab/feishu/space.md` 开头写着读取时间，是当天读的就直接照它讲。
+When the pool opens, the sessions all start at the same time, and not every one has to read the space again. The time of reading stands at the top of `.solo-lab/feishu/space.md`; when it was read today, explain by it as it is.
 
-命令没跑成时输出以“出错：”开头，退出码是 2：
+When a command did not run through, its output begins with "Error: " and the exit code is 2:
 
-| 输出 | 怎么办 |
+| Output | What to do |
 | --- | --- |
-| “.solo-lab/feishu/ids.json 里没有 project_key：…” | 项目还没绑定空间。报给入口，请研究员照技能 `solo-lab:setup` 绑定 |
-| “还没有 .solo-lab/feishu/space.json：…” | 本地还没有快照，先跑 `snapshot --target . --apply` |
-| “要给 --target <项目目录>” | 加 `--target .` |
-| “运行不了 meegle …”“meegle … 失败（退出码 …）：…” | meegle 没装好、登录过期或者没有权限。重试一次，还不行就把原文报给研究员 |
+| ".solo-lab/feishu/ids.json has no project_key: run space.py feishu --live --apply first, which finds the project space" | The project is not bound to a space yet. Report it to the entry, and ask the researcher to bind it by the skill `solo-lab:setup` |
+| ".solo-lab/feishu/space.json is not there yet: run space.py snapshot --target <project directory> --apply first" | There is no snapshot here yet; first run `snapshot --target . --apply` |
+| "--target <project directory> is missing" | Add `--target .` |
+| "… cannot be run: …", "… failed (exit code …): …" | meegle is not installed properly, the login has expired, or a permission is missing. Try once more; when it still does not work, report the text to the researcher word for word |
 
-## 再讲清楚
+## Then explain it
 
-讲的依据是快照，用下面的命令看，或者直接读 `.solo-lab/feishu/space.md`：
+What you explain rests on the snapshot. See it with the commands below, or read `.solo-lab/feishu/space.md` directly:
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/space.py show --target . flows     # 每个流程一张表：步、节点、验收方、完成时必填
-python3.12 -I .claude/solo-lab/bin/space.py show --target . fields    # 整份结构：流程，加每个类型的角色、状态、新建时必填和字段表
-python3.12 -I .claude/solo-lab/bin/space.py show --target . binding   # 约定的槽位各绑到了哪个类型，字段、角色、状态各绑上几个
+python3.12 -I .claude/solo-lab/bin/space.py show --target . flows     # one table for each flow: step, node, who accepts it, required when it is done
+python3.12 -I .claude/solo-lab/bin/space.py show --target . fields    # the whole structure: the flows, and for each type the roles, the states, what a new item requires and the table of fields
+python3.12 -I .claude/solo-lab/bin/space.py show --target . binding   # which type each slot of the contract is bound to, and how many fields, roles and states are bound
 ```
 
-照这个顺序讲：
+Explain in this order:
 
-1. 空间名和快照的读取时间。
-2. 在用的类型，每类有哪些流程。停用的类型提一句。
-3. 每个流程照表讲：第几步、节点叫什么、验收方是谁、完成时必填什么。表是脚本读出来的，照它讲，不改节点名，不凭记忆补。
-4. 验收方签这一步通过，干活的序列由它用需求包拉进来。表里的验收方对应哪个会话，见下表。
-5. 每类新建时必填什么。登记草稿之前，这些要能从草稿里读出来。
-6. 读不到的部分明说，比如哪个流程还没有工作项。
+1. The name of the space, and when the snapshot was read.
+2. The types in use, and which flows each has. Mention the disabled types in a sentence.
+3. Each flow by its table: the number of the step, what the node is called, who accepts it, what is required when it is done. The script read the table from the space: explain by it, do not change the names of the nodes, and add nothing from memory.
+4. Whoever accepts a step signs it off, and brings in the teams that do the work with request packages. For which session an acceptor in the table stands for, see the table below.
+5. What a new item of each type requires. Before a draft is registered, all of this has to be readable from the draft.
+6. Say plainly what cannot be read, for example which flow has no work item yet.
 
-| 表里的验收方 | 对应谁 |
+| Acceptor in the table | Who that is |
 | --- | --- |
-| 序列名，比如产品、算法、项目管理 | 这个序列的 +1 |
-| 发出方 | 工作项的“发出方”字段记的那个序列的 +1；跨序列需求是发起序列的 +1 |
-| 承接方 | 同序列需求是“负责会话”字段记的会话，跨序列需求是承接序列的 +1 |
-| 研究员 | 研究员本人，要有他的决定 |
-| 书记员 | 书记员，每个流程最后的“归档”由它做 |
+| The name of a team, such as Product, Algorithm or PMO | The coordinator of this team |
+| Issuer | The coordinator of the team that the field “From” of the work item names |
+| Assignee | For a same-team request the task session or the coordinator of the team that the field “From” names; for a cross-team request the coordinator of the team that takes it on |
+| Researcher | The researcher in person; it needs a decision of theirs |
+| Scribe | The scribe, which does the “Archive” at the end of each flow |
 
-完成时必填里有“冻结签字”这个签字字段的步骤，要研究员先批准一条决策，把决策工作项的 ID 填进去。
+A step whose required fields have the signature field “Sign-off decision” needs a decision that the researcher has approved first; the ID of that decision goes into the field.
 
-按听的人挑重点：
+Choose what to stress by who listens:
 
-| 听的人 | 重点讲 |
+| Who listens | What to stress |
 | --- | --- |
-| 研究员 | 有哪几类工作项，各有几步；哪几步要他决定或签字 |
-| 某个序列的 +1 | 验收方是本序列的步骤，每步完成时必填什么；它发出的需求和它承接的需求，各在哪一步轮到它 |
-| +0 | 手上这条需求走哪几步，哪一步归自己，完成时要交什么：下发的需求第一步是“定方案”，方案由它交、发出方确认 |
-| 书记员 | 每类新建时必填什么，每个流程的最后一步是归档 |
+| The researcher | Which types of work item there are and how many steps each has; which steps need their decision or signature |
+| The coordinator of a team | The steps its own team accepts, and what each requires when it is done; for the requests it sends and the requests it takes on, at which step it is its turn |
+| A task session | Which steps the request in its hands goes through, which of them are its own, and what to hand in when it is done: the first step of an assigned request is “Agree on plan”, for which it hands in the plan and the sender confirms it |
+| The scribe | What a new item of each type requires; the last step of each flow is the archiving |
 
-## 快照里读不到的
+## What the snapshot does not show
 
-- 流程图只能从一条工作项读出来。脚本给每个流程找一条走这个流程的工作项，从它读出节点。这个流程还没有工作项时读不到节点，表的位置写着“这个流程还没有工作项，流程图读不到；登记第一条以后重读。”这时只讲得出这个类型的字段、角色、状态和新建时必填，不拿别处的流程顶替。
-- 读到的是那一条工作项的流程图。推进一条具体的工作项，以 `ledger.py next <工作项 ID>` 为准，它现读这条工作项自己的节点。
-- 节点进行中时工作项显示哪个状态，快照里没有。状态和节点的对应是空间里的计算规则，命令行读不到；快照只列每个类型有哪些状态。
-- 只有名字或系统标识对得上约定的类型读全了。其余类型只记名字，停用的类型单列。
-- 快照是读的那一刻的结构。空间配置改了，快照不会跟着变，要重读。
-- `.solo-lab/org/phases.md` 是研究任务的流程对照，`snapshot --apply` 照新读的快照重写它。研究任务的流程变了，写入以后把变化告诉入口。
+- A flow can be read only from a work item. For each flow the script looks for a work item that goes through it and reads the nodes from that one. When the flow has no work item yet, its nodes cannot be read, and in the place of the table stands "This flow has no work item yet, so its steps cannot be read; read the space again once the first one is registered." Then you can explain only the fields, the roles, the states and the required fields of a new item of this type; do not put a flow from elsewhere in its place.
+- What is read is the flow of that one work item. To move a particular work item on, go by `ledger.py next <work item ID>`, which reads the nodes of this very work item at that moment.
+- Which state a work item shows while a node is under way is not in the snapshot. How states and nodes go together is a calculation rule in the space that the command line cannot read; the snapshot only lists which states each type has.
+- Only the types that match the contract by name or system identifier are read in full. Of the others only the name is recorded, and the disabled types are listed apart.
+- The snapshot is the structure at the moment of reading. When the configuration of the space changes, the snapshot does not change with it; read the space again.
+- `.solo-lab/org/phases.md` is the table of the flows of the project task, and `snapshot --apply` writes it again by the snapshot just read. When the flow of the project task changed, tell the entry what changed once it is written.
 
-## 模板维护者怎么用
+## For the template maintainer
 
-核对一个模板空间合不合约定，不需要项目目录。这条命令只读飞书，什么都不写：
-
-```bash
-python3.12 -I <插件目录>/scripts/space.py check --space <空间名、simple_name 或 project_key>
-```
-
-退出码 0 是通过，1 是有问题并逐条列出，2 是命令没跑成。流程图要靠工作项才读得到，核对要在每个流程都有一条样例工作项的时候跑。
-
-给模板写结构说明时，先把模板空间读成一份快照文件，再从它生成说明。快照文件里有空间的各种键，放在仓库之外；生成的说明不带任何键：
+To check whether a template space meets the contract no project directory is needed. This command only reads Feishu and writes nothing:
 
 ```bash
-python3.12 -I <插件目录>/scripts/space.py export --space <空间名> --out <space.json>
+python3.12 -I <plugin directory>/scripts/space.py check --space <space name, simple_name or project_key>
+```
+
+Exit code 0 means it passed, 1 means there are problems, listed one by one, and 2 means the command did not run through. A flow can be read only with a work item, so check when each flow has one sample work item.
+
+To write the description of the structure for a template, first read the template space into a snapshot file, then generate the description from it. The snapshot file has the keys of the space in it, so keep it outside the repository; the generated description has no keys:
+
+```bash
+python3.12 -I <plugin directory>/scripts/space.py export --space <space name> --out <space.json>
 ```
 
 ```bash
-python3.12 -I <插件目录>/scripts/space.py show --snapshot <space.json> structure
+python3.12 -I <plugin directory>/scripts/space.py show --snapshot <space.json> structure
 ```
 
-`<插件目录>` 是插件根目录，也就是本技能目录往上两级。
+`<plugin directory>` is the root directory of the plugin, two levels up from the directory of this skill.
 
-## 不做的事
+## What you do not do
 
-- 不改空间配置。本技能只读。
-- 读不到的流程不补。照参考模板猜出来的流程，和这个空间可能不一样。
-- 不处理绑定。槽位没绑上、名字对不上，用技能 `solo-lab:space-bind`。
+- Do not change the configuration of the space. This skill only reads.
+- Do not fill in a flow that cannot be read. A flow guessed from the reference template may differ from the one in this space.
+- Do not deal with the binding. When a slot is not bound or a name does not match, use the skill `solo-lab:space-bind`.

@@ -1,234 +1,121 @@
 # Solo-Lab
 
-简体中文 | [English](README.en.md)
+English | [简体中文](README.zh.md)
 
-## 项目摘要
+Solo-Lab is a Claude plugin that draws on the ideas of [Claude Projects](https://code.claude.com/docs/en/claude-projects) and [Agent Skills](https://github.com/addyosmani/agent-skills) to solve the problem of developer fatigue caused by frequent task switching in multi-agent collaboration, improving the developer experience.
 
-Solo-Lab 是一个 Claude 插件，让研究者把一个要做几周的项目交给各有分工的 Claude 会话去做。
+Imagine a project with several Claude sessions open at the same time: one is writing the implementation code, one is writing the acceptance tests, and another is setting up the test environment. The user has to switch back and forth between these sessions to check on their progress. When a requirement changes, only the user knows how the pieces from the different layers of development fit together. Once the user can no longer keep up, the work can easily drift from the requirements, and finished work has to be redone. With Solo-Lab, each kind of work has its own session. Both the user and the agents check Feishu (known internationally as Lark) to see how far each task has progressed, what has been decided, and which documents have been written, and they all see the same record.
 
-点击封面观看宣传片（4 分 20 秒）：
+Watch the promo video:
 
-[![Solo-Lab 宣传片封面](docs/images/promo-cover.jpg)](https://www.github.com/user-attachments/assets/aa936db1-b751-4ea5-bac5-780798b105dd)
+[![Solo-Lab promo video cover](docs/images/promo-cover.jpg)](https://www.github.com/user-attachments/assets/d6a187f1-a93a-49ff-9a5e-e49183876abf)
 
-直接用 Claude 时，一个会话在做什么、做到哪了、做出了什么，都靠用户记着。会话信息本身会随上下文压缩部分丢失。Solo-Lab 给每个会话一个固定的角色，用飞书项目维护任务账本，用飞书文档保存任务产出。下面是插件依赖的三个组件各自的功能：
+## What problems it solves
 
-| 组件 | 管什么 | 为什么不可替代 |
+**The user cannot tell exactly which session is doing what.** In the internet industry, taking a customer request from submission to final delivery usually requires the following steps: clarifying the requirements, writing the PRD, writing the technical design and development plan, writing the application code, maintaining the environment the code depends on, and preparing the test plan, test data, and delivery materials. This work has to be done whether or not a team is involved, and a developer working alone has no less of it. Based on the kind of work an agent needs to focus on, Solo-Lab defines seven groups, called teams, such as RnD, Quality, and Infra. During initialization, the plugin creates nine Claude sessions: seven are called coordinators, one for each team, and the other two are the router, which manages multi-agent collaboration, and the ledger, which manages the assets in Feishu. In a design modeled on Claude Projects, the user only has to assign tasks in one place, the single PMO session, and the plugin moves the tasks along from there. When the development plan for a task is complete, the RnD, Quality, and Infra teams open separate task sessions for it, each named with the team name plus a short task description (for example, `Quality-google-auth`), so the user can tell from the second half of the names in the sidebar which sessions are working on the same task. After a session's context is compacted, the plugin reminds the session of its role.
+
+**The user does not know how far a task has progressed.** Each task has a record in Feishu Project, called a work item, and all the work items together make up the task ledger. Tasks move through a fixed workflow set up in Feishu Project, and the design of its steps draws on ideas from the Agent Skills project. If anything required by the current step has not been filled in, the plugin's scripts do not let the task move on to the next step. After a handoff, the new user can open this record and see how the task is progressing and where to pick it up.
+
+## How it works
+
+![Diagram of how work is divided among the sessions](docs/diagrams/architecture.en.svg)
+
+Each team has one session that is always open, called the coordinator. By default the coordinator does the team's work itself, and a separate task session is opened only when needed. The user goes directly to whichever team is responsible:
+
+| Team | Session name | Type of work it handles |
 | --- | --- | --- |
-| Claude Desktop | 每种工作由谁来做：每个角色一个会话，按固定的规则委托、交付、验收 | 一个 Agent 会话轮流扮演多个执行不同任务的角色，上下文混在一起 |
-| 飞书项目 | 任务做到哪了：飞书项目作为任务账本系统，为每个任务分配一条工作项。任务走到哪一步、谁负责、还缺什么都登记在上面 | 任务进度只在对话里，对话一长就丢，换个会话接不上 |
-| 飞书知识库 | 任务当前做出了什么：飞书文档保存任务包（会话之间交接用的文件）、需求文档、实验方案、结论，文档放在知识库里 | 任务产出散在各个对话里，查不到，也留不下来 |
+| Product | `Product` | What to do: discusses the development requirements and defines the development scope |
+| Algorithm | `Alg` | How to do it: writes the technical design and the development plan |
+| Engineering | `RnD` | Writes the application code |
+| Infrastructure | `Infra` | Maintains the development environment, test environment, and data interfaces |
+| Quality | `Quality` | Maintains the test specs and the test data |
+| Comms | `Comms` | Writes weekly reports, monthly reports, and client-facing materials |
+| Project management | `PMO` | Serves as the developer's point of contact and coordinates progress across the project |
 
-用户平时只需和承担项目入口职责的会话讨论任务内容，由它把事情转给其他会话，下文叫它入口会话。
+Take adding Google sign-in to a web page as an example:
 
-- 入口会话在本插件系统中称 PMO-p1，定义详情见下方“插件架构”一节
+1. When a new request comes in, Product interviews the user, finds out what the user really wants, and refines the ideas that are still vague.
+2. Algorithm draws up the development plan: it defines a build spec for the task, which serves as the technical design, then breaks that design into several subtasks that can each be verified and presents them as a development plan.
+3. Engineering writes the application code, Quality writes the acceptance tests according to the build spec, and Infrastructure sets up the development and test environments, all at the same time.
+4. Once the test data and the test environment are both ready, Quality starts the review. If, for example, the spec states that the existing password login must not be affected but the review finds that it is broken, the ledger session rolls back the task's progress in Feishu Project so that Engineering can fix the bug.
+5. Once the work passes review and the code is released, the task is complete, and its work item is archived along with its documents.
 
-## 项目定位
+If the user changes the requirements along the way, steps 1 and 2 are repeated, and once Algorithm has updated the task's spec document, the teams that work from that spec are notified. Between these steps, a session comes to the user only when it runs into something it cannot decide on its own or something the user has to do personally.
 
-该插件适合独自开展一个研究项目、熟悉 Claude Desktop 和飞书系统的用户。飞书账号需要能登录飞书项目和飞书知识库。飞书项目是飞书的项目管理产品。
+Academic research questions have a separate task workflow, called the "formal experiment," whose core requirement is to form a hypothesis first and then test it. Unlike the general workflow, the formal experiment workflow requires the user to start preparing the test specs and test data once the PRD is complete; before the technical design is written, the user must sign off on the experiment's success criteria, evaluation set, evaluation protocol, and total budget, which freezes them. After the sign-off, the plugin does not allow any of these to be replaced unless the user signs off again.
 
-下面几种情况不适合用它：
+## What it learned from Claude Projects
 
-- 多人共用一个项目：当前所有会话用的都是用户自己的飞书项目账号，未来计划推出支持多人协作的插件版本
-- 一个小时能做完的小实验
-- 无法满足项目依赖（详情见下方“插件安装”一节）
+**Open a separate session only when there is a specific task.** In Claude Projects, a thread is opened only when there is a task. A thread is a session opened just for that task, and the user can click into it and correct its course at any time. Solo-Lab's task sessions are likewise opened only when there is a specific task, and the user can click into them and correct their course in the same way. When a session finishes a task, it takes a new name and moves on to the team's next task. Each team can open at most five separate task sessions, a cap that takes into account both the user's limited attention and the plugin's performance.
 
-该项目解决的痛点如下
+**Design around coordinator sessions.** Claude Projects has only one coordinator, which is responsible for handing out the work of the whole project. In Solo-Lab, every team has its own coordinator, and a user with a question can go through the entry session or straight to the coordinator responsible for it.
 
-| 用户需求 | 传统单会话的问题 | 本插件的解决方法 |
+## What it learned from Agent Skills
+
+Agent Skills is a set of working methods for coding agents, written by Anthropic engineer Addy Osmani. Solo-Lab's general workflow follows the same order: interview, refine the idea, write the spec, plan, build, review, ship. It also incorporates the following design ideas:
+
+- Before the interview ends, the agent has to sum up what the user wants, and the interview is finished only when the user explicitly agrees.
+- A one-pager states clearly which direction was chosen, what will not be done, and why.
+- Planning and building start only after the spec has been written and the user has approved it.
+- The plan is split into small tasks, each with acceptance criteria and a way to check it.
+- The review lists required changes and suggested changes separately.
+
+Solo-Lab records who is responsible for each step and what was delivered, so the work can continue even after the context is compacted or a different session takes over. Agent Skills is not installed with the plugin, but it goes into more detail on testing, security, and performance, and it provides guidance on specific technical areas, such as managing CI/CD automation, so the two can be used together.
+
+## Compared with Claude Projects
+
+### Where Solo-Lab is stronger
+
+| | Claude Projects | Solo-Lab |
 | --- | --- | --- |
-| **不同工作并行做，进度要对得上** | 定目标、查资料、设计实验、写代码、搭环境、评测、写汇报分给几个会话以后，每个会话只知道自己那一块，谁该把什么交给谁没有约定，多半还是用户在中间传话 | 每种工作有固定的会话，委托时写明目标、逐条的完成标准和不能改的决定。用户想亲自把关某件事，可以点开负责的会话直接谈。 |
-| **Agent 说“做完了”需要有凭据** | Agent 回一句“已完成”，用户往往还得自己再查一遍 | 每条完成标准事先写明拿什么当证据，登记到云文档。执行的会话交付时逐条对照、附上证据，由委托方验收。确实做不到的，写清试了什么、卡在哪、缺什么。 |
-| **Agent 的做法跑偏了要早知道** | 活交出去以后，中途怎么做的委托方看不到，等到交付才知道方向不对 | 执行的会话动手之前先交一份方案，写明打算怎么做、要多少资源。委托方确认以后才动手。 |
-| **工作停几天回来 Agent 要接得上** | 用户回来的时候要翻会话聊天记录，才知道每件事做到哪了、卡在哪、哪些在等答复 | 任务进展登记在飞书项目任务账本的工作项上，卡住的原因、用户拍板的事登记在飞书云文档并挂在对应工作项实例上。 |
-| **定过的事不用再定一遍** | 以前定过什么只留在旧对话里。新的决定可能和它冲突，定过的事也可能被再问一遍 | 插件可以列出用户定过的决定和已经得出的结论。请用户做新决定时，有关的旧决定连同当时的背景一起附在决策文档里。 |
-| **需要由用户决定的事情可以由用户通过特定入口统一处理** | 传统会话遇到方案决策问题时会自动停下，项目只能按用户的空闲时间推进。什么都不问，方向又可能被 Claude 自己定了 | 插件在飞书项目中维护决策工作项作为给用户的决策清单。在并行推进的任务中，用户只需要关注外部资源调度和内部以下三个方面的问题：研究任务是什么，任务目标怎样算成立，结论出来以后往哪走 |
+| How far a task has progressed | Threads are grouped by status, such as "Working," "Waiting on you," and "Ready for review"; when the user asks, Claude reports on the status of each thread | Every task shows which step it has reached and what is still missing at that step |
+| What the user has approved | Approved in the thread or on the PR, and the record stays there too | Stored on the task along with the version at the time of approval; if an approved part is changed, the task cannot move forward |
+| What was decided before | Kept in project memory, which every new cloud thread reads when it starts | Each registered decision has its own record, with a status and a link to the document |
+| Checking the finished work | Threads can be told how to check their own work; if a check on a PR fails, the thread keeps making changes, and it also responds to review comments | Reviewed against the spec by a session from another team; skipping this step requires a written reason |
 
-## 插件架构
+### Where Claude Projects is stronger
 
-插件装好以后，任务材料存放在以下四个地方
-
-| 组件 | 内容 |
-| --- | --- |
-| Claude Desktop | 侧栏里出现一个以飞书项目空间为命名的分区：默认 12 个会话，每个会话承担一个角色 |
-| 本地目录 | 任务相关文件（含代码，任务包草稿，第三方库等） |
-| 飞书项目 | 任务账本，包含四类工作项：研究任务、同序列需求、跨序列需求、决策。<br>每类工作项立项后按工作项节点工作流执行。另有一类研究员待办，记要用户亲手做、不用拍板的事，每条配一条飞书任务，用户在飞书任务里打勾 |
-| 飞书知识库 | 任务文档。保存各阶段任务包 |
-
-Claude Desktop、飞书项目和飞书知识库的交互方式概览
-
-![会话分工图](docs/diagrams/architecture.zh.svg)
-
-用户只和入口说话。入口把用户的话记成文件交给路由：先照抄原话，再写它的转述。路由对着任务账本判断这句话归哪件事、该给谁，原样转过去。各序列的进展先回到路由，路由只把要用户定的事和里程碑交给入口。
-
-关键词概念解释
-
-| 概念 | 说明 |
-| --- | --- |
-| 序列 | 按分工划出的七条线，各管什么见下面的表 |
-| 职级 | 每个序列有一个带队的 +1：定目标和验收标准、确认方案、验收。工程、基础设施、质量三个序列另有干活的 +0，这三个序列的活要动手开发；产品、算法、运营的活是一条连续的思考，默认只有 +1。用户扮演 +2 |
-| 任务包 | 会话之间交接用的文件，有三种：需求包、交付包、决策包 |
-| 方案 | +0 接到 +1 下发的需求，动手前交给 +1 确认的做法说明 |
-| 任务账本 | 飞书项目里的全部工作项。每件事走到哪一步、谁负责、改过什么，以它为准 |
-
-七个序列的职责
-
-| 序列 | 职责 | 默认开的会话 |
+| | Claude Projects | Solo-Lab |
 | --- | --- | --- |
-| 产品 | 任务目标和成功标准，需求文档 | +1 |
-| 算法 | 设计任务上下文、任务成功的目标条件和目标阈值、实验方案 | +1 |
-| 工程 | 为算法提出的实验方案编写实验代码，运行实验，反馈结果 | +1，一个 +0 |
-| 基础设施 | 维护实验平台，监控可用资源 | +1，一个 +0 |
-| 质量 | 设计评测协议，维护评测集，执行评测流程 | +1，一个 +0 |
-| 项目管理 | 承担用户交互入口、任务路由、任务书记员三个职责。<br>分别负责与用户交互并维护用户决策队列（入口，+1），判断任务的工作项归属、在各序列之间转发（路由），维护任务账本（书记员） | 入口、路由、书记员 |
-| 运营 | 维护给导师或合作人的书面材料，给导师的每条意见写对照 | +1 |
+| Starting a task | Claude opens threads on its own and can also start work on a schedule | A new task session has to wait for the user to click and grant permission |
+| Getting started | Included with paid Claude plans and still being rolled out; writing code requires a repository on github.com with the Claude GitHub App installed | Requires a Feishu account and access to Feishu Project |
+| Other project management tools | Threads can use the connectors on the user's claude.ai account, such as Jira | Sessions can use these connectors too, but tasks and documents must be kept in Feishu |
 
-## 插件安装
+## Install
 
-### 安装步骤
+### 1. Prepare the software
 
-1. 首先准备以下软件
+Solo-Lab runs on macOS.
 
-| 软件 | 测试版本 | 职责 |
+| Software | Tested version | Purpose |
 | --- | --- | --- |
-| Claude Desktop | 19.39161.1 | 用户交互界面，维护任务会话 |
-| Claude | 2.1.257 | 安装插件用的命令行 |
-| Lark-cli & 飞书 | 1.0.98 | 读写飞书文档和知识库 |
-| Meegle-cli & 飞书项目/Meegle/Meego | 1.0.27 | 读写飞书项目 |
-| Python | 3.12.13 | 运行插件，`python3.12` 命令行可用 |
+| Claude Desktop | 19.39161.1 | Runs the sessions |
+| Claude CLI | 2.1.257 | Installs the plugin |
+| [lark-cli](https://github.com/larksuite/cli) | 1.0.98 | Reads and writes the Feishu wiki |
+| [meegle-cli](https://github.com/larksuite/meegle-cli) | 1.0.27 | Reads and writes Feishu Project |
+| Python | 3.12.13 | Runs the plugin |
 
-下载地址：
-
-- meegle-cli：https://github.com/larksuite/meegle-cli
-- lark-cli：https://github.com/larksuite/cli
-
-飞书项目的空间不用自己搭，初始化时照插件带的模板创建，模板的说明见[飞书项目模板](docs/飞书项目模板/README.md)。
-
-2. 安装插件：
+### 2. Install the plugin
 
 ```bash
 claude plugin marketplace add https://github.com/Touricks/Solo-Lab.git
 claude plugin install solo-lab@solo-lab
 ```
 
-3. 在 Claude Desktop 里选中一个空目录作为任务初始化目录，新开一个会话，模型选 fable，权限模式选 auto，然后启动项目初始化：
+### 3. Start initialization
+
+In Claude Desktop, choose an empty directory and open a new session, with the permission mode set to auto and the model set to Opus or Fable. This session is called the initialization session, and it opens all the other sessions. Then send the following sentence, preferably including the project name:
 
 ```text
-用 solo-lab 初始化这个目录
+Use Solo-Lab to initialize this project, with project name "My-Project"
 ```
 
-- 最好顺带说项目名和一句话描述。项目名也是飞书项目空间、飞书知识库的名字和会话标题的前缀
-- 这个会话叫初始化会话。若 Lark 无登录状态，会要求用户扫描二维码登录；其余的事它自己做完
-- 开出各个角色的会话之前，初始化会话会停下来一次，请用户信任这个目录：先点它给出的 Trust workspace 按钮，应用弹出 Trust this workspace? 以后，在弹框上再点一次 Trust workspace
-- 弹框默认选中的是 Cancel，不要直接回车。点了 Cancel，初始化停在这一步；再点一次初始化会话给出的那个按钮可以接着走
-- 这个按钮要等项目文件写好满 6 分钟才出现，初始化会话自己等够：应用把目录的信任状态存 5 分钟，早点了可能不弹框
+### 4. Sign in and trust the directory
 
-### 自检清单
+Because the plugin needs to install hooks in the working directory, Claude's auto mode requires the user to verify that the hooks are trusted. When this kind of request appears, click Trust workspace.
 
-初始化完成后，用户应能看到这些内容：
+## Documentation
 
-- 一个创建完毕的飞书项目空间，名字默认等于项目名。
-- 一个同名的飞书知识空间（知识库）
-- Claude Desktop 中指定初始化会话所在的项目 Session 出现 12 个新建会话。
-- 项目本地目录里新增 `.env`，记录飞书项目和飞书知识库链接。
+[User guide](docs/使用说明.md), [changelog](CHANGELOG.md), [Feishu Project template](docs/飞书项目模板/README.md)
 
-## 插件用法
-
-用户平时只需要和项目入口会话讨论，它在侧栏名称为 `[<项目名>] PMO-p1`。
-
-初始化完成后，飞书项目空间里还没有研究任务。用户的第一件事是对入口会话说要做什么：入口会话问清这件事交给哪个序列，由那个序列的 +1 访谈用户、写研究任务单（用户也可以直接点开那个 +1 的会话谈），书记员登记成第一条研究任务。如果用户希望先找项目方向，对入口会话说“先探索下项目方向”，开出来的是一条走探索流程的研究任务。
-
-### 研究任务的步骤
-
-每条研究任务回答一个问题。一个会话就能做完的活（比如复现基线）不开研究任务：+1 给本序列的 +0 下发一条同序列需求，结果写在交付包里。有判据、要下结论的研究任务走正式实验流程，从立项到归档共十一步。多数步骤由 Agent 自己推进，用户在两个地方做决定：开任务时说清要研究的问题，第 5 步签一次字。
-
-| 步骤 | 任务 | 验收方 | 配合的序列 | 用户职责 |
-| --- | --- | --- | --- | --- |
-| 1 | 需求理解与澄清 | 产品 |  |  |
-| 2 | 资料收集 | 算法 |  |  |
-| 3 | 技术方案设计 | 算法 |  |  |
-| 4 | 方案完善 | 算法 | 质量：建评测集，写评测协议，核对阈值 |  |
-| 5 | 签字冻结 | 算法 |  | **签字**：一次冻结成功标准、评测集版本、评测协议、规格（任务成功的条件和目标阈值）、总预算五样，签了才开始花算力 |
-| 6 | 代码编写 | 工程 |  |  |
-| 7 | 代码评审与部署 | 基础设施 | 工程：评审代码 |  |
-| 8 | 测试与回归验证 | 工程 |  |  |
-| 9 | 正式运行 | 工程 | 质量：出正式分数 |  |
-| 10 | 报告撰写 | 算法 |  |  |
-| 11 | 归档：文档移到归档节点 | 项目管理-书记员 |  |  |
-
-验收方是验收这一步产出的序列：它的 +1 推进这一步，产出齐了请书记员确认。结论三选一：成立、不成立、无法判定。第 10 步确认以后书记员接着归档；结论出来以后往哪走由用户定，对入口会话说，要接着做就再开一条研究任务。
-
-还没有假设、只想找方向的研究任务走探索流程，共八步：需求理解与澄清、技术方案设计、代码编写、代码评审与部署、测试与回归验证、试运行、报告撰写、归档。除归档外，每一步的验收方都是开这条任务的 +1，用户不用签字。该任务的产出是值得验证的假设，即研究任务的问题；要对假设下结论，另开一条正式实验。
-
-### 一个步骤里怎么分工
-
-以第 9 步“正式运行”为例，这一步的验收方是工程：
-
-1. 工程 +1 写需求包，只定目标、验收标准和授权范围，委托给工程 +0。
-2. 工程 +0 先交方案。+1 确认以后，+0 照方案做，做完交交付包；授权内自己定的事写在交付包里，每条带理由和撤销成本。
-3. 工程 +1 逐条对照验收标准验收。不通过就退回去重做，并写明原因。
-4. 正式分数要质量序列来出。工程 +1 给质量 +1 发一份跨序列的需求包，质量序列照同样的办法做完交付。
-5. 评测跑完、运行 ID 填上以后，工程 +1 请书记员确认第 9 步，研究任务走到第 10 步。
-
-同序列+1向+0会话下发的需求和跨序列的需求，在飞书项目里各是一条工作项。
-
-### 几个技巧
-
-- **签字和拍板都在入口会话里回答。** 项目入口会话参考飞书项目决策工作项队列，将待用户决定的事交给用户。决策包给的是飞书文档的链接，用户可以直接在文档上批注。
-- **会话起草的文档可以直接在飞书上改。** 飞书上的是正本：会话再改这份文档时，先拉回用户在网页上改过的内容，在上面接着改。哪些文档适用，见[使用说明](docs/使用说明.md#看决策队列)的“看决策队列”一节。
-- **想和某个序列的 +1 讨论方案，直接进入会话。** 会话结论可以让它写成决策包交给项目管理序列。
-- **想知道以前定过什么，问入口会话。** 它查出用户定过的决定和已有的结论，照原文回答。
-- **值得以后沿用的经验收进经验库。** 一个决定、估计或默认假设被有证据的事实推翻时，会话把它提成经验库的候选；用户明确说“通过”才收进去，各序列以后写方案前先读。详见[使用说明](docs/使用说明.md#经验库)的“经验库”一节。
-- **看任务进度进入飞书项目。** 飞书项目承担任务账本功能。
-- **退回某一步由用户决定。** 如果用户发现任务执行中的某步骤不达标，可以回退。退到哪一步、为什么，由回退任务对应序列的 +1 会话写一份待批准的决策包，用户批准后书记员会话在飞书项目中执行回滚节点。签字冻结以后要改冻结的五样也走这条路：决策包列出不用重做的步骤、附上改完的新版本，用户批一次，既是回退的依据，也是重新冻结的签字；没变的步骤由书记员快进过去，不重做。
-- **初始化会话留着别归档。** 重新登录、检查部署都在它里面做；它承担着整个插件系统的运维工作
-
-完整的用法见[使用说明](docs/使用说明.md)。
-
-## 设计思路
-
-**每个角色一个桌面会话**
-
-- 问题：一个对话里轮流扮演多个角色，上下文会混在一起。临时派出去的子任务做完就散，用户看不到过程，也没法中途改变执行思路。
-- 我们的做法：每个角色是侧栏里一个长期开着的会话。用户能点开任何一个，看它在做什么，直接交代。委托和交付是会话之间的消息，留在各自的记录里。
-
-**带队的 +1 和干活的 +0：先交方案再动手**
-
-- 问题：+1 把做法定死再交给 +0，+0 遇到没料到的情况只能停下来问。让 +0 自己定做法，+1 又要等到交付才知道做得对不对。
-- 我们的做法：+1 交给 +0 的活只定目标、验收标准和授权范围，+0 先交方案，+1 确认后才执行。范围内的调整 +0 自己定，写进交付包；超出方案的回到 +1。交给 +0 的活在飞书项目里都有一条工作项。
-
-**工作项只有书记员写**
-
-- 问题：如果十几个项目会话都能改任务账本，迟早写乱，出了错也查不清是谁写的。
-- 我们的做法：工作项新建和工作项实例的节点流转只由书记员一个会话写，走同一个脚本。飞书文档各会话都能上传、修订，脚本记下每一版是谁传的；要让文档生效、建工作项、推进节点，必须给书记员发登记请求。研究员待办例外，由提出的会话直接建。项目里的 hook 会拦住其他会话对飞书项目的写命令。
-
-**任务进度以飞书项目为准**
-
-- 问题：如果任务进度只记在 Agent 会话里，换一个会话就接不上。
-- 我们的做法：在飞书项目中，一份任务包对应一条工作项。工作项走到哪一步，这件事就做到哪一步。每一步骤的流转要求是任务节点上的必填字段，任务推进之前 Agent 知道这一步还缺什么。任务流程和流转表单放在飞书项目的模板里。
-
-**任务成功的判定**
-
-- 问题：传统方案是让一个 agent 审另一个 agent 的结论，但审的 agent 手里没有新的证据，只能对着文字判断。
-- 我们的做法：评测集和阈值在出结果之前定下，任务步骤到达第 5 步后由用户签字后冻结。正式分数只由质量序列在冻结的评测集上跑出，实验方自己跑的是开发分，只用来调试。所有运行都记进任务账本。
-
-**用户只做决定**
-
-- 问题：用户的注意力非常宝贵。每件事都等用户确认，项目就只能按用户的空闲时间走。
-- 我们的做法：用户在两处必须到场：开研究任务时说清要研究的问题，第 5 步签字冻结。任务中遇到的其他要用户定的事由书记员会话登记到飞书项目决策工作项队列，用户可以在空闲时一起做决定。花钱和定下付费运行条件的事按撤销成本分：撤销要花超过 20 美元，或者要重跑超过 3 小时机器时间的，算不可逆，一定等用户定。授权内的小决定各序列自己做，连同理由和撤销成本写进交付包，路由汇总到这条研究任务的进展摘要里。做新决定时，以前定过的有关决定和结论由插件摘出来附在决策包里，用户不用自己回忆。
-
-## 更多文档
-
-| 文档 | 内容 |
-| --- | --- |
-| [使用说明](docs/使用说明.md) | 完整的用法：初始化的每一步、四类工作项、决策队列、会话池 |
-| [更新记录](CHANGELOG.md) | 每一版改了什么 |
-| [飞书项目模板](docs/飞书项目模板/README.md) | 模板的结构、搭建手册和更新记录 |
-
-## 当前限制
-
-- **权限模式：** 初始化会话必须用 auto 模式。会话池里的会话用同一类权限模式，不要把其中一个单独切到 bypass。切成 bypass 的会话和其他模式的会话之间，消息会被双向扣下，桌面端弹不出审批框，默认 5 分钟后丢弃。若命令被权限检查拦下，用户需要到那个会话的窗口里执行对应命令，或者自己在终端里运行。
-- **飞书知识库/项目空间删除无法恢复：** 项目空间或知识空间中途被删，不支持恢复
-
-## 插件版本
-
-v1.2.1
+Install it and try it on a real task. If it proves useful, please star the repository.

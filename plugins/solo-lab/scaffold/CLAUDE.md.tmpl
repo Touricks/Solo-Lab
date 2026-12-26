@@ -1,42 +1,61 @@
-# {{project}} 智能体组织
+# {{project}}: the agent organisation
 
-{{runtime_intro}}组织规则全文在 `.solo-lab/org/org.md`，由插件的规则文件生成，不要手改；研究员的补充决定在 `.solo-lab/org/decisions.md`，和其他地方说法不同时以它为准。
+{{runtime_intro}}The rules of the organisation are in `.solo-lab/org/org.md`, in full; it is made from the rule file of the plugin, so do not change it by hand. Before you start work run `python3.12 -I .claude/solo-lab/bin/docs.py pull constraints`, which prints the rules of this project: when Feishu cannot be read, go by the copy it prints and say of which day it is, and where anything else says otherwise, “Constraints” holds.
 
-## 研究任务
+## Language
+
+- Write in English whatever goes into Feishu, every document, and every message to another session.
+- Speak to the researcher in the language they use.
+- What you say in your own session is for the researcher, so this holds for every reply there and for the text of a start card, also when an English message from another session woke you.
+- If they have not spoken to you yet, go by their words as other sessions quote them, or else by the description of the project below.
+- Quote the researcher word for word, never translated.
+
+## The project task
 
 {{task_summary}}
 
-实验规格和评测协议以研究员签字的版本为准，还是草稿时只能当参考。上面的路径来自 `.solo-lab/task.json`：用编辑工具改它们由 hook 管；用 shell 命令删改 hook 不拦，照规则同样不许。放在项目目录以外的评测数据 hook 管不到，照评测协议“存放和版本”一节的约定使用，不要改动。
+The experiment spec and the eval protocol hold in the version the researcher signed; while they are drafts they are only for reference. The paths above come from `.solo-lab/task.json`: changing them with an editing tool is governed by the hook; deleting or changing them with a shell command is not stopped by the hook and is forbidden by the rules just the same. Eval data outside the project directory is beyond the hook: use it as “Where it is, and the versions” of the eval protocol says, and do not change it.
 
-## 职级
+## Ranks
 
 {{rank_table}}
 
-下面几条规则适用于所有序列：
+These rules hold for all teams:
 
 {{general_rules}}
 
-## 交接规则
+## Handoff rules
 
 {{handoff_rules}}
 
-包的模板和写法，用技能 `solo-lab:packages`；插件没装的机器上，模板在 `.claude/solo-lab/templates/`。
+For the templates of the packages and how to write them use the skill `solo-lab:packages`; on a machine without the plugin the templates are in `.claude/solo-lab/templates/`.
 
-## 人的位置
+## Where the people stand
 
-研究员是 +2，导师是 +3。只能由人来做的事：
+The advisor is a person outside the organisation. What only a person can do:
 
 {{signoff}}
 
-## 命名
+## Names
 
 {{naming}}
 
-## 账本和任务包在哪
+## Where the ledger and the packages are
 
 {{where}}
 
-## 所有会话共同遵守的运行机制
+## Which session does what
+
+{{lines}}
+
+- The researcher goes straight to the session whose work it is. The entry is the board: it tells them how far things are.
+- When what they bring is on your line, do it by the skill in the table. Do not ask them which skill to use.
+- When it is on another line, say whose it is. Write down what was said, from the template `.claude/solo-lab/templates/handoff.md`, run `python3.12 -I .claude/solo-lab/bin/notify.py handoff <role> --topic '<one sentence>' --file <file>`, and tell them the sentence it prints. When they say that the session should do it and that they will not go there themselves, also send it a 【{{notice}}】 with the path of that file, which asks it to begin.
+- When they say to stay, or name a skill of any plugin, do it here.
+
+The drafts of a spec, a plan and a task list are `spec.md`, `plan.md` and `todo.md` in `tasks/<work item ID>/`, whichever skill they are written with. What counts is the document in Feishu. No other file for them, such as `SPEC.md`, goes into the root of the project or of a code repository. The researcher approves the {{signed}} in a session, with a click on the web page, or in a comment: each of them counts. What they say in a session you hand to the scribe word for word, who records it with a command; the entry hands it to the router.
+
+## How all sessions here work
 
 {{mechanics}}
 {{pool_sections}}

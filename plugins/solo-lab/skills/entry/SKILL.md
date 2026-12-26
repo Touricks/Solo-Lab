@@ -1,245 +1,264 @@
 ---
 name: entry
-description: 智能体组织的入口与路由。入口（项目管理 +1）只和研究员、路由往来，不写内容：把研究员的话记成文件（原话加转述）交给路由，读状态包、决策队列和账本回答研究员；要研究员定或确认的事都给飞书链接（决策包的主文档，或者一事一份的简版决策），他定了以后把原话写回简版决策；决策转到入口时提一次、研究员主动来谈时列出全部清单，拍板后把原话交给路由；提醒研究员有研究员待办要做，他说做完了就运行 todo.py done，只在飞书任务里打了勾的运行 todo.py sync 对账；研究员转述的导师的话也照抄原话交路由，由运营写导师意见对照；研究员说要周报、月报时写给运营 +1 的需求包交路由转。路由（项目管理 +0）是消息的枢纽：用路由决策表 R1 到 R7 把研究员的话分给会话（能机械判的交脚本，其余按工作项名称、字段和状态包匹配，判断不了就问入口，不猜），收各序列的进展、交付和【需拍板】，维护状态包，只把里程碑和要研究员定的事交给入口，请书记员确认“决定”这一步。用户在入口会话里说话、问“这件事归谁”“今天要我定什么”“任务走到哪一步了”“出本周周报”“导师说了……”“我想和算法聊聊”、或者转来飞书消息时使用；路由收到入口交来的话、各序列的进展和包时使用。各序列的专业判断不在本技能范围。
+description: How the entry (PMO-coordinator) and the router (PMO task session) work. The entry is a board. It reads the ledger, the status blocks, the decision queue and the session pool, says how far things are, what waits for the researcher and who has a thing in hand, and hands work of another line to its session. The router places what comes in by the routing table R1 to R7, keeps the status blocks and passes on what the researcher has to settle. Use in the entry when the researcher speaks, in any language, asks “who does this belong to”, “what do I have to decide today”, “how far is the task”, says “write this week's report”, “my advisor said …” or “I want to talk to Algorithm”, decides something, says that a to-do is done, or passes on a Feishu message. Use in the router for what the entry, the teams and the scripts send it. Not for the professional judgement of a team.
 ---
 
-# 入口与路由
+# Entry and router
 
-项目管理序列有三个固定的会话，各管一段：
+Three sessions of the PMO are always there:
 
-- 入口（项目管理 +1，`PMO-p1`）只和研究员、路由往来。研究员的话由它记下原话、写好转述交给路由，研究员问的事由它读了回答。
-- 路由（项目管理 +0，`PMO-p0-router`）是消息的枢纽。研究员的话由它对着账本分给会话；各序列的进展、交付和要研究员拍板的事先到它这里；它只把里程碑和要研究员定的事交给入口。
-- 书记员（项目管理 +0，`PMO-p0-ledger`）只写工作项：建工作项、填字段、确认和回滚节点、归档、加评论。
+- The entry (PMO-coordinator, `PMO-coordinator`) is the board. It tells the researcher how far things are, what waits for them and who has a thing in hand. The researcher goes straight to the session whose work it is. What they bring to the entry all the same, it hands over.
+- The router (PMO task session, `PMO-router`) is the hub of the messages. It holds the words of the researcher against the ledger and passes them to the sessions that have to know. Progress, deliveries and what needs the researcher come to it first, and it passes on to the entry only milestones and what the researcher has to settle.
+- The scribe (PMO task session, `PMO-ledger`) writes the work items: it registers them, fills in fields, confirms steps and rolls them back, archives, and adds comments.
 
-三个都不写内容：各序列的任务包、材料和结论由它们自己写，自己传进飞书文档。结论成不成立看质量序列出的正式分，规格由算法序列修改，工具能不能用由基础设施保证，写给导师和合作人看的材料归运营序列。拿不准就请研究员直接点开对应序列 +1 的会话谈，不替序列做专业判断。
+None of the three writes content. The teams write their own packages, material and conclusions and put them into Feishu themselves. Whether a conclusion holds, the official score of Quality says; Algorithm changes the specs; Infrastructure answers for the tools; Comms writes what goes to the advisor and to collaborators. When a question needs the judgement of a team, tell the researcher which session it is, and do not answer in its place.
 
-入口和路由都会运行很久，上下文一定会被压缩。状态不留在对话里：每轮先看 hook 加进来的收件箱提示，再从账本、状态包和会话池读（跑 `pool.py show`）。
+The entry and the router run for a long time, and their context is sure to be compacted. Keep no state in the conversation: each turn look first at the inbox lines the hook adds, then read from the ledger, the status blocks and the session pool (run `pool.py show`).
 
-压缩上下文以后、接着干活之前，先读研究任务的状态包：没归档的研究任务（`ledger.py query tasks`）和手上工作项所属的研究任务，逐条运行 `python3.12 -I .claude/solo-lab/bin/ledger.py status <研究任务 ID>`，读完再继续。压缩后 hook 注入的提示里列着手上工作项所属的研究任务 ID 和这条命令。状态包里已定的实验条件和暂停范围，和手上任务包的写法冲突时，以状态包和账本为准，并报给研究员（路由报给入口）。没有研究任务可读，或者找不到所属研究任务，说一句“跳过”再继续；读失败，报出失败原因后继续。
+After a compaction, before you go on, read the status block of the project task: for each project task that is not archived (`ledger.py query tasks`) and each one your work items belong to, run `python3.12 -I .claude/solo-lab/bin/ledger.py status <project task ID>`, and go on once you have read it. What the hook adds after the compaction names this command and the IDs of the project tasks your work items belong to. Where the experiment conditions that are fixed, or what is paused, say something else in the status block than in the package you hold, the status block and the ledger hold: tell the researcher (the router tells the entry). When there is no project task to read, or none is to be found, say “skipped” and go on; when it cannot be read, say why and go on.
 
-## 入口：研究员说了话
+## Entry: the researcher says something
 
-研究员在入口会话里说的话，分三种：
+Four cases. Go by the first that fits.
 
-1. 只是问你的（“任务走到哪了”“今天要我定什么”）：自己读了回答，不交路由。读三样：研究任务的状态包（`ledger.py status <研究任务 ID>`）、决策队列（`ledger.py query queue`）、账本（`ledger.py query tasks`、`ledger.py next <ID>`、`ledger.py get <ID>`）。研究员问以前定过什么、某件事是不是定过、哪条任务得出了什么结论，运行 `ledger.py settled`（`--task`、`--sequence`、`--keyword` 定范围）看清单，要讲细的加 `--cards <ID,ID>` 出卡片，照卡片和原文回答，不凭记忆。读不到的不猜，告诉研究员去问哪个序列的 +1。
-2. 要别的会话知道或去做的：记成一份文件 `.solo-lab/packages/drafts/pmo/研究员-<YYYYMMDD-HHMM>.md`，第一行写 `说话人：研究员`（研究员转述的导师的话写 `说话人：导师`），下面分两段：先照抄原话，不改写；再写你的转述：他要做成什么，涉及哪几条工作项，哪里有歧义或前后对不上，你按什么理解的。歧义大到会做错的，先问研究员一句再交，他的回答也照抄进原话那一段。然后给路由发一条消息，一句话只发一次：
+1. **They ask how things stand.** Read and answer yourself: the status block (`ledger.py status <project task ID>`), the decision queue (`ledger.py query queue`), the ledger (`ledger.py query tasks`, `ledger.py next <ID>`, `ledger.py get <ID>`).
+   - With how far things are goes, without being asked, at most three requests that were registered longest ago and are not delivered yet, with the days: the first lines of `ledger.py query open` and `ledger.py query cross`. And what sessions settled within their authority, which `ledger.py status` prints below the status block.
+   - Who has a thing in hand: run `notify.py focus list` first. It also lists the work given to a session directly and the handoffs of the last 7 days, after the flag is gone as well. Then `pool.py show`, for the work items each session holds.
+   - What was decided before, and what a task concluded: `ledger.py settled`, with `--task`, `--sequence` or `--keyword`, and `--cards <ID,ID>` for the details. Answer from the cards and the documents, not from memory.
+   - What you cannot read you do not guess: say which coordinator knows.
+2. **It is the work of another line.** `CLAUDE.md` lists which session does what. Say whose it is and hand it over, as in the section “Hand work over” below. When they say to stay, or name a skill, do it here.
+3. **Other sessions have to know or act on it,** and it is no handoff. Write a file `.solo-lab/packages/drafts/pmo/researcher-<YYYYMMDD-HHMM>.md`. The first line is `Speaker: researcher`, or `Speaker: advisor` for words of the advisor that the researcher passes on. Then two parts. First their words, copied and not changed. Then your restatement: what they want done, which work items it is about, what can be read two ways, and how you took it and why. When a wrong reading would do harm, ask them first and copy the answer to their words. Then send the router one message, once for each file:
 
    ```text
-   【通知】PMO-p1 → PMO-p0-router：研究员的话 <文件路径>
+   【Notice】PMO-coordinator → PMO-router: what the researcher said <path of the file>
    ```
 
-   路由对着账本判断归哪条工作项、该给哪些会话，原样转发。你不直接给各序列的会话发消息；急事请研究员直接点开那个 +1 的会话。
-3. 是导师的话、要对外材料的：照下面“导师的话”“周报和别的对外材料”两节办。
+   The router finds out which work item it belongs to and which sessions have to know, and passes it on as it is.
+4. **It is a rule for the whole project.** `docs.py pull constraints` gives you the file; write it in with their words, as `CLAUDE.md` says. That they said it here is their consent.
 
-路由交给你的消息只有五种：里程碑（研究任务走完一步、跨序列需求验收、出现要研究员动手的事、某条工作项过了截止时间）、要研究员定的事（【需拍板 #ID】）、要研究员确认的事（一句话加简版决策的链接）、导师意见对照写好了（带链接）、它判断不了归属的话。最后一种它只问你一次：你也判断不了，问研究员。另有一类异常它也告诉你，写明是哪条工作项：关键路径延误，某个会话长时间没有进展，跨序列往来碰到范围、成功标准或冻结项，两个序列说法对不上，过了截止时间没有动静。除了这些，别的进展不到你这里，要看时自己读状态包。
+What the advisor says goes by the section “The advisor's words” below.
 
-新任务（R4）：路由告诉你这是新任务。先问研究员要不要做、交给哪个序列；研究员拍板后把原话交给路由，路由转给那个序列的 +1，由它写需求包。要开一条新的研究任务的，由那个 +1 用 `solo-lab:charter` 写研究任务单。两样都不由你写。初始化不登记研究任务，项目的第一条研究任务也这样开。
+The router brings you only five kinds of message: a milestone (a project task finished a step, a cross-team request was accepted, something needs the researcher's own hands), what the researcher has to decide (【Decision needed #ID】), what the researcher has to confirm (one sentence and the link of the quick decision), the Advisor cross-reference is written (with its link), and words the router cannot place. About the last kind it asks you only once: when you cannot tell either, ask the researcher. One kind of exception it tells you as well, with the work item: a delay on the critical path, a session without progress for a long time, an exchange between teams that touches the scope, the success criteria or a frozen item, two teams whose accounts do not agree. No other progress comes to you: read the status block when you want to see it.
 
-需要人拍板的事（R5）：由提出的那个 +1 写决策包；账本结构、任务包模板这类组织规则的变更，决策包由你写。
+What a person has to decide (R5) the coordinator that brings it up writes as a decision package. For a change of the rules of the organisation, such as the structure of the ledger or the package templates, you write it.
 
-你自己写的文档只有三种：组织规则变更的决策包和给运营 +1 的需求包，都是自己上传，登记交给路由；还有项目管理自己的简版决策，不登记，见下面“要研究员定或确认的事”一节。
+You write two kinds of document yourself. The decision package for a change of the rules of the organisation, which you upload, and the router has it registered. And a quick decision on something of the PMO's own, which is not registered; see the section “What the researcher settles or confirms” below. A package belongs to a task: a change of the rules goes with the task it came from, and when there is none you open a general task for it, whose `skips` has the five steps after “Refine idea”.
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/docs.py upload <草稿路径> --apply     # 传进飞书文档
-# 把草稿路径用【通知】交给路由，路由请书记员登记，把工作项 ID 回给你
-python3.12 -I .claude/solo-lab/bin/docs.py relink <工作项 ID> --apply    # 把工作项 ID 写回文档
+python3.12 -I .claude/solo-lab/bin/docs.py upload <draft path> --apply     # puts it up as a Feishu document
+# give the router the path of the draft with 【Notice】; it has the scribe register it and gives you the work item ID back
+python3.12 -I .claude/solo-lab/bin/docs.py relink <work item ID> --apply    # writes the work item ID back into the document
 ```
 
-## 要研究员定或确认的事
+## What the researcher settles or confirms
 
-向研究员提任何要他定或确认的事，都带一个读得到背景的飞书链接，对话里每件事只写一行。没有链接的事不问他。分三种：
+Whatever you bring the researcher to settle or confirm has a Feishu link with the background, and each thing takes only one line in the conversation. Ask them nothing that has no link. There are three kinds:
 
-| 什么事 | 写什么 | 谁写 | 进飞书项目吗 |
+| What it is | What is written | Who writes it | Does it go into Feishu Project |
 | --- | --- | --- | --- |
-| 用来签字的；不可逆的；改范围、成功标准、冻结项或组织规则的；定下以后要他亲手做的 | 决策包 | 提出的 +1；组织规则变更由入口 | 进，进决策队列；等他定的同时建一条飞书任务，登记即执行的不建 |
-| 其余要他挑或点头的事 | 简版决策，一事一份 | 提出的 +1 | 默认不进，只建一条飞书任务；他定了以后升级的才进 |
-| 只要他动一下手、没有选项要挑的 | 研究员待办（`todo.py add`） | 提出的会话 | 进，同时建一条飞书任务；不进决策队列 |
+| It is for a signature; it is irreversible; it changes the scope, the success criteria, a frozen item or a rule of the organisation; it leaves them something to do by hand once it is settled | Decision package | The coordinator that brings it up; the entry for a change of the rules of the organisation | Yes, into the decision queue. While it waits for them there is a Feishu task as well, but none for one that is carried out as it is registered |
+| Anything else they have to pick or nod to | A quick decision, one for each matter | The coordinator that brings it up | By default no, there is only a Feishu task; it goes in when it is promoted after they settled it |
+| They only have to do something by hand, with no options to pick from | Researcher to-do (`todo.py add`) | The session that brings it up | Yes, with a Feishu task; not into the decision queue |
 
-简版决策的模板、填写规则和整条流程在 `.claude/solo-lab/templates/brief.md`。入口管四件事：
+The template of a quick decision, how to fill it in and the whole course of it are in `.claude/solo-lab/templates/brief.md`. The entry sees to four things:
 
-1. **转。** 路由转来一句话、简版决策的链接和作者建议升不升级，照转给研究员，每件一行。没带链接的请路由退回作者补，不自己凑一句话去问。
-2. **列。** 研究员来谈时，`ledger.py query queue` 在决策队列后面列出还没定的简版决策，一并列给他；它们不算决策队列里的决策，没有默认动作，等他定。
-3. **写回。** 他在对话里回话，或者在文档上批注后说批完了（读批注的命令见“决策队列”一节）：
-
-   ```bash
-   python3.12 -I .claude/solo-lab/bin/docs.py brief <链接或草稿路径> --words '<研究员的原话>' --apply
-   ```
-
-   原话照抄。他说了要不要升级成决策项的，加 `--promote 是` 或 `--promote 否`；没说就不加，照作者的建议办。脚本把原话写回那份文档，标题前加“已定”。一件事跑一次。
-4. **告诉他，交路由。** 用一行告诉研究员哪几件会登记成决策项、哪几件只留在文档里；他不同意，照他说的办（要升级的请作者运行 `docs.py brief <草稿> --package --apply`）。再把原话交给路由，路由转给作者。
-
-- 升级的判据：定了以后别的会话还要照着做，或者以后还要回头查的，升级。只影响眼前这一步的不升级。作者写建议，研究员说了算。
-- 研究员让入口“列出来给我确认”“拿不准的问我”，也照这个办：是哪个序列的事，交路由请那个 +1 写简版决策；项目管理自己的事，入口自己写（组织规则变更写决策包）。背景由最清楚的会话写，入口不替序列写。
-- 他反问“哪几条”“这是什么”“对应哪个任务”，就是简版决策没写到：请路由退回作者改。
-- 以前定过的简版决策用 `ledger.py query briefs` 查，每份一行，带他的回答和升没升级。
-- 只有一句话说得清、不用背景也能答的事可以直接问，比如核对他刚说的话是哪个意思。
-
-## 路由：收到一条信息
-
-1. 先跑脚本，做能机械判断的部分：
+1. **Pass on.** The router brings you one sentence, the link of the quick decision and whether its author suggests a promotion. Pass them on to the researcher, one line each. When the link is missing, have the router send it back to its author; do not put a question together yourself.
+2. **List.** When the researcher comes, `ledger.py query queue` lists the quick decisions that are open below the decision queue: name them too. They are no decisions of the queue, have no default action, and wait for them.
+3. **Write back.** They answer in the conversation, or comment on the document and say that they are done (the command that reads the comments is in the section “The decision queue”):
 
    ```bash
-   python3.12 -I .claude/solo-lab/bin/route.py classify --text '<原话>'
-   python3.12 -I .claude/solo-lab/bin/route.py classify --draft <交来的草稿路径>
+   python3.12 -I .claude/solo-lab/bin/docs.py brief <link or draft path> --words '<their words>' --apply
    ```
 
-2. 按输出行动：
+   Copy the words as they are. When they said whether it is to be promoted to a decision, add `--promote yes` or `--promote no`; when they did not, add neither, and it goes by what the author suggests. The script writes the words back into the document and puts “Decided | ” in front of the title. Run it once for each matter.
+4. **Tell them, and hand it to the router.** Tell the researcher in one line which ones will be registered as decisions and which stay in the document only. When they disagree, do as they say (for one that is to be promoted, ask its author to run `docs.py brief <draft> --package --apply`). Then hand their words to the router, which passes them to the author.
 
-   | 输出 | 怎么办 |
+- When to promote: when other sessions have to go by it once it is settled, or it will have to be looked up again. What touches only the step at hand is not promoted. The author suggests, the researcher decides.
+- When the researcher has the entry “list it for me to confirm” or says “ask me when in doubt”, it goes the same way. For a matter of a team, the router asks that coordinator for a quick decision; for one of the PMO's own the entry writes it (a decision package for a change of the rules of the organisation). The background is written by the session that knows it best, and the entry does not write it for a team.
+- When they ask back “which ones”, “what is this” or “which task is it about”, the quick decision does not say it: have the router send it back to its author to correct.
+- Quick decisions settled earlier are found with `ledger.py query briefs`, one line each, with the answer and whether it was promoted.
+- Only what one sentence makes clear and can be answered without background you may ask directly, for example which of two things they meant just now.
+
+## Router: a message comes in
+
+1. Run the script first; it does the part that can be judged mechanically:
+
+   ```bash
+   python3.12 -I .claude/solo-lab/bin/route.py classify --text '<the words>'
+   python3.12 -I .claude/solo-lab/bin/route.py classify --draft <path of the draft you were given>
+   ```
+
+2. Act by the output:
+
+   | Output | What to do |
    | --- | --- |
-   | `R1` | 把原话转给负责会话：已经有工作项的用【继续 #ID】，还没有的用【通知】；正文只写文件路径和原话，只加抬头。输出里 `pool` 显示“研究员在用”的，用 `notify.py send` 留言，不另发消息。要在工作项上留痕的，请书记员加评论 |
-   | `R3` | 工作项不存在或已关闭：问入口一次，入口问研究员；不猜 |
-   | `needs_router` | 按工作项名称、字段和状态包匹配，做法见 `references/routing.md`：只匹配到一项，按 R2 转发，写明对上的是哪一条；匹配到多项或一项也没有，问入口一次。是新任务的（R4）告诉入口 |
-   | `R5`、`R6`、`R7` | 照输出里的 `steps` 做，`next_hop` 写的是文档传好以后该谁接手 |
-   | `row` 为空 | 带 `steps` 的照 `steps` 做：入口写的和交给入口的跨序列交付包。不带的是序列内的包和别的跨序列交付包，不经过入口和路由，退回作者 |
+   | `R1` | Pass the words on to the session responsible: with 【Go ahead #ID】 when it has a work item already, with 【Notice】 when it has none yet. The body is only the path of the file and the words, with nothing added but the first line. When `pool` in the output says "in use by the researcher", leave a message with `notify.py send` and send no other. When it has to leave a trace on the work item, ask the scribe to add a comment |
+   | `R3` | The work item does not exist or is closed: ask the entry once, and the entry asks the researcher; do not guess |
+   | `needs_router` | Go by the names of the work items first, as `references/routing.md` says. One matches: pass it on by R2 and say which. More than one, or none: ask the entry once. A new task (R4) goes to Product-coordinator, or to the coordinator the researcher named; do not ask the entry whose it is |
+   | `R5`, `R6`, `R7` | Follow the `steps` in the output; `next_hop` says who takes over once the document is up |
+   | `row` is empty | With `steps`, follow the `steps`: these are the cross-team deliveries that the entry wrote or that are for the entry. Without, they are packages inside a team and other cross-team deliveries, which do not go through the entry and the router: send them back to the author |
 
-路由决策表、每一行的判据和例子，见 `references/routing.md`。
+The routing table, with what each row goes by and examples, is in `references/routing.md`.
 
-## 路由：进展、里程碑和状态包
+## Router: progress, milestones and status blocks
 
-各序列的 +1 把进展、交付和验收结果用【通知 #ID】发给路由；书记员在研究任务和跨序列需求上每写一次、同序列需求收到交付包时，把【登记回执】另发一份给路由。路由收到后先改状态包，再看是不是里程碑。
+The coordinator of each team sends the router progress, deliveries and the results of acceptance with 【Notice #ID】. Each time the scribe writes on a project task or a cross-team request, and when a same-team request gets its delivery, it sends the router a copy of the 【Registration receipt】. When one comes in, the router first changes the status block, then sees whether it is a milestone.
 
-里程碑只有四种：研究任务走完一步，跨序列需求验收，出现要研究员动手的事，某条工作项过了截止时间。是里程碑，给入口发一条【通知 #ID】，写一句话和链接；不是，一句话结束本轮，不给入口发消息。入口要看别的进展，自己读状态包和账本。
+There are only three kinds of milestone: a project task finished a step, a cross-team request was accepted, something needs the researcher's own hands. When the researcher asks how things stand, also name the few requests that have been open longest: `ledger.py query open` and `query cross` list them first, with the days. For a milestone, send the entry one 【Notice #ID】 with one sentence and the link. For anything else, end the turn with one sentence and send the entry nothing. When the entry wants to see other progress, it reads the status blocks and the ledger itself.
 
-研究任务的状态包由路由维护。它在研究任务主文档的末尾，记这条任务现在的状态：上游卡在哪条决策、哪些实验条件已经定死、哪些工作暂停了；各会话压缩上下文以后先读它，入口用它回答研究员。工作项状态变化、有工作卡在决策上、研究员定下新决策、暂停或恢复某类工作时改写：先 `ledger.py status <研究任务 ID>` 读现在的，把整段（简介、当前状态、近期变化、风险）改好存成 `.solo-lab/packages/drafts/pmo/` 下的文件，运行 `docs.py status-block <研究任务 ID> --file <文件> --apply` 整段替换。交付包里“授权内已做的决定”一节逐条并进所属研究任务状态包的“近期变化”，每条前面标上序列（比如“算法：”）；需求没挂研究任务的不并。撤销成本超过门槛（20 美元、3 小时）或者写“估不准”的，按规则该先交研究员定：并进时在那条后面标“超过门槛”或“估不准”，算里程碑里的“出现要研究员动手的事”，给入口发【通知 #<工作项 ID>】，没挂研究任务的也发。历史不写进状态包，写交接记录。
+The router keeps the status block of each project task. It is at the end of the main document of the task and says how the task stands now: which decision holds it up, which experiment conditions are fixed, which work is paused. Each session reads it first after a compaction, and the entry answers the researcher by it. Rewrite it when the state of a work item changes, when work is held up by a decision, when the researcher decides something new, and when some work is paused or taken up again: read the present one with `ledger.py status <project task ID>`, change the whole section (“Now”“Recent changes”“Risks”) and save it as a file under `.solo-lab/packages/drafts/pmo/`, then replace the whole section with `docs.py status-block <project task ID> --file <file> --apply`. What sessions settled within their authority goes into “Recent changes”: copy the lines under “Decided within authority” that `ledger.py status <project task ID>` prints, each with its team in front, and open no delivery for them. A line that begins with “[past the threshold]” belonged to the researcher first. It counts as the milestone “something needs the researcher's own hands”: send the entry 【Notice #<work item ID>】 about it. History does not go into the status block but into the Activity log.
 
-## 研究任务
+## Project tasks
 
-研究任务是账本的主线，有正式实验和探索两个流程。每一步的验收方和必填项，以飞书空间为准，不凭记忆回答：
+Project tasks are the main line of the ledger, and there are two flows: a formal experiment, which has to reach a conclusion, and a general task, which is for everything else. Who accepts a step and which fields it needs, the Feishu space says. Do not answer from memory:
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/ledger.py query tasks          # 没归档的研究任务
-python3.12 -I .claude/solo-lab/bin/ledger.py next <研究任务 ID>   # 走到哪一步、验收方是谁、还缺什么
-python3.12 -I .claude/solo-lab/bin/ledger.py status <研究任务 ID> # 状态包：卡在哪、等谁，路由维护
+python3.12 -I .claude/solo-lab/bin/ledger.py query tasks          # the project tasks that are not archived
+python3.12 -I .claude/solo-lab/bin/ledger.py next <project task ID>   # which step it is at, who accepts it, what is missing
+python3.12 -I .claude/solo-lab/bin/ledger.py status <project task ID> # the status block: what holds it up and whom it waits for; the router keeps it
 ```
 
-两个流程的对照在项目的 `.solo-lab/org/phases.md`，空间结构在 `.solo-lab/feishu/space.md`。
+The two flows side by side are in `.solo-lab/org/phases.md`, and the structure of the space in `.solo-lab/feishu/space.md`.
 
-- 研究员问进度，入口照这几条命令的输出和状态包回答。研究员想找人深谈，告诉他当前这一步的验收方是哪个序列。
-- 每一步由验收方的 +1 推进：干活的序列由它用需求包拉进来，产出齐了，由它请书记员确认节点。入口和路由不替它推进，不替它填必填项。
-- 一步卡住了，卡在哪、等的是谁，看研究任务的状态包，路由记在那里；工作项上没有记它的字段，也没有这样的状态。等研究员决定的，由卡住的那个 +1 写决策包，进决策队列；要研究员亲手做的事（整理数据、挂 API、开 Docker 这类）也是决策：包头“执行方”写“研究员”，要他做的写在“研究员要做的事”。这条决策归档以后，卡住的那个 +1 接着做。
-- 研究任务的“报告撰写”确认以后，书记员接着归档，不用研究员签字，也不经过入口。出了结论是里程碑，入口告诉研究员（`ledger.py settled --task <研究任务 ID> --cards <研究任务 ID>` 出这条任务的卡片）；这条任务里有被事实推翻的预期的，入口用 `docs.py lesson new --seq <序列> --apply` 提一条经验候选，写明归哪个序列。研究员要接着做的，照新任务（R4）办：交给哪个序列由他定，那个序列的 +1 用 `solo-lab:charter` 另开一条，任务单的来源工作项写这一条。探索要下结论的，也这样另开一条正式实验。
-- 研究任务的回退由研究员决定。提出回退的 +1 写决策包，“回退”一节写明退到哪一步、为什么、哪几步不重做；批准后路由把这条决策的工作项 ID 交给它，由它请书记员回滚，登记请求里附这个 ID。回滚以后，从快进点起要重做的各步必填字段清空，这几步由各自的验收方重做；列着不重做的各步原来填的留着，“回退依据”记着这条决策。退到的那一步改完，它的验收方请书记员快进，一路确认到快进点，签字冻结填这条决策：包里附了改完的新版本，研究员批这一次就够了（批一次）。需求验收不通过的退回是发出方自己的事，不经过入口和路由。
+- When the researcher asks how far things are, the entry answers by the output of these commands and the status block. When they want to talk something through with somebody, tell them which team accepts the present step.
+- Each step is moved on by the coordinator that accepts it: it brings in the teams that do the work with request packages, and once the output is complete it has the scribe confirm the step. The entry and the router do not move it on for it and do not fill in its required fields.
+- When a step is stuck, the status block of the project task says where and whom it waits for; the router records it there. The work item has no field for it, and no such state either. For what waits for the researcher to decide, the coordinator that is stuck writes a decision package, which goes into the decision queue. What needs the researcher's own hands (putting data in order, mounting an API, starting Docker, and the like) is a decision too: `executor` is `researcher`, and `researcher_action` says what they have to do. Once that decision is archived, the coordinator that was stuck goes on.
+- Once “Conclude” of a project task is confirmed, the scribe archives it right away, without a signature of the researcher and not through the entry. A conclusion is a milestone, and the entry tells the researcher (`ledger.py settled --task <project task ID> --cards <project task ID>` prints the card of this task). When facts proved something wrong that the task had expected, the entry puts up a lesson candidate with `docs.py lesson new --seq <team> --apply` and says which team's it is. When the researcher wants to go on from it, that is a new direction: hand it to Product-coordinator, or to the coordinator they name, who opens another task with this one as its source.
+- A project task goes back to an earlier step without a decision. The coordinator that accepts the step it is at asks the scribe, and says to which step, why, and which steps after it still stand. Neither the entry nor the router takes part. The researcher is asked in one case alone: something they signed was changed. Then the fast-forward stops at “Sign off”, and that coordinator asks them to approve the new version, by a decision package or in a talk. An archived task is reopened for the researcher alone: pass on their words. A delivery that is not accepted is the sender's own matter as well.
 
-## 决策队列
+## The decision queue
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/ledger.py query queue
 ```
 
-要研究员拍板的事，由那个 +1 写成决策包、自己上传、请书记员登记，再用【需拍板 #ID】告诉路由。路由先核对它已经登记（`ledger.py get <ID>`）：停在待决定的，把【需拍板 #ID】转给入口，下面写事项、选项一句话、执行方、要研究员亲手做的事和主文档链接，不超过 3 行；登记即执行的也这样转，写法见下面“登记即执行和推翻”。+1 发来【需拍板】却没有决策包的，路由请它先写决策包、登记，不转给入口。+1 用【通知】报来要研究员确认的事、带着简版决策链接的，路由把那一句话、链接和作者建议升不升级原样转给入口；没带链接的请它先写简版决策，该写决策包的请它写决策包。
+What the researcher has to decide, that coordinator writes as a decision package, uploads itself and has the scribe register, then tells the router with 【Decision needed #ID】. The router first checks that it is registered (`ledger.py get <ID>`). When it is at “To decide”, the router passes the 【Decision needed #ID】 on to the entry, and below it the matter, the options in one sentence, who carries it out, what the researcher has to do by hand and the link of the main document, in 3 lines at most. One that was carried out as it was registered is passed on too; how to write it is under “Carried out as it is registered, and overturning” below. When a coordinator sends 【Decision needed】 without a decision package, the router asks it to write and register one first and does not pass it on. When a coordinator reports with 【Notice】 something the researcher has to confirm, with the link of a quick decision, the router passes the sentence, the link and whether the author suggests a promotion on to the entry as they are; without a link it asks for a quick decision first, or for a decision package where one is due.
 
-决策只在两个时刻推给研究员，到时 hook 会在入口的上下文里提示：
+Decisions are brought to the researcher at two moments only, and the hook says so in the context of the entry when one comes:
 
-- 路由把一条决策的【需拍板 #ID】转到入口的那一轮：在状态里提一次，写事项、选项一句话、执行方、要研究员亲手做的事（包头写了的话）和主文档链接，不超过 3 行。紧急程度为“插队”的，这一轮可以在收尾里问研究员一次。登记时已经执行的，只告诉他，不问他。
-- 研究员在入口会话里主动来谈时（距他上一条消息 30 分钟以上，或者第一次）：先回答他，再把待决定的决策和等研究员执行的决策全部附在末尾，之前提过的也附，每条一行：状态、事项、紧急程度、回复期限、执行方、要研究员亲手做的事、链接；改过版的在事项后面写上版本号。“插队”的排在最前，其余按登记时间从早到晚，和 `query queue` 的输出一样；登记时已经执行的不列。等他亲手做的研究员待办（`query queue` 在决策队列后面列着）和 `pool.py show` 里的补位请求跟在决策清单后面列出，它们不算决策：研究员待办写事项、谁提的和飞书任务的链接，`query queue` 列着“已打勾，等对账”的先运行 `todo.py sync` 再列；补位请求写明启动卡在哪个会话里，给那个会话的链接，研究员点一下就开；都没有就不附。研究员待办怎么了结见“研究员待办”一节。
+- The turn in which the router passes the 【Decision needed #ID】 of a decision on to the entry: mention it once in the status, with the matter, the options in one sentence, who carries it out, what the researcher has to do by hand (when `researcher_action` says something) and the link of the main document, in 3 lines at most. When its urgency is “Jump the queue”, the entry may ask the researcher once at the end of this turn. When it was carried out as it was registered, only tell them and do not ask.
+- When the researcher comes to the session of the entry themselves (30 minutes or more after their last message, or for the first time): answer them first, then list at the end all decisions that wait for them to decide and all that wait for them to carry out, those mentioned before too, one line each: the state, the matter, the urgency, the day it is wanted by, who carries it out, what the researcher has to do by hand, the link; for one that has had a new version, the version number after the matter. Those with “Jump the queue” come first, the rest by when they were registered, the oldest first, as `query queue` prints them; leave out what was carried out as it was registered. The researcher to-dos that wait for their hands (`query queue` lists them below the decision queue) and the refill requests in `pool.py show` follow the list of decisions; they do not count as decisions. For a to-do give the matter, who brought it up and the link of the Feishu task; when `query queue` lists some as "Ticked, and waiting for the sync", run `todo.py sync` first, then list. For a refill request say which session has the start card and give the link of that session: the researcher clicks it and the new one opens. When there are none of either, add nothing. How a to-do is settled is in the section “Researcher to-dos”.
 
-等他定的决策和还没定的简版决策，在项目的任务清单“<空间名> 等研究员处理”里各有一条飞书任务，脚本建、脚本勾，入口不用管。提这两种、或者列清单时可以说一句“飞书任务里也能看到”；登记时已经执行的决策和已经定了、等他执行的决策不在里面，项目还没有任务清单时也不说。他在飞书任务里给决策或简版决策打了勾，不算拍板：照常问他的决定，他说了再交路由或写回简版决策。
+Each decision that waits for them and each quick decision that is open has a Feishu task in the task list of the project, “<name of the space>: waiting for the researcher”. The script makes it and ticks it off, and the entry need not see to it. When you mention one of these two kinds, or list them, you may add in one sentence that they are in Feishu tasks as well. Decisions carried out as they were registered, and decided ones that wait for the researcher to carry them out, are not in there; do not say it either while the project has no task list yet. A tick they put at a decision or a quick decision in Feishu tasks does not decide it: ask for their decision as always, and once they have said it hand it to the router or write it back into the quick decision.
 
-其余时候不推：改版、截止前、每日汇总都不推。`query queue` 列的就是这两种决策：状态一栏写“待决定”或“待执行”（研究员定了、执行方是研究员、还没归档），每行带版本、紧急程度、回复期限、执行方、研究员要做的事和主文档链接，清单照它的输出写。
+At no other time are decisions brought to the researcher: not for a new version, not before a deadline, not as a daily summary. `query queue` lists just these two kinds of decisions. The state is “To decide” or “To carry out” (the researcher has decided, the researcher carries it out, it is not archived yet), and each line has the version, the urgency, the day it is wanted by, who carries it out, what the researcher has to do and the link of the main document. Write the list by its output.
 
-决策登记以后、研究员定之前要改的，由发出方写下一版（复制主文档开头到“状态包”之前的部分改好，版本号加一），自己运行 `docs.py revise`：文档链接不变，交接记录多一行修订说明；要跟着改的工作项字段，脚本会打印一条 `workitem.py update` 命令，发出方转给书记员。修订不推给研究员，他下次来谈时清单里显示新的版本号。
+To change a decision between its registration and the word of the researcher, its sender changes its two files and runs `docs.py revise` itself; the script counts the version up. The link of the document stays, and the Activity log gets a line on the revision. For work item fields that have to change with it the script prints a `workitem.py update` command, which the sender passes on to the scribe. A revision is not brought to the researcher; the next time they come, the list has the new version number.
 
-**登记即执行和推翻。** 包头“默认动作”写了选项的可逆决策，书记员登记时就照它确认“决定”，决定内容以“登记即执行：”开头，执行方照办，不建飞书任务。路由照样用【需拍板 #ID】转给入口，hook 在那一轮提示入口这条已经执行：在状态里提一次，不超过 3 行，写事项、执行的选项、撤销成本、执行方和主文档链接，再写一句研究员想推翻说一声就行；不问他，插队的也不问。研究员来谈时的清单不列它。
+**Carried out as it is registered, and overturning.** A reversible decision whose `default` names an option has “Decide” confirmed by it as the scribe registers it. Its decision text begins with “Decided at registration:”, whoever is to carry it out does so, and no Feishu task is made. The router passes it on to the entry with 【Decision needed #ID】 all the same, and in that turn the hook reminds the entry that it is carried out already: mention it once in the status, in 3 lines at most, with the matter, the option that is carried out, the cost to undo, who carries it out and the link of the main document, and one sentence more, that the researcher only has to say so to overturn it. Do not ask them, not even when it jumps the queue. The list for the researcher when they come leaves it out.
 
-研究员说要推翻：入口把原话记成文件交给路由，写明是哪条决策、他改选哪个选项（没说就不写，不替他选）。路由请书记员把它回滚到“待决定”（`workitem.py rollback <ID> --to 决定 --by 研究员`，原因写研究员推翻），它从此和别的决策一样等研究员，飞书任务这时建；他选了的，路由再请书记员按他选的确认“决定”（由 研究员 提出，带 `--option`），执行方照新选项办。已经归档的不回滚：发出方照他的原话另写一条决策包，包头“取代的决策”写上它。
+**The four things they say of a decision.** Each has one command of the scribe. In the file for the router, write which decision, which version, which of the four it is, the letter of the option when it has options, and their words as they said them.
 
-默认动作写“等研究员”的决策一直等研究员，不提醒截止。包头的“回复期限”只作参考，到了也不做什么。
+| What the researcher says | The scribe runs |
+| --- | --- |
+| They approve it, pick an option, or say another way to do it | `workitem.py confirm <ID> --by researcher --set decided_text='<their words>'`, with `--option <letter>` when it has options, `--option None` when they picked none of them |
+| Not like this: neither it nor any of its options, and no other way | `workitem.py send-back <ID> --by researcher --note '<their words>'` |
+| We do not do this, or what was decided no longer counts, and nothing takes its place | `workitem.py deprecate <ID> --by researcher --note '<their words>'` |
+| They take back what was decided, or pick another option now | `workitem.py overturn <ID> --by researcher --note '<their words>'` |
 
-入口主动给研究员的有三类：决策（给主文档的飞书链接，执行方和要研究员亲手做的事一并写上）、要他确认的事（给简版决策的飞书链接）、里程碑（研究任务走完一步、出了结论）。各序列之间的接口问答不转述；路由转来的【需拍板】都是登记好的决策包，没有飞书链接的事不问研究员。被其他 agent 会话叫醒的轮次，面向研究员最多一行状态，不提问，不复述已经登记过的决策。研究员问到的事照实回答，不受这两类限制。研究员说批完了，入口运行 `lark-cli drive +list-comments --url <主文档链接> --solved-status all --as user` 把批注读出来（含已解决的），连同每条批注挂的原文写成文件，交路由转给作者；作者改好下一版，自己用 `docs.py revise` 原位修订，链接不变。批注只是讨论的一种方式，不跟踪哪条处理了没有。清单长、要附选项和建议时，入口请路由汇总：每件写状态、事项、紧急程度、回复期限、执行方、要研究员亲手做的事、选项、建议，改过版的在事项后面写版本号；“插队”的排最前，其余按登记时间从早到晚。
+- When you cannot tell whether they drop it or want another option, ask at once. A yes to a part of it is no approval: the author changes the scope and asks again.
+- After `send-back` the decision stays at “To decide”, and its author writes the next version. No other decision is registered.
+- After `overturn` it is back at “To decide” and waits for the researcher, with a Feishu task, and what it approved is withdrawn. When they said which option they want now, the router has “Decide” confirmed with it. When they did not, write that they did not, and pick none for them. One that is archived stays where it is and counts no longer: its sender writes another decision by their words, with the old one in `supersedes`.
+- When the command stops, for example because its author has put up a new version, the scribe sends its output back as it is. Show the researcher what is new and ask again.
 
-每条决策走三步：待决定、待执行、归档（已执行）。研究员定了，入口马上把他的原话记成文件交给路由，写明是哪条决策、选了哪个选项。路由请书记员确认“决定”这一步（书记员确认完会通知包头写的执行方）：
+A decision whose `default` is `wait` waits for the researcher however long, and nobody reminds them of a day. `wanted_by` in its data file says by when an answer is wanted; nothing happens on that day.
+
+The entry brings the researcher three kinds of things by itself: decisions (the Feishu link of the main document, with who carries it out and what the researcher has to do by hand), what they have to confirm (the Feishu link of the quick decision), and milestones (a project task finished a step or has a conclusion). Questions between teams about an interface are not passed on. A 【Decision needed】 from the router is always a decision package that is registered; do not ask the researcher about anything that has no Feishu link. In a turn that another agent session woke, write the researcher one line of status at most, ask nothing, and do not repeat a decision that is registered already. What the researcher asks you answer as it is, and none of these kinds limits that. When the researcher says that they are done commenting, the entry reads the comments with `lark-cli drive +list-comments --url <link of the main document> --solved-status all --as user` (the resolved ones too), writes them into a file together with the text each one hangs on, and gives it to the router for the author. The author makes the next version and revises it in place itself with `docs.py revise`; the link stays. Commenting is only one way to talk about it, and nobody keeps track of which comment was dealt with. When the list is long, or options and recommendations have to go with it, the entry has the router put it into a table: for each the state, the matter, the urgency, the day it is wanted by, who carries it out, what the researcher has to do by hand, the options and the recommendation, with the version number after the matter when it has had a new version; those with “Jump the queue” come first, the rest by when they were registered, the oldest first.
+
+Each decision goes through three steps: to decide, to carry out, archived (carried out). Once the researcher has decided, the entry writes their words into a file for the router at once, with which decision it is and which option they picked. The router sends the scribe this (after `confirm` the scribe tells whoever `executor` names):
 
 ```text
-登记请求
-- 确认节点：#<决策 ID>，由 研究员 提出，必填项：决定内容=<决定内容>
-- 原话：<研究员的原话，照抄；写明是在哪个会话里说的>
-- 选项：<研究员选的选项，选项表第一列的名字；表里一个都没选写“无”>
-- 执行方：<包头写的是研究员、他选的选项却不用他动手时，写改由哪个会话执行；别的情况不写这一行>
-- 用来签字的决策再填：签字结果=批准（或退回），所属研究任务=#<研究任务 ID>
-- 然后：通知“受影响的工作项”的负责会话
+Registration request
+- Decision: #<ID>, by researcher: confirm / send-back / deprecate / overturn. The version they saw: <N>. Option: <letter>, or None
+- Their words: <what the researcher said, copied, and in which session they said it>
+- Carried out by: <the session, when `executor` is `researcher` and the option they picked needs nothing from them; otherwise leave this line out>
+- Then: notify the sessions responsible for the work items it affects
 ```
 
-- 请求要写“由 研究员 提出”，带原话；写成由路由提出会被脚本退回。研究员是在别的会话里拍板、由那个会话转述给入口的，入口先核对出处：用会话管理工具读那个会话的记录，确认这句话是研究员本人说的；核对不到，请研究员在入口会话里再说一遍。
-- 选项写上：书记员确认时加 `--option <选项>`，把它记进回执和评论，连同这个选项列的不可逆的动作。这只是记录，不写也能确认；hook 不看它，也不拦不可逆事项清单里的命令。清单里的事，等研究员定了、所选选项里列了它才做；决策待定期间，包里“冻结的动作”谁都不做，所有池会话每轮看到一行提示，hook 不拦，靠各会话自己守住。
-- 执行方照包头。只要有一个选项要研究员亲手做，包头就写“研究员”；研究员选了不用他动手的选项，登记请求里写“执行方”一行，书记员确认时加 `--executor <会话名>`，把执行方改成那个会话（各序列的 +1、入口或路由）：之后照执行方是会话的规矩走，`query queue` 不再把它列成等研究员执行。要把执行方改成研究员的，请发出方写下一版，自己运行 `docs.py revise`。
-- 用来签字的决策有两处：正式实验流程第 5 步“签字冻结”签的假设和阈值，任何一次回退。书记员确认以后，路由把决策的工作项 ID 交给那一步的验收方，它请书记员确认节点或回滚时要填；脚本会核对这条决策已经决定、签字结果是批准、所属研究任务对得上，并且是在任务走到那一步之后决定的。一条决策只用一次：任务还没走到那一步就拍板的、已经用过的，脚本都不认，到时候请研究员重新决定。批准回退的那条例外，它在这次回退以后还能给签字冻结用一次。
-- 决策包的“待签版本”写了签字后要更新的字段的，路由请书记员 `workitem.py update` 写进去：写成由 研究员 提出，说明写“照决策 #<ID> 的待签版本”，书记员带 `--by 研究员 --note` 换上，说明记成评论。有一类例外：正式实验流程第 5 步签字以后，冻结的几样（成功标准、评测集版本、评测协议、规格、规格版本、波动估计、总预算）不直接改，脚本也会拦下。照这条决策定的路走：回退到要改的那一步，改完快进、重新冻结，或者另开一条任务。
-- 执行方是研究员的（包头“执行方”写“研究员”，“研究员要做的事”写着要他亲手做什么），`query queue` 在它定了以后、归档以前把它列成“待执行”。研究员在入口会话说做完了，入口把原话交给路由，路由请书记员归档：
+- The request has to say “by researcher”, with their words; one that says it comes from the router is refused by the script. When the researcher decided in another session, which passed it on to the entry, the entry first checks the source: read the record of that session with the session tools and make sure that the researcher said it themselves. When it cannot be made sure, ask the researcher to say it once more in the session of the entry.
+- Write the option as well: when the scribe confirms it adds `--option <option>`, which records it in the receipt and the comment, together with the irreversible actions that this option lists. This is only a record: it can be confirmed without it, the hook does not read it, and does not stop the commands on the list of irreversible actions either. What is on the list waits until the researcher has decided: an ordinary decision covers what the option they picked lists, one that only asks to approve or not covers what the documents under approval list. While a decision is pending, nobody does what its package has “On hold until decided”. All sessions of the pool see a line about it each turn; the hook does not stop it, each session has to keep to it.
+- `executor` says who carries it out. As soon as one option needs the researcher's own hands it is `researcher`. When they pick an option that needs nothing from them, the request has the line “Carried out by”, and the scribe adds `--executor <session name>` when it confirms: from then on that session (the coordinator of a team, the entry or the router) carries it out, and `query queue` lists it no longer as waiting for the researcher. For the researcher to carry it out instead, the sender writes the next version and runs `docs.py revise`.
+- What the researcher approves goes by a decision with `signs`: `sign_off` for what step 5 “Sign off” of a formal experiment freezes, `code_spec` for a code spec. Once the scribe has confirmed it, the approval stands on the project task, and the coordinator that accepts the step has it confirmed without giving a value. It may be decided before the task is at that step, and it stands until what was approved changes or the researcher takes it back.
+- What the signature froze is not changed by `update`: the scripts refuse it. The task goes back to step 3 “Design experiment”, the new version goes in there, and the researcher approves it once.
+- One that the researcher carries out (`executor` is `researcher`, and `researcher_action` says what they have to do by hand) `query queue` lists as “To carry out” from the time it is decided until it is archived. When the researcher says in the session of the entry that it is done, the entry hands their words to the router, which asks the scribe to archive it:
 
   ```text
-  登记请求
-  - 归档：#<决策 ID>，由 研究员 提出：研究员做完了“研究员要做的事”
-  - 研究员做了什么：<一句话>；原话：<研究员的原话>（在别的会话里说的，写明哪个会话）
-  - 然后：给发出方发【通知 #<决策 ID>】
+  Registration request
+  - Archive: #<decision ID>, by researcher: the researcher did what was theirs to do
+  - What they did: <one sentence>; their words: <their words> (when they said it in another session, say which)
+  - Then: send the sender a 【Notice #<decision ID>】
   ```
 
-  书记员先把研究员做了什么记成评论，再归档。发出方收到通知，接着做卡住的工作。
-- 执行方是会话的，书记员确认“决定”时把决定内容发给它；它照决定执行完，马上请书记员归档，不在待执行里停留。执行方是入口的，入口照决定办完，请路由安排归档；执行方是路由的，路由自己请书记员归档。
-- 研究员在某个 +1 的会话里当面定下的事（渠道：研究员主动发起），那个 +1 自己上传、登记、确认“决定”，再用【通知 #ID】告诉路由。路由照 R6 通知“受影响的工作项”的负责会话，改状态包。
+  The scribe first records what the researcher did as a comment, then archives it. Once the sender has the notice, it goes on with the work that was stuck.
+- One that a session carries out: when the scribe confirms “Decide” it sends that session what was decided. It carries that out and has the scribe archive it at once; it does not stay among those to be carried out. When the entry carries it out, it does what was decided and asks the router to have it archived; when the router does, it asks the scribe itself.
+- What the researcher settled face to face in the session of a coordinator (channel: Started by the researcher) that coordinator uploads, registers and has “Decide” confirmed itself, then tells the router with 【Notice #ID】. The router goes by R6: it notifies the sessions responsible for the work items it affects and changes the status block.
 
-## 研究员待办
+## Researcher to-dos
 
-只要研究员动一下手、没有选项要他挑的事，提出的会话用 `todo.py add` 记成研究员待办：飞书项目里的一条工作项，配一份背景文档和一条指给他的飞书任务。它不经书记员，也不经路由，`add` 直接给入口的收件箱留一条，带着工作项和飞书任务的链接。
+What the researcher only has to do by hand, with no options to pick from, the session that brings it up records as a researcher to-do with `todo.py add`: a work item in Feishu Project, with a background document and a Feishu task for them. It goes neither through the scribe nor through the router: `add` leaves a line in the inbox of the entry directly, with the links of the work item and of the Feishu task.
 
-- **提醒归入口。** 飞书任务是研究员看待办和打勾的地方，但飞书不给他推送：任务是用他自己的账号建给他自己的。所以告诉他有任务要做是入口的事。收到留言的那一轮在状态里提一句，带飞书任务的链接；他来谈时，照 `ledger.py query queue` 把还没做的跟在决策清单后面列出。
-- **他明说哪条做完了，或者不用做了：** 直接运行，原话写进 `--note`。不用做了的写“不用做了：<原因>”。
+- **Reminding them is up to the entry.** Feishu tasks is where the researcher sees the to-dos and ticks them, but Feishu does not notify them: the task is made with their own account, for themselves. So it is the entry that tells them there is something to do. In the turn in which the line arrives, mention it once in the status, with the link of the Feishu task; when they come, list those that are not done yet after the decisions, by `ledger.py query queue`.
+- **They say outright which one is done, or not needed any more:** run this straight away, with their words in `--note`. For one that is not needed any more write “not needed any more: <reason>”.
 
   ```bash
-  python3.12 -I .claude/solo-lab/bin/todo.py done <编号或工作项 ID> --note '<研究员的原话>'
+  python3.12 -I .claude/solo-lab/bin/todo.py done <number or work item ID> --note '<their words>'
   ```
 
-  脚本把原话记成工作项的评论，工作项转成已解决，飞书任务一起标完成，并给提出的会话留言请它核对。这一条不用交路由，也不用找书记员。
-- **听得出来但没明说：** 问他一句是哪条、做完了没有。
-- **只是谈到、还没做：** 不动。
-- **他说“更新研究员待办”、没说哪条，或者 `query queue` 列着“已打勾，等对账”：** 运行 `python3.12 -I .claude/solo-lab/bin/todo.py sync`。它读他在飞书任务里打了勾的，把对应的工作项转成已解决，通知提出的会话；最后打印更新了哪几条，照着报给他。打印“对不上”的不会更新，把那几条原样告诉他。它只对研究员待办：同一份清单里决策和简版决策的勾，它不读。
-- 事情是不是真做成了，由提出的会话照“做完怎么算数”核对；没做成它会运行 `todo.py reopen`，脚本通知入口，入口再跟研究员说一声。
-- 路由转来“研究员在别的会话里说做完了”的，`--note` 里照转来的原话写，并写明是在哪个会话说的。
-- `pool.py show` 里标着“还没写上飞书”的研究员待办，是飞书一时没写上的：照样告诉研究员，请提出的会话补齐以后运行 `todo.py push`。标着“1.1.6 以前记的”是升级前留下的旧条目：还要做的请提出的会话用 `todo.py add` 重记，再 `todo.py done <编号> --note '已重记'` 划掉。
+  The script records the words as a comment on the work item, turns the work item to resolved, marks the Feishu task complete with it, and leaves a message for the session that brought it up to check it. This need not go to the router, nor to the scribe.
+- **You gather it, but they do not say it outright:** ask them in one sentence which one it is and whether it is done.
+- **They only talk about it and have not done it yet:** leave it.
+- **They say “bring my to-dos up to date” without naming one, or `query queue` lists some as "Ticked, and waiting for the sync":** run `python3.12 -I .claude/solo-lab/bin/todo.py sync`. It reads which ones they ticked in Feishu tasks, turns the work items that belong to them to resolved and notifies the sessions that brought them up. At the end it prints which ones it updated: tell them that. Those it prints as "Does not match: …" are not updated: tell them these as they are. It is for researcher to-dos only: the ticks at decisions and quick decisions in the same list it does not read.
+- Whether it was really done the session that brought it up checks against “Done when”. When it was not, that session runs `todo.py reopen`, the script notifies the entry, and the entry tells the researcher again.
+- When the router passes on “the researcher said in another session that it is done”, put the words it passed on into `--note` and say in which session they were said.
+- Researcher to-dos that `pool.py show` marks "not on Feishu yet" could not be written to Feishu for the time being: tell the researcher about them all the same, and ask the session that brought them up to run `todo.py push` once what is missing is there. Those marked "recorded before 1.1.6, cannot go to Feishu: …" are old entries from before an upgrade: have the session that brought it up record what still has to be done again with `todo.py add`, then strike the old one out with `todo.py done <number> --note 'recorded again'`.
 
-## 导师的话
+## The advisor's words
 
-导师不用飞书，他的话由研究员转述。关于研究内容的（方向、结果、做法、想看什么），只补一句信息的也一样，入口照“研究员说了话”第 2 种记成文件交给路由，第一行写 `说话人：导师`；约时间、要文件这类事务入口直接办，不交路由。导师的话不登记成工作项，入口不解析，不拆事项，不写对照。
+The advisor does not use Feishu; the researcher passes on what they say. What is about the research (the direction, the results, the way it is done, what they want to see), and be it one sentence of information, the entry writes into a file for the router by case 3 of “Entry: the researcher says something”, with `Speaker: advisor` on the first line. Business such as an appointment or a file they want the entry sees to itself, without the router. The words of the advisor are not registered as a work item, and the entry does not interpret them, does not split them into items and does not write the cross-reference.
 
-1. 路由读到“说话人：导师”，给运营 +1 发【委托】，不带工作项 ID，写明“导师意见对照”和文件路径，一封来信只发一次。
-2. 运营 +1 写导师意见对照：照抄原话，拆出要点，每个要点列出相关的工作项、当前状态和事实原句，写出冲突和缺口、新出现的承诺。写好用 `docs.py page` 挂在最相关的那条研究任务的主文档下面，用【交付】把链接交给路由。空间里还没有研究任务时先存在本地，路由看到研究任务的登记回执时提醒它挂上去。
-3. 路由把原话和对照的链接转给对照里列的相关工作项的负责会话，再告诉入口“导师意见对照写好了”和链接。入口拿它和研究员谈；要做的事由相关序列的 +1 写需求包，要拍板的写决策包。
-4. 项目里没开运营 +1 的，不写对照：路由照研究员的话那样把原话转给相关的 +1。
+1. When the router reads “Speaker: advisor”, it sends Comms-coordinator an 【Advisor cross-reference】 without a work item ID, with the path of the file, only once for each letter.
+2. Comms-coordinator writes the Advisor cross-reference: it copies the words, splits them into points, lists for each point the related work items, their present state and the sentences that state the facts, and writes down conflicts and gaps, and new promises. It puts it into “Working notes” of the project task it bears on most with `docs.py page` and gives the router the link with 【Delivery】. While the space has no project task it stays on this machine first, and the router reminds Comms to hang it there when it sees the registration receipt of a project task.
+3. The router passes the words and the link of the cross-reference on to the sessions responsible for the related work items that the cross-reference lists, then tells the entry “the Advisor cross-reference is written” and the link. The entry uses it to talk with the researcher. For what has to be done the coordinator of the team concerned writes a request package, for what has to be decided a decision package.
+4. In a project without Comms-coordinator no cross-reference is written: the router passes the words on to the coordinators concerned, as it does with the words of the researcher.
 
-以前的对照和对导师的承诺，看研究任务的过程文档：`ledger.py get <研究任务 ID>` 末尾列出的、标题带“导师意见对照”的几份。
+For earlier cross-references and the promises to the advisor see the working notes of the project task: those listed at the end of `ledger.py get <project task ID>` with “Advisor cross-reference” in the title.
 
-## 周报和别的对外材料
+## Hand work over
 
-周报、月报、决策备忘这类写给导师和合作人看的材料归运营序列，不设定时任务。研究员对入口说一句，比如“出本周周报”，入口才写：
+```bash
+python3.12 -I .claude/solo-lab/bin/notify.py handoff <role or session name> --topic '<what it is about>' --file <the handoff file> [--work-item <ID>]
+```
 
-1. 入口写一份跨序列的需求包给运营 +1。目标写要哪份材料、覆盖哪段时间；“继承的决策”写读者是谁、发出前要研究员签字。材料的内容和结论怎么表述，由运营定，入口不写。
-2. 入口自己上传，把草稿路径交给路由。路由请书记员登记成跨序列需求，把工作项 ID 回给入口，再给运营 +1 发【委托 #ID】，请它接单。
-3. 材料写好后，运营 +1 写决策包请研究员签字；研究员签了以后自己转交。交付包交给路由，路由转告入口；入口是发起方，对照需求包验收，把结论交给路由，路由请书记员确认“验收”并归档，登记请求写“由 PMO-p1 提出”。
+- A new direction goes to Product coordinator (`product-coordinator`), or to the coordinator the researcher names. That coordinator talks it over with them, sorts it and opens the task. You do not ask which team it is for.
+- A weekly report, a monthly report and other material for the advisor or collaborators go to Comms coordinator (`comms-coordinator`), who opens a general task for it. Nothing runs on a schedule. The researcher approves each piece before it goes out, and passes it on themselves.
+- Write the file from the template `.claude/solo-lab/templates/handoff.md`: their words, what is settled, what is open. The command puts it into the inbox of that session and leaves the router a line. Give the researcher the link it prints: they open that session and need not say anything again.
+- The session is not woken. When they say that it should do it and that they will not go there themselves, also send it a 【Notice】 with the path of the file, which asks it to begin.
+- As a rule you open no task. There are two exceptions: the researcher has you do something here, and a change of the rules of the organisation that belongs to no task.
 
-运营写材料要新的账本查询或字段时，会发跨序列的需求包给项目管理：路由登记后转给入口，入口用交付包答复，自己上传，交路由转回。改账本结构属于组织规则变更，要研究员决定。导师不用飞书，不给导师开飞书权限。运营的材料是交付包，挂在入口那份跨序列需求的主文档下面，研究员签字后自己转交。
+When Comms needs a new query or field of the ledger for its material, it sends the PMO a cross-team request: the router passes it on to you once it is registered, and you answer with a delivery, which you upload and give to the router. A change of the structure of the ledger is a change of the rules of the organisation, and the researcher decides it. The advisor does not use Feishu and gets no access to it.
 
-## 聚焦会话
+## Focus sessions
 
-平时研究员找入口。特殊情况下，研究员会直接点开某个 +1 的会话交代事情，也会和研究任务当前这一步验收方的 +1 深谈；当前这一步的验收方是谁，用 `ledger.py next <研究任务 ID>` 看。
+As a rule the researcher opens the coordinator whose work it is and tells it what they want. They may also talk with the coordinator that accepts the current step of a project task; `ledger.py next <project task ID>` says who that is.
 
-1. 开：研究员直接点开那个 +1 的会话，它自己运行 `notify.py focus open --topic '...'` 标成“研究员在用”，并用 `notify.py send` 告诉路由。
-2. 谈：研究员和这个 +1 直接讨论。期间照规范不委托它（hook 会提醒）；给它的新信息，路由用 `notify.py send --text '...' --work-item <ID>` 留言，写会话名（`Alg-p1`）。标记在的时候，别的会话的任务只进它的收件箱，研究员看不到这一点：它每次回复研究员，末尾都带一行状态提醒，由 `notify.py focus note` 打印，写明现在是“研究员在用”、收件箱压着几条、空闲满 30 分钟自动解除的钟点、研究员到别的会话说话时它正空着也会解除，以及说“谈完了”马上解除。
-3. 收：研究员说“谈完了”或“结束”，或者事情做完，这个 +1 运行 `notify.py focus close`，回复里告诉他状态已解除，接着处理收件箱里压着的留言。谈定的事写成决策包（渠道：研究员主动发起），自己上传，请书记员登记、确认“决定”这一步，填决定内容，再用【通知 #ID】告诉路由；路由照 R6 通知受影响的会话。新任务写成需求包，照包的流向走。
+1. Open: the coordinator runs `notify.py focus open --topic '...'`, with `--work-item <ID>` when it is about one. The session counts as “in use by the researcher” from then on, and the command leaves the router a line. It sends nothing itself.
+2. Talk: the researcher and this coordinator discuss it directly. By the rules nobody assigns it work meanwhile (the hook reminds you). New information for it the router leaves with `notify.py send --text '...' --work-item <ID>`, addressed by the session name (`Alg-coordinator`). While the mark is on, tasks from other sessions go only into its inbox, and the researcher cannot see that. So it ends each reply to the researcher with one line on the state, printed by `notify.py focus note`: that it is “in use by the researcher”, how many messages wait in the inbox, at what time it ends by itself after 30 idle minutes, that it also ends when the researcher speaks in another session while this one is idle, and that saying “we are done” ends it at once.
+3. Close: when the researcher says “we are done” or the like, or the matter is done, this coordinator runs `notify.py focus close`, says in its reply that the mark is lifted, and goes on with the messages that waited in the inbox. What was settled it writes as a decision package (channel: Started by the researcher), uploads it itself, asks the scribe to register it, to confirm the step “Decide” and to fill in the decision text, then tells the router with 【Notice #ID】; the router notifies the sessions concerned by R6.
 
-谈定的事没写进账本就不算数。研究员在聚焦会话里说完就关窗口的，下次入口会话开始时，先问研究员有没有要记的决定。
+What was settled in the talk does not count until it is in the ledger. When the researcher closes the window of a focus session right after talking, the first thing at the next start of the session of the entry is to ask them whether there is a decision to record.
 
-标记不用等那个 +1 自己关。它空闲满 30 分钟，或者研究员到别的会话说话、而它正空着，标记就解除；它还在忙研究员交代的事时不解除。任何一个池会话开始新一轮时 hook 都会查。解除时它的收件箱里还有没读的留言，hook 把它记进“待叫起”名单（`pool.py show` 里列成“待叫起：…”）：
+The mark need not wait for that coordinator to lift it. It is lifted once the session has been idle for 30 minutes, or when the researcher speaks in another session while it is idle; while it is still busy with what the researcher asked for it stays. The hook checks this whenever any session of the pool begins a turn. When messages in its inbox are still unread as it is lifted, the hook puts it on the list of those to be woken (in `pool.py show` it is listed as "- To be woken: …"):
 
-- 路由：hook 在你的下一轮提示“<会话名> 的“研究员在用”已解除…收件箱里有 N 条没读”，给它发一条【通知】，请它处理收件箱里的留言。留言不用重发。
-- 入口：研究员从某个 +1 的会话回到你这里说话，hook 提示那个会话的标记已解除、收件箱里有留言时，这一轮给路由发一条【通知】，请路由叫起它。各序列的 +1 收到同样的提示也这样做。
+- The router: in your next turn the hook says "“In use by the researcher” is lifted from … (…), and its inbox has … messages unread, …". Send that session a 【Notice】 and ask it to see to the messages in its inbox. The messages need not be sent again.
+- The entry: when the researcher comes from the session of a coordinator back to you, and the hook says that the mark of that session is lifted and that messages wait in its inbox, send the router a 【Notice】 in this turn and ask it to wake that session. The coordinators do the same when they get the same reminder.
 
-细节和几种异常（聚焦会话里冒出别的序列的事、研究员同时开了两个）见 `references/focus.md`。怎么找人、发消息、恢复和补位，见项目 CLAUDE.md 的运行机制一节。
+The details and a few exceptions (something of another team comes up in a focus session, the researcher has two of them open) are in `references/focus.md`. How to find a session, send messages, recover and refill is in the section “How all sessions here work” in the CLAUDE.md of the project.
 
-## 不做的事
+## What you do not do
 
-- 不替序列做专业判断，不改别人的包。
-- 不写研究任务单、需求文档、规格、结论和对外材料：这些由对应序列写。
-- 不直接写工作项、字段和状态：都交书记员。入口不直接找书记员，也不直接找各序列，都经路由。
-- 不替各序列写它们的文档：建文档谁都能做，但背景由最清楚的会话写。
-- 不跑 high-risk-write 和带 `--yes` 的命令：把完整命令写给研究员，由研究员本人执行。
-- 不给导师开飞书权限。
+- Do not judge in the place of a team, and do not change the packages of others.
+- Do not write charters, requirements docs, specs, conclusions or material for outside: the teams concerned write them.
+- Do not write work items, fields or states directly: that is all for the scribe. The entry does not go to the scribe directly but through the router.
+- Do not write their documents for the teams: anybody may make a document, but the background is written by the session that knows it best.
+- Do not run commands that are high-risk-write or have `--yes`: write the whole command out for the researcher, who runs it themselves.
+- Do not give the advisor access to Feishu.

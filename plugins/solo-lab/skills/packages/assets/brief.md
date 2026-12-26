@@ -1,63 +1,69 @@
-# 简版决策模板（各序列 +1 → 研究员）
+# Quick decision template (the coordinator of any team to the researcher)
 
-要研究员定或确认一件事，都给他一个读得到背景的飞书链接，对话里每件事只写一行。先分清写哪一种：
+Whatever the researcher has to decide or confirm reaches them as a link to a Feishu document that has the background. In the conversation each matter takes one line. First see which document it is:
 
-| 什么事 | 写什么 | 进飞书项目吗 |
+| What they have to do | What to write | Work item |
 | --- | --- | --- |
-| 用来签字的；不可逆的；改范围、成功标准、冻结项或组织规则的；定下以后要研究员亲手做的 | 决策包（`decision.md`） | 进，进决策队列 |
-| 其余要他挑或点头的事 | 简版决策，一事一份 | 默认不进；他定了以后升级的才进 |
-| 只要他动一下手、没有选项要挑的 | 研究员待办（`todo.py add`） | 进，同时建一条飞书任务 |
+| Sign or approve; decide what cannot be undone, or what changes the scope, the success criteria, what is frozen or the organization's rules; decide what takes something done by their own hand afterwards | A decision package (`decision.md`) | A Decision, in the decision queue |
+| Pick one or nod at anything else | A quick decision, one for each matter | None. It gets one when they decided and it is promoted |
+| Do something by hand, with nothing to choose | A researcher to-do (`todo.py add`) | A Researcher to-do |
 
-简版决策不是任务包：不建工作项，不进决策队列，没有默认动作，等研究员定。它放在知识库的“简版决策”节点下，研究员的回答由脚本写回同一份文档。飞书项目里只留以后还要查的决定，所以每一份都要写明建议升不升级。
+A quick decision is no task package. It is not registered, it is not in the decision queue, nothing of it happens by default: it waits until the researcher decides. The script writes their answer into the same document. Feishu Project keeps only the decisions that are looked up again later, so each quick decision says whether you advise to promote it.
 
-| 步骤 | 谁 | 做什么 |
+| Step | Who | What |
 | --- | --- | --- |
-| 写和传 | 提出的 +1 | 照下面的模板写到 `.solo-lab/packages/drafts/<序列>/`，一件事一份。运行 `docs.py brief <草稿> --apply`，脚本照模板检查，栏目不齐不传。再给路由发【通知】：要研究员确认 <一句话> <链接>，写上建议升不升级 |
-| 转 | 路由、入口 | 路由把那一句话和链接原样转给入口，没带链接的退回作者。入口把一句话和链接给研究员 |
-| 定 | 研究员 | 在对话里回话，或者在文档上批注后说“批完了”。要不要升级成决策项，他说了算；没说就照作者的建议 |
-| 写回 | 入口 | 运行 `docs.py brief <链接或草稿> --words '<研究员的原话>' --apply`，研究员说了升不升级的加 `--promote 是` 或 `--promote 否`。原话写回文档，标题前加“已定”。再用一行告诉研究员这件升不升级，把原话交给路由转给作者 |
-| 升级 | 作者 | 记的是升级的，运行 `docs.py brief <草稿> --package --apply`。脚本用简版决策的内容和研究员的原话生成一份决策包草稿，照它打印的三步上传、请书记员登记并确认“决定”、写回工作项 ID。登记请求里写上研究员选的是哪个选项 |
+| Write and upload | The coordinator that needs it decided, or the entry | Write it as below, run `docs.py brief <draft>.md --apply`, then send the router a 【Notice】: what the researcher has to confirm in one sentence, the link, and whether you advise to promote it |
+| Pass it on | Router and entry | The router passes the sentence and the link on to the entry as they are; without a link it goes back to the author. The entry gives both to the researcher |
+| Decide | The researcher | They answer in the conversation, or comment on the document and say that they are done. Whether it is promoted is theirs to say. When they say nothing about it, your advice counts |
+| Write it back | Entry | `docs.py brief <link or draft> --words '<their words>' --apply`, with `--promote yes` or `--promote no` when they said so. It puts their words into the document and “Decided \| ” in front of its title. The entry tells them in one line whether it is promoted, and gives their words to the router, who passes them on to the author |
+| Promote | The author | When it is promoted, `docs.py brief <draft>.md --package --apply` writes the two files of a decision package from the quick decision and the researcher's words. Fill in the keys it names, then take the steps it prints: upload it, have the scribe register it and confirm the step “Decide”, write the ID into the document |
 
-没定的和定了的简版决策，用 `ledger.py query briefs` 看；`ledger.py query queue` 也把没定的列在决策队列后面。
+`ledger.py query briefs` lists all quick decisions, those that wait and those that are decided. `ledger.py query queue` has those that wait below the decision queue.
 
-## 模板
+## How to write it
+
+Write two files of one name in `.solo-lab/packages/drafts/<team>/`: `<draft>.md`, the text, from the template below, and `<draft>.json` beside it, what the scripts need, from the example `brief.json`. Leave out the title, the lines at the top and the table of the options: the script writes them.
+
+To check the two files, run `python3.12 -I .claude/solo-lab/bin/docs.py brief <draft>.md`. Without `--apply` it writes nothing. It names all that is wrong in the two files, or shows what the document will open with. With `--apply` it uploads them, and the output ends with what comes next.
+
+| Key | What to write | When there is none |
+| --- | --- | --- |
+| `kind` | `"brief"` | required |
+| `title` | What is to be decided, as one question that can be told from every other one | required |
+| `from` | Your session, `"Alg-coordinator"` for example: a coordinator or the entry. A task session writes what it needs decided into its delivery doc | required |
+| `source_task` | The ID of the project task it belongs to, a number. The document goes under “Decisions” of that task: do not change the ID after the upload | required |
+| `raised_by` | The ID of the work item this came out of | `null` |
+| `options` | The ways to do it, two or more, each `{"name": "…", "consequence": "…"}`: a name of a few words; what happens then, what time or money it takes, whether it can be undone | required |
+| `executor` | The session that carries it out once it is decided, mostly yours | required |
+| `promote` | `true` when you advise to promote it, otherwise `false` | required |
+
+To change it before the researcher decided, change the two files and run the same command again: the link stays the same. An edit of the researcher on the web stops the command, which lists what each place was and is now. Bring the edits into the two files and add `--replace`. Once they decided it is not changed any more: when things have changed, write a new one.
+
+## Template
 
 ```markdown
-# 简版决策：<要研究员定什么，一个问句>
+## What this is about
+<In words that somebody who read none of the material understands.>
 
-- 所属研究任务：#<研究任务的工作项 ID>（没有写“无”）
-- 来源工作项：#<引出这件事的工作项 ID>（没有写“无”）
+## Why now
+<What is held up as long as this is not decided, and until when.>
 
-## 这是什么事
-<用研究员没读过相关材料也看得懂的话写。>
+## Recommendation
+<Which option, and why. Why you advise to promote it, or not to.>
 
-## 为什么现在要定
-<现在不定会卡住什么，卡到什么时候。>
-
-## 选项和后果
-- <选项 A>：<做了以后会发生什么，花多少时间或钱，能不能撤回。>
-- <选项 B>：<同上；其中一个可以是“不做”。>
-
-## 建议
-<选哪个，为什么。>
-
-## 定了以后谁做
-<会话名，做什么。>
-
-## 要不要升级成决策项
-<“建议升级”或“建议不升级”，后面写理由。>
-
-## 出处
-<飞书文档链接；只在本地、要研究员读的长材料先用 `docs.py page` 挂到所属工作项下，这里写链接；几行就够的抄在这里。>
+## References
+<Links to Feishu documents. Material of a few lines stands here in full.>
 ```
 
-## 填写规则
+## Rules
 
-- 一份只讲一件事。几件事一起要研究员定，写几份，入口在对话里列成几行。
-- 写到研究员不翻别的材料就能回答。出现的名词、编号、清单都在“这是什么事”里说清：是什么，在哪里，从哪来。清单逐条列出，不写“那十条”“在途的四条”。
-- “选项和后果”只写选项，至少两个，一行一个，写成“- <选项>：<后果>”，不用表格，不写引言和子条目。升级成决策包时，每一行变成选项表的一行，“：”前面的字是选项名（不写“无”）。
-- “要不要升级成决策项”以“建议升级”或“建议不升级”开头。定了以后别的会话还要照着做，或者以后还要回头查的，建议升级：新增或解除一条约束，把一件事推到某个时点再看，在两种做法里选了一种而后面的工作要建在它上面。只影响眼前这一步、做完就结束的，建议不升级。
-- 有一个选项是不可逆的、要研究员亲手做的，或者改范围和规则的，不写简版决策，写决策包。
-- 出处只给飞书链接，研究员打不开本地路径。只在本地、要研究员读的长材料用 `docs.py page` 挂到所属工作项下，这里写链接；几行就够的照旧抄进来。
-- 不临时加栏目，栏目名照模板。传上去以后要改，改草稿再跑一次 `docs.py brief <草稿> --apply`，链接不变（研究员在网页上改过正文的，脚本会停下：先 `docs.py pull <草稿> --apply` 拉回，在拉回的内容上改再跑，他说了不要网页上的改动才加 `--replace`）；研究员定了以后不再改，事情变了写一份新的。
-- 文档标题由脚本写成 `<上传日期>｜简版决策（<会话名>）：<标题>`，定了以后前面加“已定｜”。
+- One matter in each. Several matters are several quick decisions, and the entry lists them line by line.
+- The researcher can answer without looking anything up. Whatever name, number or list comes up is explained under “What this is about”: what it is, where it is, where it comes from. Write a list out, not “those ten” or “the four that are running”.
+- List only ways to do it. “Do not approve” is no option: the researcher can always say so. To go on as now is a way too: say what stays as it is.
+- When an option cannot be undone, needs something done by the researcher's hand, or changes the scope or the rules, write a decision package instead.
+- Advise to promote it when other sessions go by it later or somebody will look it up again: it adds or lifts a constraint, puts something off until a certain point, or picks one of two ways on which later work is built. Advise against it when it concerns this one step alone and is over with it.
+- The researcher cannot open a path on this machine. Hang long material they have to read under the work item it belongs to, with `docs.py page`, and give the link.
+
+## Before you hand it in
+
+Hold it against the template: every section is there and none was added, each says what it has to in as few words as it can, and no hint in angle brackets is left.

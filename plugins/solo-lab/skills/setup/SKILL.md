@@ -1,682 +1,627 @@
 ---
 name: setup
-description: 在 Claude 桌面端把一个项目目录初始化成智能体组织。用户说一句话，其余由做初始化的会话完成（会话池大到要分两轮开时，中途再回一句“继续开池”）：前置检查，命令行登录失效时发起扫码登录，生成项目文件，没有飞书项目空间就用模板创建，绑定项目空间和知识空间，开池之前请研究员信任目录，开出会话池（每个角色一个桌面会话），再请书记员建知识库节点，写 .env，四层检查后交接并报告耗时。用户说“初始化组织”“用 solo-lab 初始化这个目录”“检查部署有没有漂移”“把飞书空间接上”“绑定空间”“换空间”“开会话池”“开池”“只开会话池”“继续开池”“重新登录”“登录过期了”时使用。只支持 Claude 桌面端；不搭建、不修改飞书模板，不配置视图，不删飞书里的东西。
+description: Initialise a project directory as an agent organisation in the Claude desktop app. The user says one sentence, and the session that initialises does the rest: precheck, login by QR code, project files, a Feishu project space from the template, the binding, the trust of the directory, the session pool (one desktop session per role), the scribe's knowledge base nodes, .env, and a check in four layers. Use it when the user says, in any language, “initialise the organisation”, “initialise this directory with solo-lab”, “check whether the deployment has drifted”, “connect the Feishu space”, “bind the space”, “change the space”, “open the session pool”, “open the pool”, “only open the session pool”, “go on opening the pool”, “sign in again” or “the login has expired”. Claude desktop app only. It does not build or change the Feishu template, configure views, or delete anything in Feishu.
 ---
 
-# 初始化智能体组织
+# Initialise the agent organisation
 
-插件装一次，每个项目初始化一次。研究员做一件事：在项目目录开一个会话，说一句“用 solo-lab 初始化这个目录”。其余由这个会话做完。会话池大到要分两轮开时（默认的池一轮开完），它会停下来请研究员回一句“继续开池”。它叫初始化会话，做完以后留作研究员自己的会话，用来重新登录、检查和升级。
+The plugin is installed once, and each project is initialised once. The researcher does one thing: open a session in the project directory and say one sentence, “initialise this directory with solo-lab”. This session does all the rest. When auto mode holds back some sessions of the pool, it names them and opens them once the researcher has asked for it here. It is called the initialisation session, and afterwards it stays as the researcher's own session, for logging in again, checks and upgrades.
 
-中途要研究员动手的有三种情况：命令行登录失效时扫一次码；开池之前信任一次这个目录；客户端弹出确认框时点一下。
+There are three cases on the way where the researcher has to do something by hand: scan a code once when a command-line login has expired; trust this directory once before the pool opens; click when the app shows a confirmation.
 
-| 步 | 做什么 | 写不写飞书 |
+| Step | What to do | Writes Feishu |
 | --- | --- | --- |
-| 1 | 把将要新建的清单发给研究员，开始计时，前置检查 | 不写 |
-| 2 | 登录：只在有命令行登录失效时做 | 不写 |
-| 3 | 写任务文件，生成项目文件 | 不写 |
-| 4 | 找项目空间，没有就用模板创建 | 新建项目空间 |
-| 5 | 绑定项目空间，找到或新建知识空间 | 新建知识空间 |
-| 开池之前 | 停一次，请研究员信任这个目录 | 不写 |
-| 6 | 确认信任已经保存，开池（不写飞书）；开齐以后书记员建知识库节点 | 新建节点 |
-| 7 | 写 `.env` | 不写 |
-| 8 | 四层检查 | 只读 |
-| 9 | 结束计时，交接 | 不写 |
+| 1 | Send the researcher the list of what will be made, start the clock, precheck | No |
+| 2 | Login: only when a command-line login has expired | No |
+| 3 | Write the task file, generate the project files | No |
+| 4 | Find the project space, and make one from the template when there is none | Makes the project space |
+| 5 | Bind the project space, find or make the knowledge space | Makes the knowledge space |
+| Before the pool | Wait for the researcher to trust this directory, 3 minutes at most | No |
+| 6 | Open the pool (writes nothing in Feishu); when all are open the scribe makes the knowledge base nodes | Makes the nodes |
+| 7 | Write `.env` | No |
+| 8 | Check the four layers | Only reads |
+| 9 | Stop the clock, closing walkthrough | No |
 
-## 开始之前
+## Before you begin
 
-### 插件目录和两类脚本
+### The plugin directory and the two kinds of scripts
 
-插件根目录是本技能目录往上两级。先把它解析成绝对路径，下面的命令里 `$PLUGIN` 指这个路径，`<项目目录>` 是项目目录的绝对路径。两个路径写进命令时都加双引号：路径里常有空格和方括号。
+The root of the plugin is two levels above the directory of this skill. First resolve it to an absolute path. In the commands below `$PLUGIN` is this path, and `<project directory>` is the absolute path of the project directory. Put both paths in double quotes when you write them into a command: they often have spaces and square brackets in them.
 
-- 插件自带的脚本：`python3.12 -I "$PLUGIN/scripts/<脚本>" <子命令>`，脚本是 `setup.py`、`check.py`、`space.py` 和开池用的 `pool.py`。项目目录用 `--target` 给，在哪里运行都行。
-- 项目里的副本：`python3.12 -I .claude/solo-lab/bin/<脚本>`。第 3 步生成以后才有，在项目目录里照这个写法原样运行，前面不加环境变量，后面不接管道。
+- The scripts of the plugin itself: `python3.12 -I "$PLUGIN/scripts/<script>" <subcommand>`, where the script is `setup.py`, `check.py`, `space.py`, or `pool.py` for opening the pool. Give the project directory with `--target`; they can be run anywhere.
+- The copies in the project: `python3.12 -I .claude/solo-lab/bin/<script>`. They are there only after step 3 generated them. Run them in the project directory exactly in this form, without an environment variable in front and without a pipe behind.
 
-### 支持的环境
+### Where this works
 
-只支持 Claude 桌面端。本会话要有开会话的工具 `start_session`，还要有给别的会话发消息的工具。
+Only the Claude desktop app is supported. This session needs the tool that opens sessions, `start_session`, and the tool that sends messages to other sessions.
 
-- 两样都没有，比如终端里的 `claude`：停下，告诉用户这一版只支持 Claude 桌面端，请他在桌面应用里选中项目目录新开一个会话，再说这句话。不换成别的做法。
-- 工具都有，第 6 步开第一个会话却失败：走第 6 步的回退档。
+- When it has neither, as `claude` in a terminal: stop. Tell the user that this version supports only the Claude desktop app, and ask them to open a new session in the desktop app with the project directory selected and say the sentence again. Do not go another way instead.
+- When the tools are there but no session of step 6 opens: take the fallback of step 6.
 
-### 项目目录
+### The project directory
 
-项目目录就是本会话所在的目录。
+The project directory is the directory this session is in.
 
-- 家目录和根目录不初始化，已经有另一运行平台的组织（`.agent-org/manifest.json`）的目录也不初始化。这两种情况 `init` 会报错停下。
-- 用户另指目录的：用 `change_directory` 切过去，结束本轮，请用户回一句“继续”。工作目录到本轮结束才切换，后面的步骤要在项目目录里运行。
+- The home directory and the root directory are not initialised, and neither is a directory that has the organisation of another platform already (`.agent-org/manifest.json`). In both cases `init` stops with an error.
+- When the user names another directory: change to it with `change_directory`, end this turn, and ask the user to answer “go on”. The working directory changes only when this turn ends, and the steps that follow have to run in the project directory.
 
-### 默认值
+### Default values
 
-用户那句话里说了的照用，没说的取默认值，不停下来问。项目名是唯一的例外：没有就先问。
+Take what the user said in their sentence, and the default for what they did not say; do not stop to ask. The project name is the one exception: without one, ask first.
 
-| 项 | 默认值 |
+| Item | Default |
 | --- | --- |
-| 项目名（任务文件的 `name`） | 用户说的名字。说了项目名用项目名；没说项目名、说了飞书项目空间或知识空间的名字，用那个名字，两个都说了用项目空间的。都没说，或者只给了 simple_name、project_key 这类标识，先问研究员这个项目叫什么，不拿目录名代替：会话所在的目录名不一定规范，会话也可能没开在项目目录里。这个名字也是两个空间和侧栏分区的默认名 |
-| 描述（`description`） | 用户的原话；没说写“待立项访谈补充”，交接时提醒 |
-| 飞书项目空间（`feishu.meegle_space`） | 用户指定了已有的空间（名字、simple_name 或 project_key）就照写；没指定等于项目名。按名字精确查找：没有就用模板创建，有一个就沿用，两个以上停下列出 |
-| 知识空间（`feishu.wiki_space`） | 等于项目名。翻完全部分页再判断：没有就新建，有一个就沿用，两个以上停下列出。要用的知识空间和别的同名、或者要换到一个同名的新空间时，在任务文件里加 `feishu.wiki_space_id`，写它的 space_id：写了就按它绑定，不按名字查 |
-| 模板（`feishu.template_url`） | 不写，用约定文件 `orgspec/contract.json` 里的参考模板链接 |
-| 会话池 | 12 个会话：七个序列各一个 +1，路由和书记员，工程、基础设施、质量各一个 +0。产品、算法、运营开池只开 +1（`pool.later` 默认是 `["comms", "product", "alg"]`），有活时由它们的 +1 提补位 |
-| 模型（`models`） | 入口（项目管理 +1）用 fable，其余会话都用 opus。会话的模型不能高于开它的会话：+1 高于本会话、+0 高于它的 +1 时，高出的不生效，沿用开它的会话的模型，开会话的工具也不报错。所以本会话选 fable，入口才能用 fable；本会话是 opus 时入口也是 opus，第 8 步的回读会把它报成模型不符，记进交接 |
-| 上下文窗口 | 插件不设，跟账号和模型的默认值（现在是 100 万）。个别项目要设上限，由研究员在终端里往项目的 `.claude/settings.local.json` 写 `autoCompactWindow`：检查不把它报成漂移，重跑 `init --apply` 也不覆盖；这项设置只在会话进程启动时读，写完要退出并重开桌面应用 |
-| 权限模式 | 全池和本会话一致：开会话时不填权限模式。本会话是 auto 模式时开池不用研究员点；是 bypass 模式时，应用每开一个会话都要研究员点一次，见第 6 步 |
-| 会话标题和侧栏分区 | 标题是 `[<飞书项目空间名>] <会话名>`，会话都归入同名的分区，不置顶。分区里是 7 个 +1，+0 嵌在本序列的 +1 下面，路由和书记员都嵌在入口下面。标题要在 60 个字符以内：空间名太长或带方括号时，在任务文件里写 `pool.label` 另指一个短名 |
-| 可写路径和只读路径（`editable_paths`、`protected_paths`） | 空着，交接时提醒 |
+| Project name (`name` in the task file) | The name the user gave. When they gave a project name, use it. When they gave none but named the Feishu project space or the knowledge space, use that name, and when they named both, that of the project space. When they gave neither, or only identifiers such as simple_name or project_key, first ask the researcher what this project is called, and do not take the name of the directory instead: the directory the session is in need not have a proper name, and the session may not have been opened in the project directory. This name is also the default name of both spaces and of the sidebar section |
+| Description (`description`) | The user's own words; when they said nothing write "To be filled in at the project interview", and mention it at the closing walkthrough |
+| Feishu project space (`feishu.meegle_space`) | When the user named a space that exists (by name, simple_name or project_key), write what they said; otherwise it is the project name. It is looked up by the exact name: when there is none, it is made from the template; when there is one, it is used; when there are two or more, stop and list them |
+| Knowledge space (`feishu.wiki_space`) | The project name. Judge only after all pages were read: when there is none, make it; when there is one, use it; when there are two or more, stop and list them. When the knowledge space to use has the same name as another, or you want to change to a new one of the same name, add `feishu.wiki_space_id` to the task file with its space_id: when that is there, it is bound by that and not looked up by name |
+| Template (`feishu.template_url`) | Leave it out; the link of the reference template in the contract `orgspec/contract.json` is used |
+| Session pool | 9 sessions: one coordinator for each of the seven teams, the router and the scribe. No task session is opened with the pool: a coordinator opens one for the task that needs it |
+| Models (`models`) | All sessions have opus, the entry (PMO-coordinator) too. This session has to have opus or a higher model: it opens the whole pool, and a session cannot have a higher model than the one that opened it. One that is given a higher model gets the model of this session, and the tool that opens sessions reports no error. The read-back of step 8 reports it as a model that does not match, and it goes into the closing walkthrough. To give one role another model, write the role as a key in `models`, `pmo-coordinator` for the entry |
+| Context window | The plugin does not set it; it goes by the default of the account and the model (now 1000000 tokens). For a project that needs a limit, the researcher writes `autoCompactWindow` into `.claude/settings.local.json` of the project in a terminal: the check does not report it as drift, and running `init --apply` again does not write over it. This setting is read only when a session process starts, so after writing it, quit the desktop app and open it again |
+| Permission mode | The whole pool has the same as this session: leave the permission mode out when you open sessions. In auto mode the sessions open without a click. Auto mode may hold some back; those open in a second step in this session, as the list of `announce` told the researcher, see step 6. In bypass mode the app has them click once for each session it opens |
+| Session titles and sidebar section | The title is `[<name of the Feishu project space>] <session name>`. All sessions go into the section of the same name and are not pinned. In the section they stand beside each other. A task session that is opened later on a refill sits under the coordinator of its team. A title has to be within 60 characters: when the name of the space is too long or has square brackets, give a short name with `pool.label` in the task file |
+| Paths that can be written and paths that are read-only (`editable_paths`, `protected_paths`) | Empty; mention it at the closing walkthrough |
 
-### 授权：打印一次清单，不等回复
+### Permission: show the list once, wait for no answer
 
-开场那句话就是授权。将要新建的东西由脚本算出来、打印一次（第 1 步的 `setup.py announce`）：两个空间的名字、知识库节点数、会话数和分区名、项目目录里的文件，还有中途要研究员做的事。本会话把清单原样发给用户，这是用户看到的第一条消息；发完接着往下做，不等回复。只有项目名定不出来时，先问一句项目名，见第 1 步。清单不靠本会话自己写：名字和数目跟着任务文件和启用的序列变。
+The opening sentence is the permission. What will be made is worked out by the script and printed once (`setup.py announce` in step 1): the names of both spaces, the number of knowledge base nodes, the number of sessions and the name of the section, the files in the project directory, and what the researcher has to do on the way. This session passes the list on in the researcher's language, with no item left out and none added, and with the names and the button names as they are. It is the first message the user sees. Once it is sent, go on without waiting for an answer. Only when the project name cannot be told, ask for it first, see step 1. This session does not write the list itself: the names and the numbers change with the task file and the teams that are in use.
 
-新建以外的动作一律停下问：删除、覆盖、改已有的对象、改分享权限。下面几种情况也停下，把脚本的原话报给用户：
+For any action other than making something new, stop and ask: deleting, writing over, changing something that exists, changing sharing permissions. In these cases stop too, and give the user what the script said:
 
-- 同名的飞书项目空间或知识空间有两个以上。
-- 同名的项目空间已经有了，约定核对没通过。
-- `init --apply` 报告目录里原来就有同名文件，新版本写成了 `.new`。
-- 页面上出现升级提示、付费弹窗、权限申请或没见过的对话框。
+- There are two or more Feishu project spaces or knowledge spaces of the same name.
+- There is a project space of the same name already, and it did not pass the contract check.
+- `init --apply` reports that the directory had a file of the same name before, and the new version was written as `.new`.
+- The page shows a prompt to upgrade, a paywall, a request for permissions, or a dialog you have not seen before.
 
-### hook 生效以后
+### Once the hooks are in force
 
-第 3 步的 `init --apply` 把 hook 写进项目的 `.claude/settings.json`。hook 在本会话里什么时候开始生效，没有实测。生效以后会遇到两件事：
+`init --apply` in step 3 writes the hooks into `.claude/settings.json` of the project. When they begin to take effect in this session was not measured. Once they do, two things matter:
 
-- 项目里的脚本照规定的写法运行，不受影响。写工作项的 `workitem.py` 只有书记员能运行；写文档的 `docs.py` 由负责那份文档的会话运行。本会话两样都不运行。
-- 插件目录里的 `setup.py`、`check.py`、`space.py`、`pool.py`、`onboarding.py`：`init --apply` 把它们的路径和内容校验值记进项目清单，hook 照这份记录放行本会话运行它们，bypass 模式下也一样；角色会话运行这几个初始化脚本会被拒绝。命令里的插件路径就写初始化时用的那个绝对路径。插件升级或换了位置以后记录对不上，hook 会拦：默认权限模式下弹确认，请研究员点允许；bypass 和 dontAsk 模式下直接拒绝，这时把第 3 步 `init --apply` 那条完整命令交给研究员在终端里运行一次，记录更新后就恢复。不改写命令去绕开 hook。
+- The project's own scripts run as this skill writes them. Who may write is asked by the scripts themselves: `workitem.py --apply` takes the scribe, `docs.py --apply` a session that holds a claim. Both take the researcher's own session too, which this one is, after the hook has asked the researcher. This session runs neither.
+- The scripts in the plugin's directory (`setup.py`, `check.py`, `space.py`, `onboarding.py`, `pool.py open`): the hook does not stop this session from running them, in bypass mode or after an update of the plugin either. It refuses the commands that initialise to a session that holds a role.
 
-### 计时
+### The clock
 
-`onboarding.py` 按阶段计时。第 3 步之前项目里还没有它，用插件目录里的那份，带 `--target`：
+`onboarding.py` keeps time by stage. Before step 3 the project does not have it yet: use the one in the plugin directory, with `--target`:
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/onboarding.py" start <阶段> --target <项目目录>
+python3.12 -I "$PLUGIN/scripts/onboarding.py" start <stage> --target <project directory>
 ```
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/onboarding.py" end <阶段> --target <项目目录>
+python3.12 -I "$PLUGIN/scripts/onboarding.py" end <stage> --target <project directory>
 ```
 
-第 3 步以后用项目里的副本，在项目目录里运行：
+After step 3 use the copy in the project, and run it in the project directory:
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/onboarding.py start <阶段>
+python3.12 -I .claude/solo-lab/bin/onboarding.py start <stage>
 ```
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/onboarding.py end <阶段>
+python3.12 -I .claude/solo-lab/bin/onboarding.py end <stage>
 ```
 
-| 阶段 | 归类 | 包住什么 | 谁打点 |
+| Stage | Kind | What it covers | Who times it |
 | --- | --- | --- | --- |
-| `precheck` | 本机 | 第 1 步的 `check.py precheck` | 本会话 |
-| `login` | 等人 | 第 2 步，从发出二维码到读回已登录 | 本会话 |
-| `resume` | 等人 | 第 6 步两轮之间，从请研究员回话到他回一句“继续开池” | 本会话 |
-| `init` | 本机 | 第 3 步和第 5 步的 `init --apply` | 本会话 |
-| `project_space` | 飞书操作 | 第 4 步，从第一次查空间到预览能读到空间，创建空间也在里面 | 本会话 |
-| `binding` | 飞书操作 | 第 5 步的 `feishu --live --apply` | 本会话 |
-| `sessions` | Claude 平台 | 第 6 步开会话和预登记 | 本会话 |
-| `claims` | Claude 平台 | 第 6 步等认领、核对认领 | 本会话 |
-| `detach` | Claude 平台 | 第 6 步把会话移到顶层 | 本会话 |
-| `section` | Claude 平台 | 第 6 步建分区、归入分区、改标题 | 本会话 |
-| `prompts` | Claude 平台 | 开池之前补等和等研究员信任目录，点客户端确认框 | 本会话 |
-| `nodes` | 飞书操作 | 建知识库节点 | 书记员 |
-| `env` | 本机 | 第 7 步 | 本会话 |
-| `readback` | 飞书操作 | 第 8 步的 `check --live` | 本会话 |
+| `precheck` | This computer | `check.py precheck` of step 1 | This session |
+| `login` | Waiting for a person | Step 2, from showing the QR code to reading back that the login is there | This session |
+| `resume` | Waiting for a person | In step 6, from naming the sessions that auto mode held back until the researcher says to open them | This session |
+| `init` | This computer | `init --apply` of step 3 and step 5 | This session |
+| `project_space` | Feishu | Step 4, from the first look for the space until the preview can read it, with making the space in it | This session |
+| `binding` | Feishu | `feishu --live --apply` of step 5 | This session |
+| `sessions` | Claude platform | Opening and pre-registering sessions in step 6 | This session |
+| `claims` | Claude platform | Waiting for claims and checking them in step 6 | This session |
+| `detach` | Claude platform | Moving sessions to the top level in step 6 | This session |
+| `section` | Claude platform | Making the section, filing in it and changing titles in step 6 | This session |
+| `prompts` | Claude platform | Waiting for the researcher to trust the directory before the pool opens, and clicks on confirmations in the app | This session |
+| `nodes` | Feishu | Making the knowledge base nodes | The scribe |
+| `env` | This computer | Step 7 | This session |
+| `readback` | Feishu | `check --live` of step 8 | This session |
 
-- 阶段名只能用表里的。脚本里还有一个 `wiki_space`（知识空间的查找和新建）：它和绑定在同一条命令里，分不开，时间记在 `binding` 里，不单独打点。
-- 同一个阶段可以记多次。上一次没 `end`，不能再 `start`；不同的阶段可以重叠。
-- 只有归类是“飞书操作”的阶段计入 300 秒这个指标。它只是指标，不影响第 8 步的结论。
-- 计时命令报错不拦初始化：报错就跳过，接着做。
+- Use only the names in this table. The script has one more, `wiki_space` (finding and making the knowledge space): that is in the same command as the binding and cannot be told apart, so its time goes into `binding` and it is not timed by itself.
+- The same stage can be timed more than once. While the last one has no `end`, it cannot `start` again; different stages can overlap.
+- Only the stages of the kind “Feishu” count towards the target of 300 seconds. It is only a target, and does not change the result of step 8.
+- An error of a timing command does not stop the initialisation: pass over it and go on.
 
-## 第 1 步：把清单发给研究员，开始计时，前置检查
-
-```bash
-python3.12 -I "$PLUGIN/scripts/setup.py" announce --target <项目目录> --name <项目名>
-```
-
-这是本会话运行的第一条命令。单独运行，不和别的命令连在一条里。它只读本地文件；输出的第一行是给本会话的话，下面是将要新建的清单。
-
-**运行完先发一条消息，内容就是这份清单，一个字不改。研究员看到的第一条消息应该是它。** 发完不等回复，接着运行下面的命令。
-
-- 照“默认值”定不出项目名的（用户没说项目名，也没说空间的名字）：先不运行这条命令，问研究员一句“这个项目叫什么名字？它也会用作飞书项目空间、知识空间的名字和会话标题的前缀。”，结束本轮。研究员回话以后从这里接着做，这时清单仍是他看到的第一份清单。不写 `--name`、也不写 `--task` 时，脚本报“出错：还没有项目名…”，不会用目录名。
-- 用户那句话里还说了别的设置（空间名、会话池的大小、标题前缀、模型）：先照第 3 步把任务文件写好，把 `--name <项目名>` 换成 `--task <任务文件>`。只启用部分序列的，再加 `--sequences`，和第 3 步的 `init` 写的一样。
-- 目录已经初始化过的：脚本照它原来的任务文件算，最后多打印一行“这个目录已经初始化过：…”。
-- 报“出错：不在家目录或根目录里初始化…”或“出错：目标目录已有另一运行平台的组织…”：照“项目目录”一节处理，不往下做。
-- 报“出错：会话标题的前缀取自飞书项目空间的名字…”：名字超过 40 个字，或者带方括号。照第 3 步把任务文件写好，在 `pool.label` 里写一个不带方括号的短前缀，改用 `--task`。
+## Step 1: send the researcher the list, start the clock, precheck
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/onboarding.py" begin --target <项目目录>
+python3.12 -I "$PLUGIN/scripts/setup.py" announce --target <project directory> --name <project name>
 ```
 
-重复运行不会重置起点。上一次初始化已经结束的，这次记成“补齐”，和首次分开。
+This is the first command that this session runs. Run it by itself, not chained with other commands. It reads only local files. The first line of the output is for this session; below it is the list of what will be made.
+
+**Once it has run, first send one message with this list. The list is printed in English: pass it on in the researcher's language, every line of it, and add nothing; copy the names of the spaces, the name of the section, the paths and the button names (“Trust this workspace?”, “Trust workspace”, “Cancel”) as they are, without translating them. This should be the first message the researcher sees.** Do not wait for an answer once it is sent, go on to run the commands below.
+
+- When “Default values” gives no project name (the user said neither a project name nor the name of a space): do not run this command yet. Ask the researcher, in their language, what this project is called, and say that the name is also used for the Feishu project space, for the knowledge space and as the prefix of the session titles; then end this turn. Once they have answered go on from here, and the list is still the first one they see. Without `--name` and without `--task` the script reports "There is no project name yet: …" and does not use the name of the directory.
+- When the user's sentence has other settings too (the name of a space, the size of the session pool, the prefix of the titles, models): first write the task file as in step 3, and put `--task <task file>` in place of `--name <project name>`. When only some of the teams are to be used, add `--sequences` as well, the same as for `init` in step 3.
+- When the directory was initialised before: the script goes by the task file it has, and prints one more line at the end, "This directory was initialised before: the names and the number of sessions come from its …."
+- "Do not initialise in the home directory or the root directory: …" or "The target directory already has the organisation of another platform. …": deal with it as “The project directory” says, and do not go on.
+- "The prefix of the session titles is the name of the Feishu project space, …": the name is longer than 40 characters or has square brackets. Write the task file as in step 3, with a short prefix without square brackets in `pool.label`, and use `--task`.
+
+```bash
+python3.12 -I "$PLUGIN/scripts/onboarding.py" begin --target <project directory>
+```
+
+Running it again does not reset the start. When the last initialisation has ended already, this one is recorded as "repair", apart from the "first".
 
 ```bash
 python3.12 -I "$PLUGIN/scripts/check.py" precheck
 ```
 
-打点：`precheck`。它逐项打印“通过、提醒、失败、跳过”，最后一行是“预检：没有失败项。”或“预检：N 项失败。”。
+Timing: `precheck`. For each item it prints "passed", "reminder", "failed" or "skipped", and the last line is "Precheck: nothing failed." or "Precheck: … failed.".
 
-- “lark-cli 用户身份”或“meegle 登录”失败：做第 2 步。
-- 版本太低、诊断上报这类要升级或改设置的：把命令给研究员，由他本人执行，不代跑。
-- “飞书项目权限”是提醒、说明写着“这个账号还看不到任何空间”：接着做，第 4 步用模板建出项目空间。
-- 其余各项的含义和处理办法见 `references/precheck.md`。
+- "lark-cli user identity" or "meegle login" failed: do step 2.
+- A version that is too low, diagnostic reporting and the like, where something has to be upgraded or a setting changed: give the researcher the command to run in person, and do not run it for them.
+- "Feishu project permission" is a reminder and says "this account sees no space yet; the initialisation makes one from the template": go on, step 4 makes the project space from the template.
+- For what the other items mean and what to do about them see `references/precheck.md`.
 
-## 第 2 步：登录
+## Step 2: login
 
-前置检查里登录都通过的，跳过这一步。
+Skip this step when all logins passed the precheck.
 
 ```bash
 python3.12 -I "$PLUGIN/scripts/setup.py" login
 ```
 
-它给登录失效的那个命令行发起设备码登录，两个都失效就各发起一次。每个命令行打印三行：“<命令行>：请研究员扫码或打开链接授权，N 分钟内有效。”、二维码图片的路径、链接。把图片和链接交给研究员，开始给 `login` 打点。设备码不打印，本会话不接触密码、验证码和令牌。
+It starts a device-code login for the command line whose login has expired, and one for each when both have. For each command line it prints three lines: "…: ask the researcher to scan the QR code or open the link and authorise it; …", the path of the QR code image, "QR code image: …", and the link, "Link: …". Give the image and the link to the researcher and start timing `login`. The device code is not printed, and this session does not touch passwords, verification codes and tokens.
 
-研究员说扫好了，或者过一会儿，读回登录状态：
+When the researcher says that they have scanned it, or after a while, read the state of the login back:
 
 ```bash
 python3.12 -I "$PLUGIN/scripts/setup.py" login --wait
 ```
 
-| 输出 | 怎么办 |
+| Output | What to do |
 | --- | --- |
-| “<命令行>：已登录。” | 结束 `login` 打点，接着做 |
-| “<命令行>：还没授权，二维码还有 N 分钟有效；…” | 提醒研究员扫码，再运行一次 `login --wait` |
-| “<命令行>：授权超时，这次的二维码作废；重新运行 setup.py login。” | 从 `setup.py login` 重来 |
-| “出错：<命令行> 的设备码登录没发起成…” | 这个命令行的登录请研究员在自己的终端里做，做完重跑第 1 步的前置检查 |
+| "…: logged in." | End the timing of `login` and go on |
+| "…: not authorised yet; …" | Remind the researcher to scan the code, then run `login --wait` once more |
+| "…: the authorisation timed out, …" | Start again from `setup.py login` |
+| "The device-code login of … could not be started …" | Ask the researcher to log in to this command line in their own terminal, and after that run the precheck of step 1 again |
 
-- `--wait` 最多等 300 秒。运行命令的超时比它短时，加 `--timeout <秒数>`，没等到就再运行一次。
-- 不直接运行 `lark-cli auth login` 和 `meegle auth login`：登录只走 `setup.py login` 这一个入口。项目初始化以后，直接运行它们会被项目权限和 hook 拒绝。
-- 以后角色会话报“登录过期”，也回到本会话做这一步。角色会话运行 `setup.py login` 会被 hook 拒绝。
+- `--wait` waits 300 seconds at most. When the timeout of the command you run it in is shorter, add `--timeout <seconds>`, and run it once more when the login did not come.
+- Do not run `lark-cli auth login` or `meegle auth login` directly: `setup.py login` is the only way to log in. Once the project is initialised, the permissions of the project and the hook refuse them when they are run directly.
+- When a session with a role reports “the login has expired” later, come back to this session for this step too. The hook refuses `setup.py login` to a session with a role.
 
-## 第 3 步：写任务文件，生成项目文件
+## Step 3: write the task file, generate the project files
 
-任务文件只放脚本和 hook 要用的几项，不写研究内容。照“默认值”写在本会话的临时目录里（比如 `$TMPDIR/solo-lab-task-<项目名>.json`），不写进项目目录：项目里只留 `init` 生成的那一份 `.solo-lab/task.json`。下面把这份文件的路径写作 `<任务文件>`：
+Load `start_session` with ToolSearch before anything else in this step. It is called right after `init --apply`, and the researcher waits for it.
+
+The task file has only the few things that the scripts and the hooks need, and nothing of the research. Write it by “Default values” into the temporary directory of this session (such as `$TMPDIR/solo-lab-task-<project name>.json`), not into the project directory: the project keeps only the one that `init` generates, `.solo-lab/task.json`. Below, the path of this file is written as `<task file>`:
 
 ```json
 {
-  "name": "<项目名>",
-  "description": "<一句话描述>",
+  "name": "<project name>",
+  "description": "<one sentence that describes it>",
   "feishu": {
-    "meegle_space": "<飞书项目空间名>",
-    "wiki_space": "<知识空间名>"
+    "meegle_space": "<name of the Feishu project space>",
+    "wiki_space": "<name of the knowledge space>"
   }
 }
 ```
 
-- 必填的只有 `name`、`description` 和 `feishu.meegle_space`。
-- `name` 照“默认值”定，用户只给了空间名的就是空间名。`feishu.meegle_space` 写用户指定空间时用的原话，可以是名字、simple_name 或 project_key；`CLAUDE.md` 和 `.solo-lab/feishu/README.md` 在绑定以后显示空间在飞书里的名字。
-- `feishu.wiki_space` 不写就用项目名。
-- 用户说了别的设置才加别的项：`editable_paths`、`protected_paths`、`models`、`pool`（`p0`、`later`、`max_sessions`、`label`）、`feishu.template_url`。格式见 `$PLUGIN/scaffold/task.example.json`。
-- 目录已经初始化过的（有 `.solo-lab/task.json`，升级和重跑都算）：没有要改的设置时不重写任务文件，运行下面第二条命令，不带 `--task`。有要改的，把 `.solo-lab/task.json` 复制到项目目录以外改好，运行第一条命令，`--task` 写改好的文件。
+- Required are only `name`, `description` and `feishu.meegle_space`.
+- `name` goes by “Default values”: when the user gave only the name of a space, it is that. In `feishu.meegle_space` write the words with which the user named the space; it can be the name, the simple_name or the project_key. `CLAUDE.md` and `.solo-lab/feishu/README.md` show the name the space has in Feishu once it is bound.
+- Without `feishu.wiki_space` the project name is used.
+- Add other items only when the user gave other settings: `editable_paths`, `protected_paths`, `models`, `pool` (`max_sessions`, `label`), `feishu.template_url`. For the format see `$PLUGIN/scaffold/task.example.json`.
+- When the directory was initialised before (it has `.solo-lab/task.json`; this covers upgrades and running again): when no setting is to change, do not write the task file again, and run the second command below, without `--task`. When one is, copy `.solo-lab/task.json` to a place outside the project directory, change it there, and run the first command with the changed file in `--task`.
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --task <任务文件> --apply
+python3.12 -I "$PLUGIN/scripts/setup.py" init --target <project directory> --task <task file> --apply
 ```
 
-目录已经初始化过的：
+When the directory was initialised before:
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --apply
+python3.12 -I "$PLUGIN/scripts/setup.py" init --target <project directory> --apply
 ```
 
-不带 `--task` 时脚本读 `.solo-lab/task.json`，也就是上次 `init` 写进项目、现在生效的那一份，启用的序列也照上次的；输出开头有一行“任务文件：没写 --task，…”。要改设置的，把 `.solo-lab/task.json` 复制到项目目录以外改好，再用 `--task` 传进去。1.1.7 及以前的项目，根目录里还有一份初始化时写的 `solo-lab.task.json`，不拿它重跑：它没跟着后来的设置改，照它生成会把后加的可写路径和只读路径去掉。
+Without `--task` the script reads `.solo-lab/task.json`, which is what the last `init` wrote into the project and what is in force now, and the teams in use are those of the last time too; the output begins with a line "Task file: without --task, …". To change settings, copy `.solo-lab/task.json` to a place outside the project directory, change it there, and pass it in with `--task`. A project of 1.1.7 or before also has a `solo-lab.task.json` in its root directory, written at the initialisation. Do not run it again with that one: it did not follow the changes of settings since, and generating by it takes away the writable and read-only paths that were added later.
 
-打点：`init`。看两处：
+Timing: `init`. Look at two places:
 
-- 最后一行“已写入 N 处。”。同样的输入再运行一次，是“已写入 0 处。”。
-- “合计”一行。里面有“本地改过，新版本写 .new”或“内容不同，.new 已存在”，说明目录里原来就有同名文件，脚本没有覆盖它。把这些文件列给用户，停下，请他对照合并。`CLAUDE.md` 和 `.claude/settings.json` 没合并以前不开池：会话读不到组织规则，hook 也没装上。
+- The line "Written in … places.". Run again with the same input, the number in it is 0. When a next step in English follows it, go by “Open the trust session right away”.
+- The line "In all: …". When it has "changed here, the new version goes to .new" or "content differs, .new already there", the directory had files of the same name before, and the script did not write over them. List these files for the user, stop, and ask them to compare and merge. Before `CLAUDE.md` and `.claude/settings.json` are merged do not open the pool: the sessions cannot read the rules of the organisation, and the hooks are not installed either.
 
-输出里的“提醒：任务文件没有写 editable_paths…”“提醒：任务文件没有写 protected_paths…”记进交接。“提醒：项目还没绑定飞书空间”是下两步的事。
+"Reminder: the task file has no editable_paths, …" and "Reminder: the task file has no protected_paths, …" in the output go into the closing walkthrough. "Reminder: this project is not bound to a Feishu space yet. …" is for the next two steps.
 
-### 写完不停
+### Open the trust session right away
 
-写完不停，接着做第 4 步；只有上面说的 `.new` 要合并时才停。第 4、5 步建空间、绑定，不需要研究员信任这个目录；信任放在开池之前，见“开池之前：请研究员信任这个目录”。
+The app starts no session in this directory until the researcher trusts it. While that is awaited, `init --apply` ends with what to do next.
 
-hook 写进去以后，研究员在本会话里发的任何一句话都可能弹出信任框：应用查信任的结果存 5 分钟，什么时候过期看不出来。从这里到开池之前，凡是停下来等研究员回话（请他合并 `.new`，第 4、5 步同名的空间或任务清单请他挑，用模板建空间请他扫码或自己建好说一声，遇到没见过的对话框问他），回复里都原样加上这句：
-
-> 提醒：你在本会话里回话时，可能弹出 Trust this workspace?。点 Trust workspace；默认选中的是 Cancel，点了它这句话发不出去，要再发一次。
-
-他这时点了 Trust workspace，信任就保存了，开池之前不再为信任停。
-
-只启用部分序列用 `--sequences`，项目管理和质量必须启用。已经初始化过的目录要加序列或减序列，重跑 `init` 时在 `--sequences` 里把要启用的全部写上，不写就照上次的；减掉的序列留下的两份角色文件，`check` 会点名，由研究员删。生成了哪些文件、各自管什么，见 `references/mechanisms.md`。
-
-| 报错 | 怎么办 |
-| --- | --- |
-| “不在家目录或根目录里初始化：换一个只放这个项目的目录” | 请用户指一个项目目录 |
-| “目标目录已有另一运行平台的组织。…” | 停下，请用户换一个独立的目录 |
-| “研究任务里有不认识的字段：…” | 照列出的可写字段改任务文件 |
-| “研究任务的 mode 只支持 pool（桌面会话池）：…” | 删掉任务文件里的 `mode` 一行 |
-
-## 第 4 步：找项目空间，没有就用模板创建
-
-先预览。它读 `.solo-lab/task.json` 里写的空间，只读飞书，不写文件：
-
-```bash
-python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live
-```
-
-打点：`project_space`，到预览能读到空间为止。约定核对有问题，或者空间里没有一种类型对得上时，这条命令的退出码是 1；预览和写入都一样。
-
-| 输出 | 意思 | 怎么办 |
-| --- | --- | --- |
-| “出错：没有叫“<空间名>”的飞书项目空间，没有绑定。用模板建一个：…” | 空间不存在。脚本在 `.solo-lab/feishu/ids.json` 记下这个名字，第 5 步绑定同名空间时记成初始化新建的 | 照 `references/create-space.md` 用模板创建，建好重跑这条命令 |
-| “出错：按“<空间名>”找到 N 个飞书项目空间，要正好一个。候选：…” | 同名空间不止一个 | 停下，把候选列给用户。他选定后，把 `.solo-lab/task.json` 复制到项目目录以外，`feishu.meegle_space` 改成选定的 simple_name 或 project_key，运行 `init --task <改好的文件> --apply`，再重跑这条命令 |
-| “约定核对（contract_version 4）：通过” | 空间符合约定 | 做第 5 步 |
-| “约定核对（…）：N 个问题，见 .solo-lab/feishu/binding.md 的“要处理的问题””，后面还有一句“空间“<空间名>”里没有一种类型对得上插件的约定。…” | 这个名字的空间不是用模板建的 | 停下问用户：换一个空间名，还是这个空间里的类型只是名字不同 |
-| 只有“约定核对（…）：N 个问题…”，没有后面那一句 | 空间认出来了，个别槽位对不上 | 停下。名字不同的用技能 `solo-lab:space-bind` 提出对应方案；空间里确实没有的，把问题表交给用户转给模板维护者 |
-
-预览末尾打印 `.solo-lab/feishu/binding.md` 的全文。新空间里没有工作项，“提醒”一节会有几条“…还没有工作项，流程图读不到；登记第一条以后重读”，这是正常的：第一条研究任务登记以后重读，见“初始化之后”。
-
-预览也查知识空间。打印“提醒：有 N 个知识空间叫“<名字>”…”的，停下把这些 space_id 列给用户。
-
-## 第 5 步：绑定
-
-```bash
-python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live --apply
-```
-
-打点：`binding`。它读空间结构，把约定里的槽位绑到这个空间，写入 `.solo-lab/feishu/ids.json`（绑定）、`.solo-lab/feishu/space.json` 和 `.solo-lab/feishu/space.md`（空间结构）、`.solo-lab/feishu/binding.md`、`.solo-lab/org/phases.md`。知识空间找不到同名的，这一次新建，打印“知识空间：没有叫“<名字>”的，已新建。”。它还按“<空间名> 等研究员处理”找项目的飞书任务清单，没有就新建，把清单的标识记进 `.solo-lab/feishu/ids.json`，打印“飞书任务清单：没有叫“<名字>”的，已新建。…”：研究员待办和等研究员定的决策、简版决策会建成这个清单里的飞书任务，负责人是研究员。
-
-- 最后一行是“已写入 .solo-lab/feishu/ids.json、…。”，上面有“约定核对（contract_version 4）：通过”，才算绑上。
-- “提醒：新建知识空间没有拿到 space_id。…”：先在网页上看它建出来没有，再重跑这条命令，已经建出来的会被找到并沿用。
-- “提醒：没能读回知识空间：…”：多半是 lark-cli 的登录失效，做第 2 步后重跑。
-- “提醒：lark-cli whoami 里没有用户身份的 open_id；研究员待办和等研究员定的事建不了飞书任务”：不影响初始化，记进交接。
-- “提醒：没能读回飞书任务清单：…”或“提醒：没能读回新建飞书任务清单：…”：多半是登录没带飞书任务的读写权限。看第 1 步预检的“飞书任务权限”一行；缺的话请研究员本人在终端里运行 `lark-cli auth login --domain task`，补上以后重跑这条命令。任务清单没建成不影响后面的步骤：研究员待办先留在本地，记进交接。
-- “提醒：新建飞书任务清单没有拿到 guid。…”：先在飞书任务里看这个清单建出来没有，再重跑这条命令，已经建出来的会被找到并沿用。
-- “提醒：有 N 个飞书任务清单叫“<名字>”，没有自动选…”：停下把这几个列给研究员，他选定以后把那个清单的 guid 写进 `.solo-lab/feishu/ids.json` 的 `lark.todo_tasklist.guid`，再重跑。
-
-绑定写入以后重跑一次 `init --apply`，让 `CLAUDE.md` 和开池清单带上空间的标识和名字（打点：`init`）。这时目录已经初始化过，不带 `--task`：
-
-```bash
-python3.12 -I "$PLUGIN/scripts/setup.py" init --target <项目目录> --apply
-```
-
-然后核对一次：
-
-```bash
-python3.12 -I "$PLUGIN/scripts/check.py" check --target <项目目录>
-```
-
-这时该看到“本地配置：就绪”，“飞书”一层只剩“知识库节点还缺 23 个…”。
-
-- “飞书”一层报“飞书项目空间还没绑定”：绑定没写进去，回到本步开头。
-- 报“还没有知识空间”：知识空间没找到也没建成，看上一条命令的“提醒”，处理后重跑。
-- “会话”和“书记员写入”两层这时有问题是正常的，第 6 步做完才就绪。
-
-空间的三层关系、绑定怎么匹配、换空间，见 `references/feishu-space.md`。
-
-## 开池之前：请研究员信任这个目录
-
-第 3 步第一次往这个目录写入 hook 以后，桌面应用要研究员信任这个目录，才让会话在里面开出来；没信任时，用 `start_session` 开的会话直接失败，显示 “Couldn't start: This workspace isn't trusted”。应用在研究员往这个目录的会话里发消息时查信任，没信任就弹框问他：标题 “Trust this workspace?”，按钮 “Trust workspace” 和 “Cancel”，默认选中 Cancel。点 Trust workspace，那条消息接着发出去；点 Cancel，消息不发。
-
-应用查信任的结果要存 5 分钟，改项目设置不清它。第 3 步写完设置以后 5 分钟内研究员发消息，应用拿的可能还是写设置以前存下的“已信任”，不弹框。所以引导消息等设置文件写好满 6 分钟再给：第 4、5 步先做，时间过去大半，一般只补等一两分钟。设置文件写好的时间，是 `.claude/settings.json` 最后一次写入的那一刻，研究员用 mv 合并 `.new` 的算合并那一刻；`trust-wait` 补等、`pool.py trust` 读日志，都从这个时间算起；开池时有会话报 `trust_required`、目录改回了“待信任”的，`pool.py trust` 从目录回到等信任的时刻算起，见第 6 步“确认信任已保存”。
-
-1. 运行 `python3.12 -I .claude/solo-lab/bin/onboarding.py start prompts`。
-2. 先看信任是不是已经保存了：
-
-   ```bash
-   python3.12 -I "$PLUGIN/scripts/pool.py" trust --target <项目目录>
-   ```
-
-   返回 0：不用停。目录不在等信任（升级、重跑），或者研究员在前面停下回话时已经在弹框上点过 Trust workspace，应用保存了信任。运行 `onboarding.py end prompts`，做第 6 步，跳过“确认信任已保存”，直接照开池清单开。返回 1、4 或 3 都不照它的输出办：引导消息还没给过，接着做下一条，`trust-wait` 补等完再停。返回 2：照输出处理（项目里还没有 `.claude/settings.json` 的，回第 3 步），再从这一条重跑。
-3. 运行下面这条命令，Bash 的超时给 420000 毫秒：
-
-   ```bash
-   python3.12 -I "$PLUGIN/scripts/setup.py" trust-wait --target <项目目录>
-   ```
-
-   它从设置文件写好的时间算起，不满 6 分钟就先等够，最多 360 秒，再打印“必须停下：…”。等多久由它算，本会话不自己数时间，也不另外等。
-4. 输出末尾是“必须停下：…”：结束本轮。回复正文里把“必须停下”那一段原样写出来，给研究员在别的设备上看、看不到按钮的时候用。收尾时给一条引导消息 `Trust workspace`：收尾工具里的一个回复按钮，按钮上就写这两个词。点一下就是替研究员在本会话里发出这句话；发消息才会弹框，信任靠弹框上的 Trust workspace。它不是确认步骤，不给“信任过了”这类按钮。
-5. 研究员发来消息，不管写的是什么，运行 `python3.12 -I .claude/solo-lab/bin/onboarding.py end prompts`，接着做第 6 步。不问他信任了没有，也不拿他的话判断：信任有没有保存，第 6 步开头由脚本读应用日志确认。
-
-| `trust-wait` 的输出 | 怎么办 |
-| --- | --- |
-| “这个目录不在等研究员信任…” | 升级、重跑，或者信任已经确认过（一般第 2 条已经返回 0）。不停：运行 `onboarding.py end prompts`，直接照第 6 步的开池清单开，不运行 `pool.py trust` |
-| “出错：项目设置 .claude/settings.json 里还没有插件的 hook…” | 第 3 步把设置写成了 `.new`，还没合并。照第 3 步停下，请研究员合并 |
-
-- 研究员点了 Cancel：那句话没发出，本会话收不到消息，停在这一步，什么会话都没开。引导消息的正文写着想接着做就再点一次；他再点、点了 Trust workspace，消息到了接着做第 6 步。
-- 研究员过后重新说“用 solo-lab 初始化这个目录”：照常从第 1 步做。第 3 步写入 0 处，第 4、5 步找到上次建好的空间接着用，不重建。那句话弹了框、他点了 Trust workspace 的，到这里第 2 条返回 0，不再停；还没保存的，`trust-wait` 不用补等（设置文件写好早就满 6 分钟），给引导消息。
-- 只停这一次。信任没成时飞书空间已经建好，插件不删飞书里的东西，重跑会接着用。
-- 不请研究员在这个目录新开会话：改完设置 5 分钟内新开的会话启动时就被拦下，留下一个失败的会话。研究员点引导消息以前也不开任何会话：本会话开出的会话开在它自己的目录里，应用不弹框，没信任就当场失败，开会话的工具还照样回报开出来了。
-- 研究员说信任过了，不能代替弹框上的那一下：输出里有“必须停下”，就照上面停。信任是研究员的批准：会话不替他改设置，不想办法绕开。
-
-## 第 6 步：开池
-
-### 确认信任已保存
-
-开第一个会话之前，先确认信任已经保存。“开池之前”第 2 条已经返回 0、没有停的，或者 `trust-wait` 说“这个目录不在等研究员信任”的，跳过这一段，直接照下面的开池清单开。上一段停下、研究员点过引导消息、他的消息到了以后，运行：
-
-```bash
-python3.12 -I "$PLUGIN/scripts/pool.py" trust --target <项目目录>
-```
-
-它只读应用日志 `~/Library/Logs/Claude/` 下的 `main.log` 和 `main1.log`，只看设置文件写好以后、关于这个目录的行，不读 `~/.claude.json`。目录是会话报 `trust_required` 以后改回“待信任”的，只看目录回到等信任以后的行，下面的 11 分钟也从这个时刻算。这个时刻是那个会话预登记的时刻：应用开它时已经不认这个目录的信任，那以前保存的信任不算，那以后研究员再点信任保存的算，哪怕是在 `failed --add` 记下它之前点的；会话没预登记的，从 `failed --add` 记下它的时刻算。有 `LocalSessions.saveTrust` 就算信任已保存。没有的话，看应用最近一次查这个目录信任的结果：`LocalSessions.checkTrust: cwd=<目录>` 那一行和它后面第一条 `checkTrust: trusted=` 配成一对。结果那一行不写目录：这一行之前别的检查还没出结果，或者两行中间夹着别的目录的检查，就算配不准。
-
-- 返回 0，“信任已保存：…”：已记进 `.claude/state/trust.json`。开池清单没有第 0 批，照清单从第 1 批分批开。
-- 返回 0，“这个项目没有在等研究员信任…”：信任早先确认过，或者 init 不是第一次往这个目录写 hook。什么都没读、没写，照清单开。
-- 返回 1，“信任没保存：…”：应用已经刷新，它查过这个目录的信任、结果是没有，之后也没有保存。要么弹了框研究员没点 Trust workspace（默认选中的是 Cancel），要么他只是切到了这个会话、框还没弹出来，哪种都是现在再点一次引导消息就会弹框。什么都没写，不开会话。照输出结束本轮，收尾时再给一条引导消息 `Trust workspace`；他的消息到了以后重跑这条命令。
-- 返回 4，“应用还没刷新：…”：设置文件写好以后应用没查过这个目录，或者查的结果还是写好以前的“已信任”，说明应用还在用旧缓存、没弹框；配不准时分不清应用刷新了没有，也这样办。应用的缓存到设置文件写好的时间加 11 分钟才一定过期，过了这个时刻再点，两种情况都会弹框。什么都没写，不开会话，也不在输出给的时刻之前请研究员再点：等到那个时刻（可以照输出在后台运行 `sleep`），再结束本轮，收尾时给一条引导消息 `Trust workspace`；他的消息到了以后重跑这条命令。
-- 返回 3，“应用日志看不出…”：读不到 `main.log`，或者设置文件写好已经过了 11 分钟、日志还是看不出来（应用升级可能改了写法）。退回先开入口探路：开池清单把入口单独列成第 0 批，见下面的“探路：先开入口”。
-- 返回 2：项目里还没有 `.claude/settings.json`，或者命令出错。照输出处理好，再重跑这条命令。
-
-### 开池清单
-
-```bash
-python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录>
-```
-
-只读。第一行是“开池清单：<项目名>（共 12 个会话，总上限 30）。会话标题的前缀和侧栏分区的名字：<分区名>”。下面按批列出本会话要开的 7 个 +1，每个带 name、title、model、prompt、background 和 expect，后面缩进列出它下面的会话。
-
-会话按委托的方向开：本会话开各序列的 +1，+1 在首轮里开出本序列的 +0。侧栏里谁开出的会话就嵌在谁下面，所以开完以后各序列是 +1、+0 两层。入口 `PMO-p1` 下面是路由 `PMO-p0-router` 和书记员 `PMO-p0-ledger`，两个平级。+0 不开会话，+0 之间不分上下级。
-
-开池不碰飞书：每个会话开局只认领，书记员也一样。会话池开齐以后，书记员的初始化写入单独做，见“书记员的初始化写入”。
-
-清单开头要是有“目录还在等研究员信任：…”：`pool.py trust` 没能从应用日志确认信任（返回 3）。清单把入口 `PMO-p1` 单独列成第 0 批，先开它探路，见下面的“探路：先开入口”。
-
-清单开头要是有“注意：本会话是 bypass 模式。…”：bypass 模式下应用对每一次开会话都要研究员点一次确认，卡片弹在发起的那个会话里，这是应用有意留的确认，不去绕开。照清单写的办：
-
-- 它给出两种做法的：先不开池，把两种做法原样告诉研究员，结束本轮等他选。他选换 auto 模式，本会话到此为止，新会话从开池接着做；他选留在本会话，接着往下开。
-- 它写“接着在本会话开”的：已经有会话开出来了，不换模式。告诉研究员每开一个会话要到弹卡片的那个会话里点一次，然后接着开。
-- 研究员没点之前，那个会话停在等确认，`--wait` 会超时并列出还差谁。这时提醒研究员去点，再重跑一次 `--wait`。
-
-### 探路：先开入口
-
-清单里有第 0 批时，先只开入口，照下面“每一批做五件事”的前三件开出来（开会话、移到顶层、预登记），第四、五件换成：
-
-```bash
-python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录> --wait 90 --batch 0
-```
-
-入口在项目里开起来，它的 SessionStart hook 就把“待信任”改成“已信任”：这说明应用信任了这个目录。这条命令等到“已信任”才返回，最多 90 秒。
-
-- 返回 0，最后一句是“目录已受信任：…接着照开池清单从第 1 批往下开”：照原来的批次开其余的 +1，入口已经开过，不再开。入口首轮照旧开路由和书记员。
-- 返回 1，“目录已受信任，可是在项目里开起来的不是 PMO-p1…”：研究员自己开的会话先起来了，入口其实没开成。照输出先用 `get_session` 看原来那个入口，开不起来的记下来，再重开一个入口，然后接着开第 1 批，不用再等探路。
-- 返回 1，“…还没在项目里开起来”，或者 `start_session` 直接回报会话没开起来：目录多半还没受信任。`pool.py trust` 返回 3 只说明日志看不出来，研究员其实可能在弹框上点了 Cancel：入口就开不起来，侧栏里留下一个失败的会话。照输出办：先用 `get_session` 看这个入口，开不起来的照第 5 件事用 `pool.py failed … --add` 记下来，交接时和别的开不起来的会话一起问研究员归不归档，见第 9 步。不点 Try again：会话没开起来时开局任务已经撤回，点了也不一定送得到；这时也不归档，它没认领，名字不占。记完结束本轮，把输出那段话原样告诉研究员，收尾时再给一条引导消息 `Trust workspace`。他的消息到了以后，重开一个入口（开会话、移到顶层，用新返回的会话 ID 再跑一次入口的 expect，新的预登记替换旧的），再跑这条命令。
-
-### 默认档：本会话分批、分轮开 +1
-
-应用对会话自己开出的会话（+1 开的 +0、入口开的路由和书记员）有两条上限，所有序列合在一起算：
-
-- 同时最多 5 个在跑。到了上限，应用回“Not started: 5 sessions the app started on its own for this work are still working, the most it runs at once.”。
-- 研究员每发一条消息以后，最多开出 10 个。到了上限，应用回“Not started: For this work the app starts at most 10 sessions without a card after each message from the user, 5 of them working at once, and it can't start another now.”。
-
-本会话在研究员亲口开始的这一轮里开的 +1 不算在里面。
-
-所以清单把 7 个 +1 分成几批，批再分成几轮，一轮对应研究员的一条消息。一批下面要开的会话不超过 5 个；一轮下面要开的不超过 8 个，留 2 个余量。默认的 12 个会话是 1 批、1 轮，不用研究员回话；任务文件把 `pool.later` 改短、把 `pool.p0` 调大，开得更多时才会分批、分轮，比如六个序列各开两个 +0、共 21 个会话是 4 批、2 轮：第 1 轮开第 1、2 批，第 2 轮开第 3、4 批。
-
-分批是为了不让一个 +1 要开的会话全被拒。撞了“同时 5 个”的会话，要等它自己开出的会话回话、应用再叫醒它的时候才补开；一个都没开成的 +1 没有会话回来叫醒它，只能请研究员到它的会话里说一句话。
-
-每一批做五件事，顺序不能换：
-
-1. **开会话**（打点：`sessions`）。用 `start_session` 把这一批的 +1 都开出来。`initiation` 写 `user_asked`，`context` 写 `fresh`，`use_worktree` 写 `false`，权限模式不填；`name`、`title`、`model`、`prompt`、`background` 照清单原样填。`background` 不足 80 个字符会被工具拒绝，清单里的都够，不要删减。
-2. **移到顶层**（打点：`detach`）。马上对这一批的 +1 各调一次 `detach_session`，它们就和本会话同级。+1 要等预登记才能认领，认领以后才往下开，所以这一步排在预登记前面：它开出下一级的时候已经在顶层了。
-3. **预登记**（打点：`sessions`）。拿第 1 步返回的会话 ID，逐个运行清单里的 expect：
-
-   ```bash
-   python3.12 -I .claude/solo-lab/bin/pool.py expect <会话名> --role <角色> --desk <开会话时返回的会话 ID>
-   ```
-
-   输出“已预登记 <会话名>（<角色>），桌面会话 <ID>。对方运行 pool.py claim 时转正。”就登记上了。
-4. **等这一批**（打点：`claims`）。Bash 的超时给 240000 毫秒：
-
-   ```bash
-   python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录> --wait 180 --batch <第几批>
-   ```
-
-   它等到这一批的会话都认领、首轮都结束才返回，最后一句写明下一步：接着开哪一批，“这一轮到此为止”，或者“这是最后一批”。返回 1 是超时，输出里列着谁没认领、谁的首轮还没结束。有首轮还没结束的，重跑这条命令再等一次，它们在跑的时候占着名额；只是没认领的不用等，接着开下一批，没开出来的最后一并处理。
-5. **查开不起来的**（打点：`sessions`）。`start_session` 回报开出来了，会话也可能没起来（比如目录没受信任）：它留在侧栏里，标着失败，没认领。第 4 步列着没认领的 +1（“+1，由做初始化的会话开出”）时，用开会话时返回的会话 ID 对它们逐个调 `get_session`；认领了的已经起来了，不用看。
-   - `state` 是 `failed`，或者带着 `error`、`errorCategory`：开不起来。逐个记下来，`--reason` 写 `errorCategory` 的值；`error` 是 “This workspace isn't trusted” 的写 `trust_required`，都没有的写 `state` 的值：
+- **It says to merge first.** The settings went into `.claude/settings.json.new`, so the hooks are not in force. Stop and ask the researcher to merge the file, then run `init --apply` again. Open no session.
+- **It gives a `start_session` call.** Do these two things, with no other call before or between them. End the `init` timing afterwards.
+  1. Call `start_session` with the parameters in the output. If you have already opened that session, use it and open no other. Take only the session ID from the answer: the tool says that the session started even though it could not. In bypass mode the app asks the researcher before it opens any session, this one too: say in one line that they have to click Allow once in this session, and make the call in the same reply. Do not wait for an answer in between.
+  2. Run the command in the output with that ID:
 
      ```bash
-     python3.12 -I "$PLUGIN/scripts/pool.py" failed --target <项目目录> --add <会话 ID> --name <会话名> --reason <errorCategory>
+     python3.12 -I "$PLUGIN/scripts/pool.py" trust --target <project directory> --session <session ID>
      ```
 
-     记完按原因办：
-     - `trust_required`：目录没受信任，再开的也一样开不起来。这时不顶上，也不开下一批。记它的命令会把目录改回“待信任”：照“开池之前”从第 1 条起再走一遍；信任确认了，再照下一条把记下的会话各另开一个同名的，接着往下开。
-     - 别的原因：马上另开一个同名的顶上：照第 1 到 3 件开会话、移到顶层、用新返回的会话 ID 运行它的 expect，新的预登记替换旧的。然后重跑第 4 步这一批的 `--wait`。
+     It prints what the researcher has to do. Pass it on in their language, and keep the link and the button names as they are. Its 0 says that the steps are printed, not that the directory is trusted. Then go on with step 4. Do not wait for the click here: the wait comes before step 6.
 
-     顶上的那个也开不起来的，也记下，不再开第三个，接着开下一批。开不起来的会话不点 Try again，这时也不归档：交接时问研究员一次归不归档，见第 9 步。
-   - `isArchived` 是 true：它已经不在侧栏里，不用记，照上面另开一个同名的顶上。
-   - 都不是：它还在启动，照第 4 步的输出办。
+This is the only session opened before the trust. It takes no role and is not recorded with the sessions that failed to start.
 
-**一轮开完，停下等研究员回话。** `--wait --batch` 的最后一句是“这一轮到此为止…请研究员回一句“继续开池”…”时，不要接着开下一批：下一轮的 +1 现在开出来，它们下面的会话会被应用拒绝。做三件事：
+A turn that another session's message or report started cannot open sessions. Ask the researcher to say “go on” here, and open the session in that turn.
 
-1. 运行 `python3.12 -I .claude/solo-lab/bin/onboarding.py start resume`，开始记等研究员回话的时间。
-2. 结束本轮。最后一句只说两点：已经开出几个会话；应用在研究员的一条消息以后只让会话自己开出 10 个会话，请他回一句“继续开池”。
-3. 研究员回话以后，先运行 `python3.12 -I .claude/solo-lab/bin/onboarding.py end resume`，再开下一轮的第一批。
+Step 5 runs `init --apply` again. It prints the same lines if the trust is still awaited. The researcher already has the steps, so go on.
 
-入口 `PMO-p1` 在第 1 批；清单有第 0 批时，它在第 0 批先开，第 1 批不再列它。
+### Do not stop after writing
 
-+1 以下的会话不用本会话开，也不用本会话预登记：每个会话的认领输出里有一张表，写着它要开出哪些会话、每个的参数和 expect 命令，它在首轮里照表开。
+Do not stop once it is written, go on with step 4; stop only when there is a `.new` to merge as said above. Making the space and binding it in steps 4 and 5 do not need the researcher's trust in this directory. Whether the trust was saved is checked once more before the pool opens, see “Before the pool: ask the researcher to trust this directory”.
 
-最后一批等完，接着做“全部开完以后”。
+Once the hooks are written, any sentence that the researcher sends in this session may bring up the trust dialog: the app keeps the result of its trust check for 5 minutes, and one cannot see when it runs out. From here until the pool opens, whenever you stop for an answer of the researcher (to merge a `.new`, to pick one of several spaces or task lists of the same name in steps 4 and 5, to scan a code or say that they have made the space themselves when it is made from the template, to ask about a dialog you have not seen before), add this to your answer, in their language and with the button names as they are:
 
-实测过的客户端规则（2026-11-12）：
+> Reminder: when you answer in this session, “Trust this workspace?” may come up. Click “Trust workspace”; “Cancel” is the one selected by default, and when you click it, your message is not sent and you have to send it again.
 
-- 被别的会话开出来的会话，在首轮里可以再开会话，可以连续接力两跳；它被移到顶层以后也可以。
-- 这样开出来的会话，应用同时最多让 5 个在跑。做初始化的那个会话开出的全部会话合在一起算，把 +1 移到顶层也不分开算：4 个移到顶层的会话各自往下开，第 6 个、第 7 个被拒。
-- 研究员每发一条消息以后，这样开出来的会话最多 10 个：一次真实初始化里前 10 个都开出，第 11 个、第 12 个被拒。本会话亲手开的 +1 不算。
-- 被别的会话的消息叫起来的那一轮，应用拒绝开会话，报“Start sessions only on the user's own words to you here…”。所以下一级没开出来时，给上一级发消息没有用。
-- 把一个会话移到顶层，它下面的会话还嵌在它下面：在三层的试验会话上移了第一层，第二层、第三层的上一级没有变。
-- 嵌着的会话在侧栏分区里照样一层一层缩进显示。
+When they click “Trust workspace” then, the trust is saved, and you do not stop for the trust again before the pool.
 
-2026-11-23 在桌面应用 6.28899.6 上用测试目录重测了三轮（5 个、15 个、21 个会话，都不绑定飞书）：
+To use only some of the teams, give `--sequences`; PMO and Quality have to be in use. To add or take away teams in a directory that was initialised before, write all that are to be in use into `--sequences` when you run `init` again; without it, it goes by the last time. The two role files that a team leaves behind when it is taken away are named by `check` and deleted by the researcher. For which files are generated and what each is for, see `references/mechanisms.md`.
 
-- 两条上限的数字都没变，拒绝时的原话也没变。本会话亲手开的 +1 还是不算。
-- 7 个 +1 一次全开、下面要开 14 个会话时：前 5 个开成，后面的被“同时 5 个”拒绝。已经开成一个会话的 +1，那个会话回话时被应用叫醒，自己把剩下的补开了；两个都被拒的 +1 一直停着。
-- 下面的会话累计开到 10 个以后，第 11 个被“每条消息 10 个”拒绝。
-- 被别的会话的消息叫起来的那一轮还是开不了会话。
-- 会话的认领可以由 hook 完成，所以认领表里有名字不代表它自己跑通了认领命令：有一个会话的认领命令被它自己的权限检查拒绝，表里照样显示已认领，它没拿到角色说明。
-
-`detach_session` 的工具说明里写着另外两条：嵌在别的会话下面的会话，随上面那个会话一起归档；移到顶层的会话结束一轮时，开它的会话不再被叫醒。
-
-| 情况 | 怎么办 |
+| Error | What to do |
 | --- | --- |
-| 第 1 个会话就开不出来 | 走回退档 |
-| `start_session` 中途对某一个 +1 报错，没回报开出来 | 记下名字，接着开别的，最后一并报给用户 |
-| `detach_session` 失败 | 这个 +1 留在本会话下面，照常预登记；交接时告诉研究员不要归档本会话，它下面还挂着会话 |
-| `model` 填不进去 | 不填，开好以后告诉用户哪几个要改模型 |
-| 某个会话回话说应用拒绝了启动（“Not started: …”） | 它撞了上面两条上限里的一条。不要让它改提启动卡；批次和轮次都做完以后，请研究员点开它，说一句“照认领输出开出下一级”，研究员亲口说的那一轮不占名额 |
-| `--wait --batch` 列着某个会话没认领，它的上一级已认领 | 上一级首轮没把它开出来。接着开下一批；批次都开完以后，请研究员点开上一级的会话，说一句“照认领输出开出下一级”：研究员亲口说的那一轮它能开 |
-| 过了一两分钟某个会话还是“待转正” | 给它发一条消息，请它重新运行 prompt 里的认领命令。子会话等预登记最多 60 秒，超时会报“没有找到本会话认领 … 的许可” |
-| 子会话显示 “Couldn't start: This workspace isn't trusted” | 目录还没受信任。照第 5 件事里 `trust_required` 那一条办：记下来，不顶上，不开下一批，信任确认了再另开。不让他在失败的会话里点 Try again；失败的会话交接时问他一次归不归档 |
-| 某个会话回话说认领命令被权限检查拒绝了 | 认领表里有它的名字，是 hook 记的，它没拿到角色说明。开它的会话会把这件事记成研究员待办（这时知识库节点还没建，它先留在本地，`pool.py show` 末尾列着）：请研究员到那个会话的窗口里说一句允许，或者自己在终端里跑那条命令。不替它跑，不让别的会话代跑 |
-| 子会话停在权限确认框上 | 请研究员到侧栏点开它处理，这段时间记 `prompts` |
+| "Do not initialise in the home directory or the root directory: take a directory that holds only this project" | Ask the user to name a project directory |
+| "The target directory already has the organisation of another platform. …" | Stop, and ask the user for a directory of its own |
+| "The task file has keys nobody knows: …; the ones it can have are …" | Change the task file to the fields it lists |
+| "In the task file, mode can only be pool …" | Delete the line `mode` in the task file |
 
-### 全部开完以后
+## Step 4: find the project space, make one from the template when there is none
 
-最后一批的 `--wait --batch` 返回以后，做下面三件事，再做“书记员的初始化写入”。
+First a preview. It reads the space named in `.solo-lab/task.json`, only reads Feishu, and writes no files:
 
-1. **归入分区**（打点：`section`）。`list_sections` 里找名字等于分区名的，没有就用 `create_section` 建一个。调一次 `move_sessions`，`session_ids` 写 7 个 +1 的 ID 再加 `self`，`section_id` 写分区的 ID。嵌在 +1 下面的会话跟着它移动；单独移动它们会被拒绝，报“nested sessions move with their parent”。默认权限模式下移动别的会话要研究员点一次确认。`move_sessions` 失败或被拒：给每个 +1 发一条消息，请它用 `move_sessions` 把自己（`self`）归入这个分区，移动自己不用确认。
-2. **等全部认领**（打点：`claims`）。Bash 的超时给 300000 毫秒：
+```bash
+python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <project directory> --live
+```
+
+Timing: `project_space`, until the preview can read the space. When the contract check finds problems, or when not one type in the space fits, the exit code of this command is 1, for a preview as for a write.
+
+| Output | What it means | What to do |
+| --- | --- | --- |
+| "There is no Feishu project space called “…”, and nothing was bound. Make one from the template: …" | The space does not exist. The script records this name in `.solo-lab/feishu/ids.json`, and when step 5 binds a space of this name, it is recorded as made by the initialisation | Make it from the template by `references/create-space.md`, then run this command again |
+| "“…” finds … Feishu project spaces, and it has to be exactly one. Candidates: …" | More than one space has this name | Stop and list the candidates for the user. Once they have picked one, copy `.solo-lab/task.json` to a place outside the project directory, change `feishu.meegle_space` to the simple_name or project_key they picked, run `init --task <changed file> --apply`, then run this command again |
+| "Contract check (contract_version …): …" "passed" (the version is 5) | The space fits the contract | Do step 5 |
+| "Contract check (contract_version …): …" "… problems, see “Problems to solve” in .solo-lab/feishu/binding.md", followed by "No type in the space “…” fits the contract of the plugin. The project space has to be made from the template: …. Then copy .solo-lab/task.json to a place outside the project directory," | The space of this name was not made from the template | Stop and ask the user: another name for the space, or do the types in this space only have other names |
+| Only "… problems, see “Problems to solve” in .solo-lab/feishu/binding.md", without the sentence after it | The space was recognised, and some slots do not match | Stop. For those that only have another name, propose what they match with the skill `solo-lab:space-bind`; for those that the space really does not have, give the table of problems to the user to pass on to the template maintainer |
+
+At its end the preview prints the whole of `.solo-lab/feishu/binding.md`. A new space has no work items, and the section “Reminders” has some lines "… has no work item yet, so its steps cannot be read; read the space again once the first one is registered". This is as it should be: the space is read again once the first project task is registered, see “After the initialisation”.
+
+The preview also looks for the knowledge space. When it prints "Reminder: … knowledge spaces are called “…” (space_id: …), and none was chosen; copy .solo-lab/task.json to a place outside the project directory,", stop and list these space_ids for the user.
+
+## Step 5: bind
+
+```bash
+python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <project directory> --live --apply
+```
+
+Timing: `binding`. It reads how the space is built, binds the slots of the contract to this space, and writes `.solo-lab/feishu/ids.json` (the binding), `.solo-lab/feishu/space.json` and `.solo-lab/feishu/space.md` (how the space is built), `.solo-lab/feishu/binding.md` and `.solo-lab/org/phases.md`. When there is no knowledge space of this name, it is made now, and it prints "Knowledge space: there was none called “…”, and it is made.". It also looks for the Feishu task list of the project by the name “<name of the space>: waiting for the researcher” and makes it when there is none; it writes the identifier of the list into `.solo-lab/feishu/ids.json` and prints "Feishu task list: there was none called “…”, and it is made. …". Researcher to-dos, and the decisions and quick decisions that wait for the researcher, become Feishu tasks in this list, assigned to the researcher.
+
+- It is bound only when the last line is "Written: …." and above it stands "Contract check (contract_version …): …" "passed" (the version is 5).
+- "Reminder: the new knowledge space came back without a space_id. Look on the web page whether “…” is there, then run this command again: one that is there is found and used.": first look on the web page whether it was made, then run this command again; one that was made is found and used.
+- "Reminder: … could not be read back: …" about the knowledge space: most likely the login of lark-cli has expired; do step 2 and run it again.
+- "Reminder: lark-cli whoami has no open_id of a user identity; no Feishu task can be made for a researcher to-do or for what waits for the researcher": this does not affect the initialisation; put it into the closing walkthrough.
+- "Reminder: … could not be read back: …" about the Feishu task list or the new Feishu task list: most likely the login lacks the permissions to read and write Feishu tasks. Look at the line "Feishu tasks permission" of the precheck in step 1. When they are missing, ask the researcher to run `lark-cli auth login --domain task` in a terminal in person, and run this command again after that. A task list that was not made does not affect the steps that follow: researcher to-dos stay local at first; put it into the closing walkthrough.
+- "Reminder: the new Feishu task list came back without a guid. Look in Feishu Tasks whether “…” is there, then run this command again: one that is there is found and used.": first look in Feishu Tasks whether this list was made, then run this command again; one that was made is found and used.
+- "Reminder: … Feishu task lists are called “…”, and none was chosen; write the guid of the one to use into lark.todo_tasklist.guid of .solo-lab/feishu/ids.json, then run this again": stop and list them for the researcher. Once they have picked one, write the guid of that list into `lark.todo_tasklist.guid` of `.solo-lab/feishu/ids.json` and run it again.
+
+Once the binding is written, run `init --apply` again, so that `CLAUDE.md` and the opening list have the identifiers and the name of the space (timing: `init`). The directory is initialised by now, so leave out `--task`:
+
+```bash
+python3.12 -I "$PLUGIN/scripts/setup.py" init --target <project directory> --apply
+```
+
+Then check once:
+
+```bash
+python3.12 -I "$PLUGIN/scripts/check.py" check --target <project directory>
+```
+
+Now the layer "Local setup" should be "ready", and the layer "Feishu" should have nothing left but "… knowledge base nodes are still missing …", with all 7 missing.
+
+- The layer "Feishu" reports "The Feishu project space is not bound yet: …": the binding was not written; go back to the beginning of this step.
+- It reports "There is no knowledge space yet: …": the knowledge space was neither found nor made. Look at the lines "Reminder: …" of the command before, deal with them, and run it again.
+- It is as it should be that the layers "Sessions" and "Scribe's writes" have problems now: they are ready only once step 6 is done.
+
+For the three layers of the space, how the binding is matched, and changing to another space, see `references/feishu-space.md`.
+
+## Before the pool: ask the researcher to trust this directory
+
+No session of the pool opens before the trust is saved. The researcher has had the steps since “Open the trust session right away”. Wait for the click in this turn:
+
+1. Run this with a Bash timeout of 240000 ms. Timing: `prompts`, from before the command until it returns 0.
 
    ```bash
-   python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录> --wait 240
+   python3.12 -I "$PLUGIN/scripts/pool.py" trust --target <project directory> --wait 180
    ```
 
-   它每 5 秒看一次认领表，等到清单里的会话都认领、首轮都结束才返回，不看飞书。返回 0 时第一句是“会话池已开齐：12/12 条认领。”，后面写着下一步：做书记员的初始化写入；项目还没绑定飞书的，写“只开会话池的到此为止”。返回 1 时照输出办：
+   It looks every 2 seconds and returns as soon as the trust is saved.
+2. Go by what it returns:
 
-   | 输出 | 怎么办 |
+   | Returns | Meaning | Do |
+   | --- | --- | --- |
+   | 0 | The trust is saved, or none is awaited | Go on with step 6 in this turn |
+   | 1 | Not saved yet | Pass on the paragraph it prints and end your turn. When the researcher says “go on”, run the command again |
+   | 2 | `.claude/settings.json` is missing, or `.new` is not merged into it | Do what it prints, then run the command again |
+
+- Leave out `--wait` when nobody has asked the researcher yet: a session of the pool failed with `trust_required`, or the project was moved. The command then looks once, and the paragraph it prints with a 1 asks them.
+- After a 1, the report of the trust session can wake you before the researcher comes back. You cannot open sessions in that turn. End it, and wait for “go on”.
+- Only the researcher's click counts. “I trusted it” does not replace it. Do not change a settings or trust file for them.
+
+## Step 6: open the pool
+
+### The opening list
+
+```bash
+python3.12 -I "$PLUGIN/scripts/pool.py" open --target <project directory>
+```
+
+It only reads. The first line is "Opening list: … (… sessions in all, total limit …). The prefix of the session titles, and the name of the sidebar section: …"; for the default pool that is 9 sessions and a limit of 30. Below are the rules for opening, then every session with name, title, model, prompt, background and expect.
+
+This session opens all of them itself. In its first turn each one only claims its role: no session of the pool opens another. In the sidebar they stand beside each other.
+
+Opening the pool does not touch Feishu: at its start each session only claims its role, the scribe too. When the whole pool is open, the scribe's writes at initialisation are done by themselves, see “The scribe's writes at initialisation”.
+
+While the directory waits for the researcher's trust, the command returns 2 and lists no session. Go back to “Before the pool”, and run it again when `pool.py trust` returns 0.
+
+When the list begins with "Note: this session is in bypass mode. …": in bypass mode the app has the researcher confirm each session that is opened, and the card comes up here. The app keeps this confirmation on purpose; do not work around it. Do as the list says:
+
+- When it gives two ways: do not open the pool yet. Tell the researcher both ways in their language, with nothing left out, and end this turn to wait for their choice. When they choose to change to auto mode, this session ends here, and the new session goes on from opening the pool; when they choose to stay in this session, go on opening.
+- When it says "… so go on opening in this session. …": some sessions are open already, so do not change the mode. Tell the researcher that they have to click once here for each session that opens, then go on opening.
+- Until the researcher has clicked, this session stands still.
+
+### The usual way: this session opens them all
+
+Open them in a turn that the researcher began. Then two things hold:
+
+- The app has two limits for sessions that sessions open by themselves: 5 at the same time, 10 after each message of the researcher. They do not count here.
+- Auto mode checks each `start_session`, and it goes by the researcher's own words in the session that opens. They are in this one.
+
+In a turn that another session began, the app opens none, with “Start sessions only on the user's own words to you here…”.
+
+Go through the list in its order, four sessions at a time. A session waits one minute for its pre-registration and then gives up, and opening one takes about three seconds. So do things 1 to 3 for four sessions, then for the next four:
+
+1. **Open the sessions** (timing: `sessions`). Call `start_session` for each. `initiation` is `user_asked`, `context` is `fresh`, `use_worktree` is `false`, and the permission mode is left out; `name`, `title`, `model`, `prompt` and `background` go in exactly as the list has them. The tool refuses a `background` of fewer than 80 characters; those in the list are long enough, do not shorten them.
+2. **Move them to the top level** (timing: `detach`). Call `detach_session` at once for each, which puts them on the level of this session. A session that stays under this one is archived together with it, and wakes this one each time it ends a turn.
+3. **Pre-register them** (timing: `sessions`). With the session IDs that thing 1 returned, run the expect of each in the list:
+
+   ```bash
+   python3.12 -I .claude/solo-lab/bin/pool.py expect <session name> --role <role> --desk <session ID returned when it was opened>
+   ```
+
+   When the output is "… is pre-registered, …. It is promoted when that session runs pool.py claim.", it is registered.
+
+### When all are open
+
+Do four more things, then “The scribe's writes at initialisation”:
+
+4. **File them in the section** (timing: `section`). Look in `list_sections` for the one whose name is the section name, and when there is none make it with `create_section`. Call `move_sessions` once, with the IDs of all sessions of the pool and `self` in `session_ids` and the ID of the section in `section_id`. In the default permission mode the researcher has to click once to confirm that other sessions are moved. When `move_sessions` fails or is refused: send each session a message to file itself (`self`) in this section with `move_sessions`; moving oneself needs no confirmation.
+5. **Wait until all have claimed** (timing: `claims`). Give Bash a timeout of 300000 ms:
+
+   ```bash
+   python3.12 -I "$PLUGIN/scripts/pool.py" open --target <project directory> --wait 240
+   ```
+
+   It looks at the claims every 5 seconds, returns only when all sessions of the list have claimed and their first turns are over, and does not look at Feishu. When it returns 0 the first line is "The pool is open: … of … claimed." (9 of 9 for the default pool), followed by the next step, the scribe's writes at initialisation; for a project that is not bound to Feishu yet it says "… When only the pool was to be opened, this is the end; …". When it returns 1, go by the output:
+
+   | Output | What to do |
    | --- | --- |
-   | “…还有 N 个没认领”，下面逐个写着由谁开出、上一级认领了没有 | 由做初始化的会话开出的 +1，照第 5 件事查开不起来的。上一级已认领的，是它首轮没把下一级开出来：请研究员点开上一级的会话，说一句“照认领输出开出下一级”，再重跑这条命令 |
-   | “书记员的首轮还没结束…” | 重跑这条命令接着等 |
-   | “书记员停在一个确认框上…” | 请研究员到侧栏点开它处理，这段时间记 `prompts`；处理完重跑这条命令 |
+   | "… sessions have not claimed: …" | Those that auto mode held back open in the second step, see below. For the others do thing 6 |
+   | "Their first turns are not over: …" | Run this command again and go on waiting |
+   | "Stopped at a confirmation that the researcher has to give: …" | Ask the researcher to open them from the sidebar and deal with it; the time counts as `prompts`. Once that is done run this command again |
 
-3. **改标题**。本会话的标题是应用自动起的，用 `set_session_title` 改成 `[<分区名>] Initialization`；用户自己起的不动。这个会话是做初始化的会话，以后只用来重新登录、检查和升级；研究员平时找入口 `PMO-p1`。
+6. **Find those that did not start** (timing: `sessions`). `start_session` may report a session as open that did not start (when the directory is not trusted, for example): it stays in the sidebar, marked as failed, without a claim. Call `get_session` for each one that has not claimed, with the session ID returned when it was opened.
+   - `state` is `failed`, or it has `error` or `errorCategory`: it cannot start. Record each one, with the value of `errorCategory` in `--reason`; when `error` is “This workspace isn't trusted” write `trust_required`, and when it has neither write the value of `state`:
 
-想看每个会话现在忙不忙，运行 `python3.12 -I .claude/solo-lab/bin/pool.py show`；想再看一遍全貌，运行不带 `--wait` 的 `pool.py open --target <项目目录>`，末尾是“当前：12/12 条认领；入口 1 条，书记员 1 条；待转正的许可 0 条。”。
+     ```bash
+     python3.12 -I "$PLUGIN/scripts/pool.py" failed --target <project directory> --add <session ID> --name <session name> --reason <errorCategory>
+     ```
 
-认领表里有名字不等于那个会话拿到了角色说明：认领可以由 hook 完成。`pool.py show` 末尾列着的研究员待办里有“到 … 的窗口里说一句允许运行这条命令”的，照上面的表请研究员处理。
+     Once it is recorded, go by the reason:
+     - `trust_required`: the directory is not trusted, and another session would not start either. Do not replace it now and open nothing more. The command that records it puts the directory back to waiting for the trust: run `pool.py trust` as in “Before the pool”, without `--wait`, and do what it prints. When it returns 0, open another session of the same name for each one that is recorded and has not claimed, by the next line, and go on opening.
+     - Any other reason: open another of the same name at once to replace it: open the session, move it to the top level and run its expect with the new session ID, as in things 1 to 3; the new pre-registration takes the place of the old one. Then run `--wait` of thing 5 again.
 
-1.1.1 的开池（+1 直接开出 +0，入口开出路由和书记员）在测试目录里走过三轮，没有绑定飞书。书记员收到消息以后做初始化写入，这一步还没有在真实空间里走过。
+     When the replacement does not start either, record it too, and do not open a third one. Do not click Try again on a session that did not start, and do not archive it now either: at the closing walkthrough ask the researcher once whether to archive it, see step 9.
+   - `isArchived` is true: it is no longer in the sidebar and need not be recorded; open another of the same name to replace it as above.
+   - Neither: it is still starting; go by the output of thing 5.
+7. **Change the title.** The title of this session was given by the app: change it to `[<section name>] Initialization` with `set_session_title`; leave one that the user gave as it is. This is the session that initialises, used from now on only to log in again, check and upgrade; the researcher goes straight to the coordinator whose work it is, and to `PMO-coordinator` to see how things stand.
 
-### 书记员的初始化写入
+### When auto mode holds a session back
 
-会话池开齐以后做，由本会话发给书记员。项目还没绑定飞书空间的，这一步先不做。
+`start_session` then returns the reason and no session ID. Do not try that session again in this turn, and do not have another session open it. Go on with the others, up to thing 5. Then open the missing ones in a second step, in this session:
+
+1. Run `python3.12 -I .claude/solo-lab/bin/onboarding.py start resume`, to time the wait for the researcher's answer.
+2. Tell the researcher in their language how many sessions are open, which ones are missing, by name, and that auto mode held those back. Ask them to tell you here to open them, and give them the sentence with the names in it, such as “Open RnD-coordinator and PMO-router too”. Auto mode goes by their words, so a bare “go on” may not be enough. End this turn.
+3. When they have said it, run `python3.12 -I .claude/solo-lab/bin/onboarding.py end resume`, then `pool.py open` again, and open the ones with "not claimed" as in things 1 to 6.
+4. When one is held back once more, the researcher opens it by hand, see “The fallback”.
+
+The answer “Not started: …” of the app goes the same way.
+
+### Other cases
+
+| Case | What to do |
+| --- | --- |
+| No session opens at all | Take the fallback |
+| `start_session` reports another error for one, and does not say that it opened | Note the name, go on with the others, and report them all to the user at the end |
+| `detach_session` fails | This session stays under the one that initialises; pre-register it as usual. At the closing walkthrough tell the researcher not to archive this session, since sessions still hang under it |
+| `model` does not go in | Leave it out, and once they are open tell the user which ones need another model |
+| After a minute or two a session still stands in the line "- To be promoted: …" | Send it a message to run the claim command in its prompt again. A session waits 60 seconds at most for the pre-registration, and after that reports Error: "no permit was found for this session to claim …" |
+| A session shows “Couldn't start: This workspace isn't trusted” | The directory is not trusted yet. Do as `trust_required` in thing 6 says: record it, do not replace it, open nothing more, and open another once the trust is certain. Do not have the researcher click Try again in the session that failed; at the closing walkthrough ask them once whether to archive the failed ones |
+| A session answers that the claim command was refused by the permission check | Its name is in the claims because the hook recorded it, and it has not got its role text. Record this as a researcher to-do (the knowledge base nodes are not made yet, so it stays local at first, listed at the end of `pool.py show`): ask the researcher to say in the window of that session that it is allowed, or to run that command in a terminal themselves. Do not run it for them, and do not have another session run it |
+| A session stands at a permission confirmation | Ask the researcher to open it from the sidebar and deal with it; the time counts as `prompts` |
+
+To see whether each session is busy now, run `python3.12 -I .claude/solo-lab/bin/pool.py show`. To see the whole picture again, run `pool.py open --target <project directory>` without `--wait`: it ends with "Now: … of … claimed; …" (when the default pool is all open, 9 of 9 claimed, 1 entry, 1 scribe, 0 permits to be promoted).
+
+A name in the claims does not mean that the session has got its role text: a claim can be completed by the hook. When the researcher to-dos at the end of `pool.py show` have one with “in the window of …, say that this command may run”, ask the researcher to deal with it by the table above.
+
+### The scribe's writes at initialisation
+
+Do this when the whole pool is open; this session sends it to the scribe. When the project is not bound to a Feishu space yet, leave this step for later.
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录> --writes
+python3.12 -I "$PLUGIN/scripts/pool.py" open --target <project directory> --writes
 ```
 
-它打印书记员的会话名、桌面会话 ID 和要发的一段话。用会话管理工具 `send_message` 把这段话原样发给书记员，它运行 `docs.py ensure-node all --apply`：在知识空间里建 23 个节点，已经有同名节点的直接用，不再建。建节点时它顺带记下租户域名，知识空间的链接要用它：建节点的返回里没有链接，它建好第一个节点以后读一次节点信息拿到。书记员的初始化写入只有这一件，初始化不登记研究任务，见“初始化之后”。
+It prints the session name of the scribe, its desktop session ID and the text to send. Send this text to the scribe exactly as it is with the session tool `send_message`. The scribe runs `docs.py ensure-node all --apply`, which makes 7 nodes in the knowledge space; a node of the same name that is there already is used and not made again. Along the way it records the tenant domain, which the link of the knowledge space needs: the answer to a new node has no link, so once the first node is made it reads the information of that node once to get it. This is all that the scribe writes at the initialisation; no project task is registered, see “After the initialisation”.
 
-它用 `nodes` 打点。发完等它做完（打点：`claims`），Bash 的超时给 300000 毫秒：
+It times this with `nodes`. Once the text is sent wait for it to finish (timing: `claims`), with a Bash timeout of 300000 ms:
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录> --writes --wait 240
+python3.12 -I "$PLUGIN/scripts/pool.py" open --target <project directory> --writes --wait 240
 ```
 
-它等到书记员这一轮结束、知识库节点都在、知识空间的链接记下才返回。返回 0 时写着“书记员的初始化写入做完了：知识库节点都在，知识空间的链接已记下。…”。
+It returns only when this turn of the scribe is over, all knowledge base nodes are there and the link of the knowledge space is recorded. When it returns 0 it says "The scribe's writes at initialization are done: …".
 
-本会话不替书记员写：建知识库节点只有唯一认领的书记员能运行。要看它回了什么，用会话管理工具 `list_events` 读它的会话。
+This session does not write for the scribe: only the one scribe that holds the claim can make the knowledge base nodes. To see what it answered, read its session with the session tool `list_events`.
 
-| `--writes` 的输出 | 怎么办 |
+| Output of `--writes` | What to do |
 | --- | --- |
-| “书记员的初始化写入要等飞书绑定好：…” | 回第 5 步，绑定以后再做这一步。只开会话池的不做这一步 |
-| “书记员还没有认领…” | 先做“全部开完以后”，开齐了再来 |
-| “书记员的初始化写入已经做过…” | 接着做第 7 步 |
-| “…书记员这一轮还没结束…” | 重跑带 `--wait` 的那条命令接着等 |
-| “书记员停在一个确认框上…” | 请研究员到侧栏点开它处理，这段时间记 `prompts`；处理完重跑 |
-| “…书记员没有在跑，但是知识库节点还缺…”或“…但是知识空间的链接还没记下…” | 那段话还没发的先发；发过了的读书记员的回话，照下表处理 |
+| "The scribe's writes at initialization wait until Feishu is bound: …" | Go back to step 5, and do this step after the binding. When only the session pool is to be opened, leave this step out |
+| "The scribe has not claimed yet: …" | First do “When all are open”, and come back when all are |
+| "The scribe's writes at initialization are done already: …" | Go on with step 7 |
+| "… this turn of the scribe is not over (status: …), …" | Run the command with `--wait` again and go on waiting |
+| "The scribe has stopped at a confirmation and waits for the researcher: …" | Ask the researcher to open it from the sidebar and deal with it; the time counts as `prompts`. Once that is done run it again |
+| "… the scribe is not running, and something is still missing: …" | When the text was not sent yet, send it first; when it was, read what the scribe answered and go by the table below |
 
-| 书记员回话里的情况 | 怎么办 |
+| What the scribe may answer | What to do |
 | --- | --- |
-| “这个项目还没绑定飞书空间”或“ids.json 里没有知识空间 space_id” | 回第 5 步，做完再把那段话发给它 |
-| “节点 … 的信息里没有链接：知识空间的链接还没记下…”，或者读节点信息的命令失败 | 让它重跑 `docs.py ensure-node all --apply`：建好的节点不重建，只读一次节点信息 |
-| 登录过期、没有权限 | 做第 2 步，再让它接着做 |
-| 收到那段话以后没做 | 再发一次；要发的话在 `pool.py open --writes` 的输出里，也在 `.claude/solo-lab/pool-plan.json` 的 `scribe_writes` |
+| "the Feishu project space of this project is not bound yet" or "ids.json has no space_id of a knowledge space" | Go back to step 5, and once that is done send it the text again |
+| "The information of the node … has no link, …", or the command that reads the information of a node failed | Have it run `docs.py ensure-node all --apply` again: nodes that are made are not made again, only the information of a node is read once |
+| The login has expired, or a permission is missing | Do step 2, then have it go on |
+| It got the text and did nothing | Send it once more; the text is in the output of `pool.py open --writes`, and also in `scribe_writes` of `.claude/solo-lab/pool-plan.json` |
 
-### 回退档：研究员手工开七个 +1
+### The fallback: the researcher opens sessions by hand
 
-本会话开不了会话时用，比如开池这一轮不是研究员亲口开始的，是被别的会话的消息叫起来的。
+For when this session cannot open sessions, for example because a message of another session started this turn, and for one that auto mode held back twice.
 
-1. 打印手工开池的做法：
+1. Print how to open the pool by hand:
 
    ```bash
-   python3.12 -I "$PLUGIN/scripts/pool.py" open --target <项目目录> --manual
+   python3.12 -I "$PLUGIN/scripts/pool.py" open --target <project directory> --manual
    ```
 
-2. 请研究员照它做：在桌面应用里新建 7 个会话，目录选本项目，不开 worktree，模型照括号里的选，每个粘贴清单里的一句。hook 按这句话认领 +1；它在首轮里照认领输出开出本序列的 +0，开出来的是和默认档同一棵树。
-3. 路由和书记员由入口开出，开局只认领。会话池开齐以后做“书记员的初始化写入”；本会话发不了消息，就请研究员点开书记员的会话，把 `pool.py open --writes` 打印的那段话粘贴进去。
-4. 每个 +1 认领以后照认领输出把自己的标题改成 `[<分区名>] <会话名>`，归入分区，下面的会话跟着走。第 8 步带 `--sessions` 的检查会列出没改、没归的，请研究员在那个会话里交代一句。
-5. 想先少开一些：把 `.solo-lab/task.json` 复制到项目目录以外，把暂时用不到的序列写进 `pool.later`，运行 `init --task <改好的文件> --apply`。这些序列开池时只有 +1，第一次有活时研究员在它的 +1 会话里说一句“补位”。
-6. 某一级首轮没把下一级开出来的：请研究员点开那个会话，说一句“照认领输出开出下一级”。
+2. Ask the researcher to do as it says, for each line with "not claimed": make a new session in the desktop app, with this project as the directory, without a worktree, with the model given in the brackets, and send the line as the first message. By this line the hook claims the role. The session then changes its title and files itself in the section.
+3. When the whole pool is open, do “The scribe's writes at initialisation”; when this session cannot send messages, ask the researcher to open the session of the scribe and paste in the text that `pool.py open --writes` prints.
+4. The check with `--sessions` in step 8 lists the sessions that did not file themselves; ask the researcher to tell that session, in its own window, to change its title and file itself in the section.
 
-核对还是用 `pool.py open`，认领数等于清单的会话数就开齐了。
+Checking is done with `pool.py open` here too: when the number of claims is the number of sessions in the list, all are open.
 
-## 第 7 步：写 .env
+## Step 7: write .env
 
-等书记员的初始化写入做完再写。知识空间的链接要用租户域名，书记员建知识库节点时把它记进 `.solo-lab/feishu/ids.json`。
+Write it only when the scribe's writes at initialisation are done. The link of the knowledge space needs the tenant domain, which the scribe writes into `.solo-lab/feishu/ids.json` when it makes the knowledge base nodes.
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/setup.py" env --target <项目目录> --apply
+python3.12 -I "$PLUGIN/scripts/setup.py" env --target <project directory> --apply
 ```
 
-打点：`env`。它往项目目录的 `.env` 写两行，`FEISHU_PROJECT_URL` 和 `FEISHU_WIKI_URL`，都从 `.solo-lab/feishu/ids.json` 生成。`.env` 里的其他行不动，也不显示；只写链接，不写令牌和密码。
+Timing: `env`. It writes two lines into `.env` of the project directory, `FEISHU_PROJECT_URL` and `FEISHU_WIKI_URL`, both made from `.solo-lab/feishu/ids.json`. The other lines of `.env` are neither changed nor shown; it writes only links, no tokens and no passwords.
 
-- 成功是“已写入 .env。”；已经是这两行就打印“.env 已经是这样，没有改。”。
-- “出错：…知识空间的链接还拼不出来：…”：租户域名还没记下。请书记员重跑 `docs.py ensure-node all --apply`，节点都在的只读一次节点信息，记下以后再运行。
-- 知识空间链接的格式没有实测。交接时请研究员点一下，打不开就记下来报给插件维护者。
+- When it worked it prints "Written: .env."; when both lines are there already, ".env is already like this; nothing was changed.".
+- "the link of the knowledge space cannot be put together yet: …": the tenant domain is not recorded yet. Ask the scribe to run `docs.py ensure-node all --apply` again (when all nodes are there it only reads the information of a node once), and run this once it is recorded.
+- The form of the link of the knowledge space was not tested. At the closing walkthrough ask the researcher to click it; when it does not open, note that and report it to the plugin maintainer.
 
-## 第 8 步：四层检查
+## Step 8: check the four layers
 
-打点：`readback`，包住本步的 `check`。
+Timing: `readback`, around `check` of this step.
 
-先取会话列表：调 `list_sessions`，`include_archived` 写 `true`，`limit` 写 200。把返回的 JSON 数组原样存成一个文件，放在系统临时目录里，不放进项目目录。
+First get the list of sessions: call `list_sessions` with `include_archived` `true` and `limit` 200. Save the JSON array that comes back exactly as it is in a file, in the temporary directory of the system and not in the project directory.
 
-然后回读每个会话实际用的模型、推理强度和窗口。会话列表里工作目录是项目目录、没归档的会话，逐个调一次 `get_session` 和一次 `get_usage`，`session_id` 填它的 `sessionId`；本会话也各调一次，`session_id` 写 `self`。都是只读调用，19 个会话共 38 次。从 `get_session` 取 `model` 和 `effort`，从 `get_usage` 的 `context` 取 `contextWindow`；`context.status` 不是 `ok` 或者调用失败的，那一项写 `null`。存成一个回读文件，和会话列表放在一起：
+Then read back the model, the reasoning effort and the window that each session really uses. For each session of the list whose working directory is the project directory and that is not archived, call `get_session` once and `get_usage` once, with its `sessionId` in `session_id`; do the same once for this session, with `self` in `session_id`. All these calls only read; for 19 sessions there are 38. Take `model` and `effort` from `get_session`, and `contextWindow` from `context` in `get_usage`; when `context.status` is not `ok` or the call failed, write `null` for that item. Save it as a read-back file next to the list of sessions:
 
 ```json
-{"self": {"model": "claude-fable-5-2", "effort": "xhigh", "contextWindow": 1000000},
+{"self": {"model": "claude-opus-5-6", "effort": "xhigh", "contextWindow": 1000000},
  "sessions": [{"sessionId": "local_...", "model": "claude-opus-5-5", "effort": "xhigh", "contextWindow": 1000000}]}
 ```
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/check.py" check --target <项目目录> --live --sessions <会话列表文件> --readback <回读文件>
+python3.12 -I "$PLUGIN/scripts/check.py" check --target <project directory> --live --sessions <file with the list of sessions> --readback <read-back file>
 ```
 
-它分四层报告，每层一行“就绪”或“N 个问题”，下面列“提醒：”和“问题：”。四层都就绪，最后一行是“检查：四层都就绪”，退出码 0；有问题时退出码是 1。`--live` 只读回读飞书。带 `--readback` 时，最后一行之前还打印一张回读表：本会话一行，每个认领的会话一行，列出开池清单里的模型、实际模型、推理强度和窗口，没读到的写“读不到”。
+It reports in four layers, one line for each, "ready" or "… problems", with "Reminder: …" and "Problem: …" below. When all four are ready the last line has "all four layers are ready" and the exit code is 0; with problems the exit code is 1. `--live` reads back from Feishu and only reads. With `--readback` it also prints a read-back table before the last line: one line for this session and one for each session that has claimed, with the model in the opening list, the real model, the reasoning effort and the window, and "not read" for what was not read.
 
-| 层 | 核对什么 | 常见的问题和办法 |
+| Layer | What is checked | Usual problems and what to do |
 | --- | --- | --- |
-| 本地配置 | 项目文件和现在的插件、规则、绑定对得上 | “现在的插件、规则或 .solo-lab/feishu/ids.json 生成的内容和初始化时不同…”：重跑第 3 步的 `init --apply`。“待合并：….new”：请用户合并 |
-| 飞书 | 绑定、知识空间、23 个节点、`.env` 的两行、飞书任务清单；`--live` 再回读空间结构和每个节点 | “知识库节点还缺…”：让书记员运行 `docs.py ensure-node all --apply`。“项目目录的 .env 还没有…”：做第 7 步。“还没有飞书任务清单…”：重跑第 5 步的绑定命令；建不出来的看预检的“飞书任务权限”一行，缺权限时请研究员本人在终端里运行 `lark-cli auth login --domain task`。“空间结构：…”：空间配置改过，用技能 `solo-lab:space-bind` 处理。“知识库节点读不到，或者不在这个知识空间里…”：知识空间被删了。这一版不支持恢复：停下告诉研究员，不要自己清 `.solo-lab/feishu/ids.json`，也不要重建；要继续做，换一个新目录重新初始化 |
-| 会话 | 清单里的会话都已认领，入口和书记员各一条，没有剩下的预登记，权限模式同一类，工作目录是项目目录；带 `--sessions` 再核对会话还在、没归档、都在分区里；带 `--readback` 再核对模型和清单在同一档、窗口不小于本会话 | “会话池还没开齐：…”：回第 6 步补开。“有 N 条预登记还没转正：…”：给那个会话发消息让它重新认领。“…已记成开不起来的会话：…”：第 6 步另开过一次还是没起来，不再补开，也不给它发消息，原样写进交接。“客户端的会话列表里没有这些认领的会话…”：先把 `limit` 写大重取一次列表。“不在侧栏分区…”：重做归入分区。“模型和开池清单不在一档的会话…”：请研究员照回读表在应用里切换那几个会话的模型；入口要用 fable 而本会话不是 fable 的，写进交接。“窗口小于本会话…”：查用户设置、项目设置、项目本地设置里的 `autoCompactWindow` 和环境变量 `CLAUDE_CODE_AUTO_COMPACT_WINDOW`，设置由研究员改，改完他退出并重开桌面应用，再回读一次 |
-| 书记员写入 | 知识库：记下了知识空间的链接；书记员用 `docs.py ensure-node` 建出过节点的报“能写”，节点都是沿用的报一句提醒，第一次上传文档时验证。飞书项目：命令行没有只读查询看得出这个账号能不能编辑空间，空间是这次初始化用模板新建的（第 4 步没找到、第 5 步绑定时记下）或者这个目录往里登记过工作项的报“能写”，绑定的是已有空间的报一句提醒，第一次登记工作项时验证 | “书记员的初始化写入还没做完：…”：做第 6 步的“书记员的初始化写入”。“…知识空间的链接还没记下…”：让书记员重跑 `docs.py ensure-node all --apply` |
+| "Local setup" | The project files match the plugin, the rules and the binding of now | "The current plugin, rules or .solo-lab/feishu/ids.json generate something other than at the initialisation …": run `init --apply` of step 3 again. "To be merged: ….new": ask the user to merge |
+| "Feishu" | The binding, the knowledge space, the 7 nodes, the two lines of `.env`, the Feishu task list; with `--live` also how the space is built and each node, read back | "… knowledge base nodes are still missing …": have the scribe run `docs.py ensure-node all --apply`. "The .env of the project directory does not have the links of the Feishu project space and the knowledge space yet, …": do step 7. "There is no Feishu task list yet: …": run the binding command of step 5 again; when it cannot be made look at the line "Feishu tasks permission" of the precheck, and when the permission is missing ask the researcher to run `lark-cli auth login --domain task` in a terminal in person. "Space structure: …, …. …": the configuration of the space was changed, deal with it with the skill `solo-lab:space-bind`. "Knowledge base nodes that cannot be read or are not in this knowledge space (…): …": the knowledge space was deleted. This version does not support bringing it back: stop and tell the researcher, do not clear `.solo-lab/feishu/ids.json` yourself, and do not make the knowledge space again; to go on, initialise again in a new directory |
+| "Sessions" | All sessions of the list have claimed, with one entry and one scribe, no pre-registration left, permission modes of one kind, and the project directory as working directory; with `--sessions` also that the sessions are still there, not archived, and all in the section; with `--readback` also that the models are of the tier in the list and the windows not smaller than that of this session | "The session pool is not complete: …": go back to step 6 and open the rest. "… pre-registrations have not been promoted: …": send that session a message to claim again. "Sessions that were opened, did not start and are recorded as unable to start: …": step 6 opened another once and it did not start either; do not open more and do not send it a message, and put it into the closing walkthrough as it stands. "Claimed sessions that are not in the client's list of sessions: …": first get the list once more with a larger `limit`. "Sessions that are not in the sidebar section …": file them in the section again. "Sessions whose model is not of the tier in the opening list: …": ask the researcher to switch the models of those sessions in the app by the read-back table; when a session should have a higher model than this one, put it into the closing walkthrough. "Sessions whose window is smaller than that of this session …": look at `autoCompactWindow` in the user settings, the project settings and the local project settings, and at the environment variable `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; the researcher changes the settings, then quits the desktop app and opens it again, and you read back once more |
+| "Scribe's writes" | The knowledge base: the link of the knowledge space is recorded. When the scribe made a node with `docs.py ensure-node`, it reports "Knowledge base: writable, …"; when all nodes were there before, it reports a reminder, and this is verified at the first upload of a document. The Feishu project: the command line has no read-only query that shows whether this account can edit the space. When the space was made from the template in this initialisation (step 4 did not find it, and step 5 recorded that at the binding) or this directory has registered a work item in it, it reports "Feishu project space: writable, …"; when a space that existed was bound it reports a reminder, and this is verified at the first registration of a work item | "The scribe's writes of the initialisation are not finished: …": do “The scribe's writes at initialisation” of step 6. "The link of the knowledge space is not recorded yet: …": have the scribe run `docs.py ensure-node all --apply` again |
 
-“提醒：”不算问题，比如“…的流程“探索”还没有工作项，流程图读不到”：初始化不登记研究任务，新空间里一条工作项都没有，每个流程都这样提醒。标题和置顶对不上、推理强度和本会话不同、某个会话没读到模型或窗口，也只是提醒。“开不起来、还留在侧栏里的会话：…”也是提醒，第 9 步交接时问研究员归不归档。
+"Reminder: …" is no problem. One example is "… has no work item yet, so its steps cannot be read; …": the initialisation registers no project task, a new space has no work item at all, and each flow gives this reminder. Titles and pins that do not match, a reasoning effort other than that of this session, and a session whose model or window was not read are only reminders too. "Sessions that did not start and are still in the sidebar: …" is a reminder as well; at the closing walkthrough in step 9 ask the researcher whether to archive them.
 
-有问题就照表处理，再运行一次检查。处理不了的，原样写进交接。
+When there are problems, deal with them by the table and run the check once more. What you cannot deal with goes into the closing walkthrough as it stands.
 
-## 第 9 步：结束计时，交接
+## Step 9: stop the clock, closing walkthrough
 
-先把开池期间留在本地的研究员待办写上飞书（那时知识库的“研究员待办”节点还没建）：
+First put the researcher to-dos that stayed local while the pool was opened onto Feishu (the node “Researcher to-dos” of the knowledge base was not made yet then):
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/todo.py push
 ```
 
-打印“没有留在本地的研究员待办，都已经写上飞书。”就是没有要补的。打印“第 N 条还没补上：…”或“还补不了，…”的，把原因原样写进交接。
+When it prints "No researcher to-do is kept only locally: all of them are on Feishu.", there is nothing left to put up. When it prints "Number … is not on Feishu yet: …" or "They cannot go on Feishu yet, …", put the reason into the closing walkthrough as it stands.
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/onboarding.py finish
 ```
 
-它打印全程耗时和四类各自的耗时，“飞书操作”一行写着“指标 300 秒以内：达到”或“超过”，超过时再列最慢的 3 段。报“还有没结束的阶段：…；先 end”的，把那几个阶段 `end` 掉再运行。
+It prints how long it took in all and for each of the four kinds. The line that begins with "Feishu" says "met" or "exceeded", which is whether the target of 300 seconds was reached, and when it was exceeded the 3 slowest stages are listed. When it reports "Stages that have not ended: …; end them first", `end` those stages and run it again.
 
-再列出开池时开不起来、还留在侧栏里的会话：
+Then list the sessions that did not start when the pool was opened and are still in the sidebar:
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/pool.py" failed --target <项目目录>
+python3.12 -I "$PLUGIN/scripts/pool.py" failed --target <project directory>
 ```
 
-- 返回 0：没有要问的，交接不问归档。
-- 返回 1：它逐个列出会话名、会话 ID 和原因。交接报告照样列出，只问研究员一次归不归档：收尾时用收尾工具提问，标成在等研究员（blocked），给两个回复按钮 `归档` 和 `先留着`。
-- 他答 `归档`：对每个会话调一次 `archive_session`。应用弹确认的请他点；调用报错的，照报错说的改一次再调。归档成了的逐个运行 `python3.12 -I "$PLUGIN/scripts/pool.py" failed --target <项目目录> --done <会话 ID>`；归档不成的列出来，请他在侧栏里手动归档。
-- 他答 `先留着`，或者没答应：一个都不归档，告诉他这些会话留在侧栏里，想收掉时自己在侧栏里归档。
-- 不管他答什么，答完运行 `python3.12 -I "$PLUGIN/scripts/pool.py" failed --target <项目目录> --asked`：没归档的都记成问过了，以后交接和检查不再提。
-- 没有他这一句答复，不调 `archive_session`：归档工具只在研究员明确同意归档具体的会话以后才能调，开场那句话和引导消息都不算。
+- It returns 0: there is nothing to ask, and the closing walkthrough does not ask about archiving.
+- It returns 1: it lists the session name, the session ID and the reason of each. List them in the report of the closing walkthrough as they are, and ask the researcher only once whether to archive them: ask with the closing tool, marked as waiting for the researcher (blocked), with two reply buttons, `Archive` and `Keep them for now`.
+- They answer `Archive`: call `archive_session` once for each session. When the app asks for a confirmation, ask them to click it; when a call reports an error, change it as the error says and call once more. For each that is archived run `python3.12 -I "$PLUGIN/scripts/pool.py" failed --target <project directory> --done <session ID>`; list those that could not be archived and ask them to archive those by hand in the sidebar.
+- They answer `Keep them for now`, or do not agree: archive none, and tell them that these sessions stay in the sidebar and that they can archive them there themselves when they want them gone.
+- Whatever they answer, run `python3.12 -I "$PLUGIN/scripts/pool.py" failed --target <project directory> --asked` after it: those not archived are recorded as asked about, and later walkthroughs and checks do not raise them again.
+- Without this answer of theirs do not call `archive_session`: the archive tool may be called only after the researcher has clearly agreed to archive these particular sessions, and the opening sentence does not count as that.
 
-交接时告诉用户：
+At the closing walkthrough tell the user:
 
-- **结果。** 四层检查各层的结论。没就绪的层，列出问题和该谁来做。
-- **回读表。** 第 8 步 `check` 打印的回读表原样给出；没读到的会话、推理强度和本会话不同的会话照提醒列出。
-- **新建和沿用了什么。** 项目空间、知识空间、节点数、飞书任务清单、会话数、分区名、`.env`。
-- **耗时。** `finish` 的输出原样给出，再加上研究员扫了几次码、点了几次确认框。
-- **和默认不一样的地方。** 被降档的模型，没开出来的会话，走了回退档，会话没移到顶层。
-- **开不起来的会话。** `pool.py failed` 返回 1 的，照它的输出列出会话名、会话 ID 和原因，问一次归不归档，见上。
-- **还空着的。** 描述是“待立项访谈补充”；`editable_paths`、`protected_paths` 没写，工程序列改不了代码，评测文件没有只读保护；运营的 +0 没开：周报、月报和导师意见对照由运营 +1 自己写，要写论文的章节、阶段报告这类长材料时，在运营 +1 的会话里说一句“补位”。
-- **请研究员做的。** 打开 `.solo-lab/org/decisions.md`，开头列着插件定下的几处安排，逐条确认或推翻；点一下 `.env` 里的两条链接。
-- **怎么开始。** 在侧栏分区里找 `[<分区名>] PMO-p1` 说话，想直接找某个序列就点开它的会话。本会话留着，不要归档。
+- **The result.** What each layer of the four-layer check came to. For a layer that is not ready, list the problems and who is to do something about them.
+- **The read-back table.** Copy the read-back table that `check` of step 8 printed, with its headings in the researcher's language; list the sessions that were not read, and those whose reasoning effort is not that of this session, as the reminders do.
+- **What was made and what was there before.** The project space, the knowledge space, the number of nodes, the Feishu task list, the number of sessions, the name of the section, `.env`.
+- **How long it took.** Pass the output of `finish` on in the researcher's language with the numbers copied, and add how many times the researcher scanned a code and how many confirmations they clicked.
+- **What is not as the default.** Models that were lowered, sessions that were not opened, whether the fallback was taken, sessions that were not moved to the top level.
+- **Sessions that did not start.** When `pool.py failed` returned 1, list the session name, the session ID and the reason as it has them, and ask once whether to archive them, see above.
+- **What is still empty.** The description is "To be filled in at the project interview"; `editable_paths` and `protected_paths` are not there, so the Engineering team cannot change code and the evaluation files have no read-only protection; no task session is open: a coordinator does the work of its team itself, and opens one for a task that needs it, up to 5 in a team. Comms-coordinator writes the weekly report, the monthly report and the Advisor cross-reference itself, and opens one for long material, such as a chapter of a thesis or a stage report.
+- **What the researcher is asked to do.** Read through the arrangements that the plugin settled in `.solo-lab/org/decisions.md`; when one is to be overturned, tell the entry, which writes it into Constraints in the knowledge base. Click the two links in `.env`.
+- **How to begin.** With something to do, open the coordinator of the matching team directly and say it: `[<section name>] Product-coordinator` for a new idea, Alg-coordinator for how to do something, Comms-coordinator for a weekly report. To see how things stand, to see what waits for them to decide, and to ask who has a thing in hand, `[<section name>] PMO-coordinator`. This session stays; do not archive it.
 
-## 初始化之后
+## After the initialisation
 
-初始化不登记研究任务。接下来的事不在初始化里做：
+The initialisation registers no project task. What follows is not done in the initialisation:
 
-- 研究员在入口说要做什么。入口问清交给哪个序列，把原话交给路由，路由转给那个序列的 +1，由它用技能 `solo-lab:charter` 访谈研究员、写研究任务单、请书记员登记。项目的第一条研究任务就这样开。
-- 第一条研究任务登记以后，书记员接着自己重读空间（`space.py snapshot --apply`）。流程图只能从一条工作项读出来，这时它的节点、验收方和必填项才进 `.solo-lab/feishu/space.md` 和 `.solo-lab/org/phases.md`，`.solo-lab/feishu/binding.md` 也照现在的空间重写。另一个流程（探索或正式实验）第一次登记时，书记员再读一次。
-- 可写路径、只读路径在设计阶段由算法 +1、质量 +1 用 `solo-lab:spec` 定下。研究员同意后，在本会话里把 `.solo-lab/task.json` 复制到项目目录以外改好，运行 `init --task <改好的文件> --apply`。
+- The researcher opens the coordinator whose work it is and says what they want to do, `Product-coordinator` for something new. It sorts the work, interviews the researcher, writes the charter or the one-pager with the skill `solo-lab:charter` or `solo-lab:general-task` and asks the scribe to register it. The first project task of the project is opened in this way.
+- Once the first project task is registered, the scribe goes on to read the space again itself (`space.py snapshot --apply`). A flow can be read only from a work item, so only then do its steps, who accepts them and the required fields go into `.solo-lab/feishu/space.md` and `.solo-lab/org/phases.md`, and `.solo-lab/feishu/binding.md` is written again by the space as it is now. When the other flow (General or formal experiment) is registered for the first time, the scribe reads once more.
+- The writable paths and the read-only paths are settled in the design stage by Alg-coordinator and Quality-coordinator with `solo-lab:spec`. When the researcher has agreed, copy `.solo-lab/task.json` to a place outside the project directory in this session, change it there, and run `init --task <changed file> --apply`.
 
-## 只做其中一段
+## Only one part of it
 
-| 用户要做的 | 做什么 |
+| What the user wants | What to do |
 | --- | --- |
-| 检查部署有没有漂移 | 第 8 步的 `check`；只看本地记录就不加 `--live` |
-| 重新登录，角色会话报“登录过期” | 第 2 步 |
-| 把飞书空间接上，空间配置改过要重读 | 第 4、5 步 |
-| 换到另一个项目空间 | `references/feishu-space.md` 的“换空间” |
-| 开池，补开没开齐的会话 | “开池之前”和第 6 步；目录不在等信任的，`pool.py trust` 返回 0，不停，直接开。开完照第 9 步的 `pool.py failed` 问一次开不起来的会话归不归档 |
-| 只开会话池，不建飞书空间（试开池、排查开池的问题） | 第 1 步的前置检查，第 3 步，“开池之前”（没有第 4、5 步占着时间，`trust-wait` 多半要补等满 6 分钟），第 6 步做到“全部开完以后”为止，再照第 9 步的 `pool.py failed` 问一次开不起来的会话归不归档。不做第 2、4、5、7 步，不做书记员的初始化写入；第 8 步只看本地和会话两层。想省额度，任务文件的 `models` 都写最便宜的模型，`init` 加 `--sequences pmo,quality` 只开 5 个会话 |
-| 研究员说“继续开池” | 第 6 步的下一轮。不记得开到哪了，先运行 `pool.py open --target <项目目录>`，从第一个还有“未认领”的批接着开 |
-| 补位，某个会话丢了，升级插件 | `references/mechanisms.md` 的“会话池” |
-| 改模型、路径这类设置 | 把 `.solo-lab/task.json` 复制到项目目录以外改好，运行 `init --task <改好的文件> --apply`，也就是第 3 步的第一条命令 |
+| Check whether the deployment has drifted | `check` of step 8; to look only at the local records leave out `--live` |
+| Log in again; a session with a role reports “the login has expired” | Step 2 |
+| Connect the Feishu space; read it again after its configuration was changed | Steps 4 and 5 |
+| Change to another project space | “Changing to another space” in `references/feishu-space.md` |
+| Open the pool; open the sessions that are missing | “Before the pool” and step 6. When the directory is not waiting for the trust `pool.py trust` returns 0: do not stop, open right away. Afterwards ask once, by `pool.py failed` of step 9, whether to archive the sessions that did not start |
+| Open only the session pool, without a Feishu space (to try it, or to look into a problem with it) | The precheck of step 1, step 3, “Before the pool”, and step 6 up to the end of “When all are open”; then ask once, by `pool.py failed` of step 9, whether to archive the sessions that did not start. Leave out steps 2, 4, 5 and 7 and the scribe's writes at initialisation; in step 8 look only at the layers Local setup and Sessions. To save usage, write the cheapest model everywhere in `models` of the task file, and add `--sequences pmo,quality` to `init` to open only 5 sessions |
+| The researcher says “go on with the pool”, or to open the ones that are missing | Run `pool.py open --target <project directory>`, and open the ones with "not claimed" as in step 6 |
+| Refill; a session is lost; upgrade the plugin | “The session pool” in `references/mechanisms.md` |
+| Change settings such as models and paths | Copy `.solo-lab/task.json` to a place outside the project directory, change it there, and run `init --task <changed file> --apply`, which is the first command of step 3 |
 
-补做的这一次也计时：从第 1 步的 `begin` 开始，到第 9 步的 `finish` 结束，记成“补齐”。
+This later run is timed too, from `begin` in step 1 to `finish` in step 9, and recorded as "repair".
 
-## 不做的事
+## What you do not do
 
-- 登录由本会话发起，研究员扫码完成。不直接运行命令行自己的登录命令，不接触密码、验证码和令牌。
-- 用模板创建项目空间是默认动作，不另行确认。搭建和修改模板归模板维护者：空间缺什么报给他，不在网页上改空间配置。
-- 做初始化的会话不删飞书里的任何东西。删空间、删类型、删字段、删工作项只能研究员本人做，终止工作项也由他在网页上做。知识库里的文档也一样：要删的由发现它的会话记成研究员待办，研究员在网页上删。
-- 不配置视图：初始化和各角色都不建、不改、不查视图，读账本只走 `ledger.py` 的条件查询。
-- 不开通飞书权限，不升级命令行工具，不改 meegle 的诊断上报设置。这几样把命令给研究员，由他本人执行。
-- 不替书记员写账本，不在初始化里做研究访谈和业务委托。
-- 不自己决定归档会话：开不起来的会话只在研究员交接时答应以后归档，池里的会话不归档。
-- 不运行插件的开发测试。
+- This session starts a login and the researcher completes it by scanning the code. Do not run the login commands of the command lines directly, and do not touch passwords, verification codes and tokens.
+- Making the project space from the template is the default and is not confirmed separately. Building and changing the template is for the template maintainer: report to them what the space lacks, and do not change the configuration of the space on the web page.
+- The session that initialises deletes nothing in Feishu. Only the researcher in person can delete a space, a type, a field or a work item. Terminating a work item is left to the researcher too, who does it on the web page. The same goes for the documents of the knowledge base: the session that finds one that is to be deleted records it as a researcher to-do, and the researcher deletes it on the web page.
+- Do not configure views: neither the initialisation nor any role makes, changes or queries views. The ledger is read only by the conditional queries of `ledger.py`.
+- Do not turn on Feishu permissions, do not upgrade the command-line tools, and do not change the setting for the diagnostic reporting of meegle. For these give the researcher the command to run in person.
+- Do not write the ledger for the scribe, and do no research interviews and hand out no work in the initialisation.
+- Do not decide yourself to archive a session: those that did not start are archived only after the researcher has agreed at the closing walkthrough, and the sessions of the pool are not archived.
+- Do not run the development tests of the plugin.

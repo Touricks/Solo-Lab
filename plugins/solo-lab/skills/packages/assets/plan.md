@@ -1,77 +1,77 @@
-# 方案模板（下发的需求：承接的 +0 → 本序列 +1）
+# Work plan template (an assigned request: the task session that took it on → the coordinator of its team)
 
-下发关系的需求包只定目标、验收标准和授权范围，做法由承接的 +0 定。动手之前先把做法写成方案交给发出方，它在同序列需求的“定方案”这一步确认，确认以后才执行。方案不是任务包：不建工作项，不过包检查；它挂在那条需求的主文档下面，链接填在工作项的“方案”字段里。
+A request package of the relation Assigned settles only the goals, the acceptance criteria and what may be decided alone; how it is done is up to the task session that takes it on. Before starting, it writes a plan of how it will do the work and hands it to the one that assigned the work, who agrees to it at the step “Agree on plan” of the same-team request. Only then is it carried out. A plan is no task package: no work item is made for it. It hangs under the main document of the request, and its link is in the field “Work plan” of the work item. It is for a same-team request alone: whoever takes on “Build” of a project task writes no plan.
 
-| 谁 | 做什么 |
+| Who | What they do |
 | --- | --- |
-| 承接的 +0 | 照下面的模板写，运行 `docs.py attach <工作项 ID> 方案 <方案文件> --apply` 自己上传，再用【通知 #ID】把文件路径告诉发出方 |
-| 发出方 +1 | 对照需求包看两件事：照这个做法能不能达到验收标准，资源够不够。可以，就请书记员确认“定方案”（必填项写 `方案=@<方案文件>`），再用【继续 #ID】告诉 +0 动手；要改，告诉它改什么，不确认 |
-| 书记员 | 确认“定方案”这一步，把方案的链接填进“方案”字段 |
+| The task session that took it on | Writes it by the template below, uploads it with `docs.py attach <work item ID> plan_link <plan file> --apply`, then gives the path of the file to the one that assigned the work with 【Notice #ID】 |
+| The coordinator that assigned it | Holds two things against the request package: whether the acceptance criteria can be met this way, and whether the resources are enough. If so, asks the scribe to confirm “Agree on plan” (required fields: `plan_link=@<plan file>`), then tells the task session to begin with 【Go ahead #ID】. If it has to change, says what to change and does not confirm |
+| The scribe | Confirms the step “Agree on plan” and puts the link of the plan into the field “Work plan” |
 
-方案写什么，各序列不一样：工程写架构方案，基础设施写实验环境的维护方案，质量写测试集的划分方案，算法写实验方案，产品写调研方案，运营写材料的提纲，长材料按节分，之后每写完一节用【通知 #ID】交给发出方。每个序列要写清的几项，在 `.solo-lab/org/org.md` 里本序列 +0 的那一行，也在你的角色说明里。
+What a plan says differs by team. Engineering writes an architecture plan, Infrastructure a maintenance plan for the experiment environment, Quality a plan for splitting the test set, Algorithm an experiment plan, Product a research plan, Comms the outline of the material; long material goes by sections, and each section goes to the one that assigned the work with 【Notice #ID】 once it is written. What each team has to state is in `.solo-lab/org/org.md`, on the line of the task session of your team, and in your role text.
 
-## 模板
+## Template
 
 ```markdown
-# 方案：<任务名称>
+# <name of the task>
 
-- 关联工作项：#<下发需求的工作项 ID>
-- 作者：<序列> +0（会话名）
-- 版本：第 1 版（<YYYY-MM-DD>）
+- Work item: #<work item ID of the assigned request>
+- Author: <team> task session (session name)
+- Version: 1 (<YYYY-MM-DD>)
 
-## 对需求的理解
-<用自己的话写要做成什么、怎么算做成。需求包里有两种读法的地方写在这里，发出方确认方案时一起答。>
+## How I understand the request
+<In your own words, what is to come out of it and when it counts as done. Where the request package can be read two ways, say so here; the one that assigned the work answers it when agreeing to the plan.>
 
-## 做法
-<照本序列的方案要点写，写到发出方能判断“照这个做，验收标准能不能达到”为止。>
+## How it is done
+<What a plan of your team has to state, in enough detail for the one that assigned the work to judge whether the acceptance criteria can be met this way.>
 
-## 经验库核对
-<先运行 `python3.12 -I .claude/solo-lab/bin/docs.py lesson show` 读本序列的经验库，再用 `docs.py lesson show --index` 找别的序列的。每条相关的经验写一行：编号、照默认期望做还是偏离、偏离的理由；没有相关的写“无”>
+## Lessons checked
+<First run `python3.12 -I .claude/solo-lab/bin/docs.py lesson show` for the lessons of your team, then `docs.py lesson show --index` for those of the others. One line for each that applies: its number, whether you do what it expects by default or not, and why not if you do not; “None” if none applies>
 
-## 资源和期限
-- 预计用多少：
-- 什么时候交：<日期 YYYY-MM-DD。先运行 `python3.12 -I .claude/solo-lab/bin/ledger.py took 同序列需求` 看本项目同类需求实际用了多久，照这个节奏写；没有同类的，按这件事本身要做多久估；外部硬期限不拿来倒推>
+## Resources and deadline
+- How much it will probably take:
+- When it will be delivered: <date, YYYY-MM-DD. First run `python3.12 -I .claude/solo-lab/bin/ledger.py took same_seq` to see how long requests of this kind really took in this project, and go by that pace; when there are none, estimate by how long the work itself takes. Do not reckon back from a hard deadline outside>
 
-## 不做的事和风险
-<这次不做什么；哪一步最可能走不通，走不通怎么办。>
+## What is left out, and risks
+<What is not done this time; which step is the most likely not to work out, and what to do then.>
 ```
 
-## 填写规则
+## How to fill it in
 
-- 方案确认以前不动手。读代码、查资料、试一个最小的例子可以；花算力、改共享文件不行。
-- “做法”写到能判断为止，不写成操作手册。写不出来，多半是需求包的目标或验收标准没说清，先问发出方。
-- 活由你自己做，不再派给本序列别的 +0；要别的序列配合的事写进交付包，由本序列 +1 去办。
-- 方案确认以后不再改这份文档。范围内的调整自己定，记进交付包的“和方案的出入”一节。要改目标、改验收标准、超出资源上限或者超出方案的，停下来告诉发出方；它同意了，你写下一版（版本号加 1）重新上传，它请书记员把“方案”字段换成新的链接，写一句这一版改了什么，书记员记成评论。
-- 做不到也写成方案：写明缺什么、建议怎么办。发出方据此改需求，或者向研究员提决策。
+- Do not start before the plan is agreed to. Reading code, looking things up and trying the smallest possible example are fine; spending compute and changing shared files are not.
+- “How it is done” goes as far as is needed to judge it, and is no manual. When you cannot write it, most likely the goals or the acceptance criteria of the request package are not clear: first ask the one that assigned the work.
+- You do the work yourself and pass it to no other task session of your team. What needs another team goes into the delivery, and the coordinator of your team sees to it.
+- Once the plan is agreed to, this document is not changed any more. Adjustments within bounds you decide yourself and record under “Changes to the plan” of the delivery. To change the goals or the acceptance criteria, or to go beyond the limit on resources or beyond the plan, stop and tell the one that assigned the work. Once it agrees, you write the next version (version number plus 1) and upload it again, and it asks the scribe to put the new link into the field “Work plan”, with one sentence on what this version changed, which the scribe records as a comment.
+- When it cannot be done, write a plan as well: what is missing and what you suggest. The one that assigned the work changes the request by it, or brings a decision to the researcher.
 
-## 示例：产品 +0 交的调研方案
+## Example: a research plan by Product task session
 
-需求是 `references/examples.md` 里的第一份包（#2001，代码优化器的需求文档）。
+The request is the first package in `references/examples.md` (#2001, the requirements doc for the code optimizer).
 
 ```markdown
-# 方案：代码优化器的需求文档
+# Requirements doc for the code optimizer
 
-- 关联工作项：#2001
-- 作者：产品 +0（Product-p0-2001）
-- 版本：第 1 版（2026-10-20）
+- Work item: #2001
+- Author: Product-cost-report
+- Version: 1 (2026-10-20)
 
-## 对需求的理解
-要交一份能签字的需求文档，回答两件事：代码优化器值不值得做，做成了算什么。验收标准第 2 条“现状基线有实验日志或访谈记录支撑”，我理解成两样都要有：日志给数字，访谈解释数字。
+## How I understand the request
+A requirements doc that can be signed, with the answer to two questions: whether a code optimizer is worth building, and what counts as success. Acceptance criterion 2, “The state today is backed by experiment logs or interview notes”, I take to ask for both: the logs give the numbers, the interviews explain them.
 
-## 做法
-- 调研对象：推荐团队做模型迭代的四位工程师。
-- 要收集的字段：每周试几个改动、一个改动从想到合入要多久、卡在哪一步。
-- 访谈提纲：先问最近一次没合入的改动，再问评审时看什么。
-- 现状基线：统计上季度实验日志里每周的改动次数，访谈里核对。
-- 试点：两位工程师用四周，看他们会不会不经提醒就用。
+## How it is done
+- Whom to ask: the four engineers of the recommendation team who iterate on the model.
+- What to collect: how many changes they try a week, how long a change takes from the idea to the merge, and where it gets stuck.
+- Outline of the interviews: first the last change that was not merged, then what they look at in a review.
+- The state today: count the changes a week in the experiment logs of the last quarter, and check the numbers in the interviews.
+- Pilot: two engineers use it for four weeks, to see whether they use it without being reminded.
 
-## 经验库核对
-无：产品经验库里还没有条目。
+## Lessons checked
+None: Product lessons has no entries yet.
 
-## 资源和期限
-- 预计用多少：访谈三次，每次一小时。
-- 什么时候交：2026-11-02（同类需求最近 4 条用了 9 到 14 天，和需求包的回复期限一致）。
+## Resources and deadline
+- How much it will probably take: three interviews of one hour each.
+- When it will be delivered: 2026-11-02 (the last 4 requests of this kind took 9 to 14 days, which matches the date the request package asks for).
 
-## 不做的事和风险
-不评估优化器的算法怎么做。风险：工程师排不出时间，访谈可能只做成两次；两次够问完提纲就不补第三次。
+## What is left out, and risks
+How the algorithm of the optimizer works is not looked into. Risk: the engineers may not find the time, and only two interviews may take place; if two are enough to get through the outline, there is no third.
 ```

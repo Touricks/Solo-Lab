@@ -1,5 +1,5 @@
 # .solo-lab/inbox/
 
-各会话的收件箱，每个文件每行一条消息，由 `notify.py send` 写入；收件的会话在下一轮对话开始时，由 hook 显示未读消息并标成已读。
+The inboxes of the sessions: one file each, one message a line, written by `notify.py send` and `notify.py handoff`. When the next turn of the receiving session begins, the hook shows it the unread ones and marks them as read.
 
-- `<会话名>.jsonl`，比如 `Alg-p1.jsonl`；只能开一个会话的角色（各序列 +1、路由、书记员）也读 `<角色>.jsonl`。【通知】和补位请求都写在这里，不另发消息。研究员自己的会话不读收件箱。
+- `<session name>.jsonl`, for example `Alg-coordinator.jsonl`; a role that only one session can hold (the coordinator of each team, the router, the scribe) also reads `<role>.jsonl`. A 【Notice】 written with `notify.py send` and a refill request go only into this file, and no message is sent besides. The researcher's own sessions read no inbox.

@@ -1,0 +1,12 @@
+{
+  "kind": "delivery",
+  "from": "Infra-coordinator",
+  "answers": 4431,
+  "made": [
+    {
+      "what": "The rehearsal ran on 1 node, not on 2",
+      "why": "Two nodes would have waited half a day longer in the queue, and the rehearsal only has to show that the template works",
+      "undo_cost": {"usd": 0, "hours": 1}
+    }
+  ]
+}

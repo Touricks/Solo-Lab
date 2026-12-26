@@ -1,8 +1,8 @@
 # .solo-lab/packages/
 
-任务包的草稿放在 `drafts/<序列>/`，每个序列一个目录。文件名写成 `YYYYMMDD-<包名>-<简称>.md`，内容按技能 `solo-lab:packages` 的模板写，模板副本在 `.claude/solo-lab/templates/`。
+The drafts of packages are in `drafts/<team>/`, one directory for each team. A draft is two files of one name in that directory: `YYYYMMDD-<package>-<short name>.md`, the text, and the `.json` beside it, what the scripts need. The skill `solo-lab:packages` says how to write them. The templates, with an example of each data file beside them, are in `.claude/solo-lab/templates/`.
 
-- 各序列只写自己序列的草稿目录；入口、路由和书记员可以读写整个 `.solo-lab/packages/`。
-- 写完先自查：`python3.12 -I .claude/solo-lab/bin/orgspec.py lint <草稿路径>`。
-- 写好以后作者自己上传：`python3.12 -I .claude/solo-lab/bin/docs.py upload <草稿路径> --apply`，`sent/` 里留一份上传回执 `upload-<草稿文件名>.json`。
-- 书记员登记后，脚本把工作项 ID 写回草稿包头的“关联工作项”，在 `sent/` 留一份登记回执 `<工作项 ID>.json`：草稿路径、飞书文档链接、工作项 ID、登记时间。作者再运行 `docs.py relink <工作项 ID> --apply` 把 ID 写进文档。草稿本身不删。
+- Each team writes in its own directory only. The entry, the router and the scribe may read and write all of `.solo-lab/packages/`.
+- Check a draft before you hand it in: `python3.12 -I .claude/solo-lab/bin/docs.py upload <draft>.md`. Without `--apply` it writes nothing. It names all that is wrong in the two files, or shows what the document will open with. A quick decision goes with `docs.py brief` instead of `upload`.
+- The author uploads the draft: the same command with `--apply`. The receipt is `sent/upload-<draft>.md.json`, that of a delivery `sent/reply-<request ID>-<draft>.md.json`.
+- Once the scribe has registered it, the ID of the work item stands in the `.json` as `work_item`, and `sent/<ID>.json` is the receipt of the registration: the path of the draft, the link of the document, the ID, the time. The author then runs `docs.py relink <ID> --apply`, which writes the ID into the document. The draft stays where it is.

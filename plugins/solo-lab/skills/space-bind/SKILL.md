@@ -1,122 +1,122 @@
 ---
 name: space-bind
-description: 把插件的约定绑定到飞书项目空间时，处理对不上的地方。约定核对报出缺项、类型或字段在空间里名字不同、绑定数不满时，对照空间快照提出槽位对应方案（--map 类型槽位=空间里的类型名，--map 类型槽位.字段槽位=字段名），请研究员确认后写入；空间里确实没有的，给模板维护者写缺项清单。初始化会话绑定空间时、换模板或模板大改之后、账本命令报“还没绑定”、space.py check 列出问题时使用。不在网页上改空间配置，不拿别的字段顶替；space.py feishu --live 是预览，研究员核对后才加 --apply。
+description: Deal with what does not match when the contract of the plugin is bound to a Feishu project space. When the contract check reports missing items, a type or field that has another name in the space, or fewer slots bound than there should be, propose by the snapshot of the space what fills each slot (--map <type slot>=<type name in the space>, --map <type slot>.<field slot>=<field name>) and write it once the researcher has confirmed; for what the space really lacks, write a list of missing items for the template maintainer. Use it when the session that initialises binds the space, after the template was exchanged or changed a lot, when a ledger command reports that the space is not bound yet, and when space.py check lists problems. Do not change the configuration of the space on the web page and do not put another field in the place of one that is missing; space.py feishu --live is a preview, and --apply is added only after the researcher has checked it.
 ---
 
-# 绑定空间
+# Binding the space
 
-脚本按含义处理的类型、字段、角色和状态叫槽位，列在约定文件 `orgspec/contract.json` 里。绑定就是给每个槽位指定这个空间里的一个对象，结果记在项目的 `.solo-lab/feishu/ids.json`。照参考模板建出来的空间，槽位都对得上，绑定不用人管。本技能处理剩下的情况：有槽位没绑上，或者空间里的名字和约定不同。
+The types, fields, roles and states that the scripts handle by meaning are called slots, and are listed in the contract file `orgspec/contract.json`. Binding means to name one object of this space for each slot; the result is recorded in `.solo-lab/feishu/ids.json` of the project. In a space made from the reference template all slots match, and the binding needs no attention. This skill deals with the other cases: a slot is not bound, or a name in the space is not the one in the contract.
 
-做法是先看清哪些槽位没绑上。名字不同的，提出对应方案请研究员确认；空间里确实没有的，写成缺项清单交给模板维护者。
+First see which slots are not bound. For those with another name, propose what fills them and ask the researcher to confirm; for what the space really lacks, write a list of missing items for the template maintainer.
 
-绑定只由 `space.py feishu --apply` 写入，在研究员自己的会话里跑，也就是做初始化的那个会话。池里的角色会话可以读空间、试对应方案，不写绑定。
+The binding is written only by `space.py feishu --apply`, which runs in the researcher's own session, that is, the one that does the initialisation. The sessions with a role in the pool may read the space and try out what would fill a slot; they do not write the binding.
 
-下面的 `<插件目录>` 是插件根目录，也就是本技能目录往上两级。槽位的全表见技能 `solo-lab:ledger` 的 `references/structure.md`。
+`<plugin directory>` below is the root directory of the plugin, two levels up from the directory of this skill. The whole table of slots is in `references/structure.md` of the skill `solo-lab:ledger`.
 
-## 先看核对结果
+## First look at the result of the check
 
 ```bash
-python3.12 -I <插件目录>/scripts/space.py feishu --target <项目目录> --live
+python3.12 -I <plugin directory>/scripts/space.py feishu --target <project directory> --live
 ```
 
-这是预览：只读飞书，不写文件。它按任务文件里写的空间读出结构，逐个槽位找对应的对象，再核对流程能不能被脚本推进。输出里看三处：
+This is a preview: it only reads Feishu and writes no file. It reads the structure of the space that the task file names, looks for the object of each slot, and then checks whether the scripts can move the flows on. Look at three places of the output:
 
-- “约定核对（…）：通过”或者“约定核对（…）：N 个问题”这一行。
-- “绑定结果”表：每个类型槽位绑到了空间里的哪个类型，字段、角色、状态各绑上几个，写成“绑上的 / 约定要的”。类型没绑上的写“没绑定”。
-- “要处理的问题”表：对象、问题、怎么办，一行一个问题。
+- The line that begins with "Contract check (contract_version …): …" and has "passed" or "… problems" at its end.
+- The table “Binding”: which type of the space each type slot is bound to, and how many of its fields, roles and states are bound, written as “bound / wanted by the contract”. For a type that is not bound it has "not bound".
+- The table “Problems to solve”: what it is about, the problem, and what to do, one line for each problem.
 
-通过的：没用 `--map` 指认过的直接加 `--apply` 写入；用了指认的，请研究员核对绑定结果以后再加。用不着往下做。预览说空间里没有一种类型对得上的，照技能 `solo-lab:setup` 用模板建空间；研究员确认空间里其实有这些类型、只是名字不同，才往下做指认。
+When it passed: add `--apply` and write it right away if nothing was mapped with `--map`; if something was, ask the researcher to check the result of the binding before you add it. Nothing below is needed then. When the preview says that no type of the space matches, make a space from the template by the skill `solo-lab:setup`. Go on to map only when the researcher has confirmed that the space does have these types and only their names differ.
 
-## 每条问题怎么处理
+## What to do about each problem
 
-| “问题”一栏写的 | 是什么情况 | 怎么办 |
+| In the column “Problem” | What the matter is | What to do |
 | --- | --- | --- |
-| “空间里没有这个类型”“空间里没有”（对象是字段） | 可能只是名字不同 | 到快照里找候选。找得到，提对应方案；找不到，进缺项清单 |
-| “按“…”找不到类型”“按“…”找不到字段” | `--map` 写的名字空间里没有 | 核对名字；指认类型时要带 `--live` |
-| “空间里有 N 个对得上的类型”“有 N 个对得上的字段” | 重名 | 请研究员定用哪一个，`--map` 的值写它的 type_key 或 field_key |
-| “空间里这个类型是停用的” | 要改空间配置 | 进缺项清单 |
-| “空间里的类型是 …，约定的是…” | 字段类型不对 | 进缺项清单 |
-| “缺选项：…” | 单选字段少了脚本要用的选项 | 进缺项清单 |
-| 对象是角色或状态，“空间里没有”“有 N 个同名的…” | `--map` 指认不了角色和状态 | 进缺项清单 |
-| “读不到流程”“最后一个节点要正好一个…”“验收方 … 不在约定里”“要正好一个验收方…”“没有节点把它设成必填…”“冻结签字以后它不能再改…”“没有同名的状态” | 流程不合约定 | 进缺项清单 |
+| "the space does not have this type", "the space does not have it" (about a field) | Perhaps only the name differs | Look for a candidate in the snapshot. When there is one, propose it; when there is none, it goes into the list of missing items |
+| "no type is found as “…”", "no field is found as “…”" | The space does not have the name written in `--map` | Check the name; to map a type, `--live` is needed |
+| "the space has … types that fit", "… fields fit (…)" | Several have the same name | Ask the researcher which one to use, and write its type_key or field_key as the value of `--map` |
+| "this type is disabled in the space" | The configuration of the space has to change | It goes into the list of missing items |
+| "its type in the space is …, and the contract has …" | The type of the field is wrong | It goes into the list of missing items |
+| "options missing: …" | A single-choice field lacks options that the scripts need | It goes into the list of missing items |
+| It is about a role or a state: "the space does not have it", "… roles have this name", "… states have this name" | `--map` cannot map roles and states | It goes into the list of missing items |
+| "no flow could be read", "exactly one step has to be the last, and its acceptor has to be “…”", "its acceptor … is not in the contract", "it has to have exactly one acceptor, and has …", "no step requires it, so … cannot be done", "after the … it can no longer change, so it has to be required at “…” or at a step before it", "no state has the same name", "exactly one step has to require …", "it requires …, which only the step of … may require", "it must not require …", "exactly two steps have to come before the step that requires …", "its acceptor has to be …", "… each have to be the acceptor of one step, in this order …", "no flow has a step of … that requires …" | The flow does not meet the contract | It goes into the list of missing items |
 
-表后的“提醒”不算问题。“…的流程“…”还没有工作项，流程图读不到”：登记第一条以后重读。“…新建时必填的“…”不在约定里”：说的是模板自己加的字段，告诉书记员登记时用 `--set` 按字段名传。“…的新建页上有类型自带的“…””：报给模板维护者，在新建页上隐藏；隐藏以前，书记员登记这个类型时也用 `--set` 按字段名传。
+The lines after the table that begin with "Reminder: …" are not problems. "… has no work item yet, so its steps cannot be read; read the space again once the first one is registered": read it again once the first one is registered. "the new-item page of … requires “…”, which the contract does not have: pass it by field name with --set when you register": this is a field that the template added itself; tell the scribe to pass it by field name with `--set` when it registers. "the new-item page of … shows “…”, built into the type. …: hide it on that page": report it to the template maintainer, who hides it on the page for a new item; until it is hidden, the scribe passes it by field name with `--set` too when it registers this type.
 
-## 提出对应方案
+## Propose what fills the slots
 
-**找候选。** 候选从快照里找：
+**Look for candidates.** They come from the snapshot:
 
-- 类型：`.solo-lab/feishu/space.json` 末尾的 `other_types` 列着没读全的类型，有名字、系统标识和 type_key；`disabled_types` 是停用的类型。
-- 字段：`.solo-lab/feishu/space.md` 里这个类型一节的字段表，有字段名、field_key、类型和选项。只有自定义字段能指认。
+- Types: `other_types` at the end of `.solo-lab/feishu/space.json` lists the types that were not read in full, with name, system identifier and type_key; `disabled_types` has the disabled types.
+- Fields: the table of fields in the section of this type in `.solo-lab/feishu/space.md` has the field name, the field_key, the type and the options. Only custom fields can be mapped.
 
-本地还没有这个空间的快照时，先请研究员看预览，同意后加 `--apply` 把现状写入。这一步只写项目里的文件，不改飞书；绑上的槽位能用，没绑上的槽位，用到它的账本命令会停下报错。
+When there is no snapshot of this space here yet, first ask the researcher to look at the preview, and when they agree add `--apply` to write things as they are now. This step writes only files of the project and does not change Feishu. Slots that are bound can be used; for a slot that is not bound, the ledger commands that use it stop with an error.
 
-**判断是不是同一个东西。** 三样都对得上才提：
+**Judge whether it is the same thing.** Propose it only when all three match:
 
-- 类型对得上。约定要的字段类型见槽位表，指到类型不对的字段上，核对照样报问题。
-- 选项够用。槽位表里“脚本要用的选项”，候选字段都要有。
-- 含义一致。看名字，也看它在哪一步是必填。
+- The type matches. For the type of field that the contract wants see the table of slots; when a slot is mapped to a field of the wrong type, the check reports a problem all the same.
+- The options are enough. The candidate field has to have all “Options the scripts need” of the table of slots.
+- The meaning is the same. Look at the name, and also at which step requires it.
 
-拿不准的不提，直接问研究员。不拿含义不同的字段顶替。
+When you are not sure, do not propose it; ask the researcher directly. Do not put a field with another meaning in its place.
 
-**请研究员确认。** 把方案列成表，一行一个槽位，研究员逐行确认：
+**Ask the researcher to confirm.** Put the proposal into a table, one line for each slot, and have the researcher confirm it line by line:
 
 ```text
-| 槽位 | 约定里叫什么 | 空间里的候选 | 依据 | 参数 |
+| Slot | Name in the contract | Candidate in the space | Grounds | Argument |
 | --- | --- | --- | --- | --- |
-| decision.sign_result | 签字结果，单选，选项批准、退回 | “批不批”，单选，选项批准、退回 | 类型和选项相同，只在决策上有 | --map decision.sign_result=批不批 |
-| research_task | 研究任务，主线 | “研究课题”，系统标识 topic | 有正式实验、探索两个流程 | --map research_task=研究课题 |
+| decision.decision_status | Decision status, single choice, options PROPOSED, ACCEPTED, SUPERSEDED, DEPRECATED | “Verdict”, single choice, the same options | Type and options are the same, and only decisions have it | --map decision.decision_status=Verdict |
+| project_task | Project task, main line | “Study”, system identifier topic | It has two flows: formal experiment and General | --map project_task=Study |
 ```
 
-**预览，再写入。** 研究员确认后带着 `--map` 再预览一遍，问题少了、绑定数满了，再加 `--apply`：
+**Preview, then write.** Once the researcher has confirmed, run the preview again with `--map`. When there are fewer problems and all are bound, add `--apply`:
 
 ```bash
-python3.12 -I <插件目录>/scripts/space.py feishu --target <项目目录> --live --map research_task=研究课题 --map decision.sign_result=批不批
-python3.12 -I <插件目录>/scripts/space.py feishu --target <项目目录> --live --map research_task=研究课题 --map decision.sign_result=批不批 --apply
+python3.12 -I <plugin directory>/scripts/space.py feishu --target <project directory> --live --map project_task=Study --map decision.decision_status=Verdict
+python3.12 -I <plugin directory>/scripts/space.py feishu --target <project directory> --live --map project_task=Study --map decision.decision_status=Verdict --apply
 ```
 
-写入的是 `.solo-lab/feishu/ids.json`（绑定）、`.solo-lab/feishu/space.json` 和 `.solo-lab/feishu/space.md`（快照）、`.solo-lab/feishu/binding.md`（绑定结果和还缺什么）、`.solo-lab/org/phases.md`（研究任务的流程对照）。写入后在项目目录里核对一遍，最后一行以“通过”结尾，或者剩下的问题都已经进了缺项清单：
+It writes `.solo-lab/feishu/ids.json` (the binding), `.solo-lab/feishu/space.json` and `.solo-lab/feishu/space.md` (the snapshot), `.solo-lab/feishu/binding.md` (the result of the binding and what is still missing) and `.solo-lab/org/phases.md` (the table of the flows of the project task). Once it is written, check once in the project directory: the last line ends with "passed", or the problems left are all in the list of missing items already:
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/space.py check --target .
 ```
 
-## --map 的写法
+## How to write --map
 
-| 写法 | 指认什么 | 值可以写 |
+| Form | What it maps | What the value may be |
 | --- | --- | --- |
-| `--map <类型槽位>=<值>` | 一个类型 | 空间里的类型名、系统标识或 type_key |
-| `--map <类型槽位>.<字段槽位>=<值>` | 这个类型上的一个字段 | 空间里的字段名或 field_key |
+| `--map <type slot>=<value>` | A type | The type name in the space, its system identifier or its type_key |
+| `--map <type slot>.<field slot>=<value>` | A field of this type | The field name in the space or its field_key |
 
-- 可以写多个。名字里有空格的，整个参数加引号。
-- 指认写入一次就够：绑定记的是 type_key 和 field_key，以后重读不带 `--map` 也沿用，类型和字段在空间里改名也不会断。
-- 哪些类型是指认过的，看 `.solo-lab/feishu/ids.json` 的 `meegle.types`：某个槽位记下的 `api_name` 和槽位标识不同，`name` 也和约定里的名字不同，它就是指认过的。
-- 只指认字段时不用读飞书。在项目目录里跑 `python3.12 -I .claude/solo-lab/bin/space.py bind --target . --map <类型槽位>.<字段槽位>=<字段名>`，它照本地的快照算一遍，只打印绑定结果和问题，不写文件。
-- 角色、状态、系统字段和流程指认不了，只能改空间。
+- You can give several. When a name has a space in it, put the whole argument in quotes.
+- Writing a mapping once is enough: the binding records the type_key and the field_key, so a later reading without `--map` keeps it, and it does not break when the type or the field is renamed in the space.
+- To see which types were mapped, look at `meegle.types` in `.solo-lab/feishu/ids.json`: when the `api_name` recorded for a slot is not the identifier of the slot and the `name` is not the name in the contract either, it was mapped.
+- To map only fields, Feishu need not be read. Run `python3.12 -I .claude/solo-lab/bin/space.py bind --target . --map <type slot>.<field slot>=<field name>` in the project directory: it works from the snapshot here, prints only the result of the binding and the problems, and writes no file.
+- Roles, states, system fields and flows cannot be mapped; for them the space has to change.
 
-## 给模板维护者写缺项清单
+## Write the list of missing items for the template maintainer
 
-空间是用模板建出来的，缺的东西要在模板里补。清单交给研究员，由研究员转给模板维护者；模板更新、空间重建或补齐以后，重跑 `space.py feishu --live`。
+The space is made from the template, so what is missing has to be added in the template. Give the list to the researcher, who passes it on to the template maintainer. Once the template is updated and the space is made again or completed, run `space.py feishu --live` again.
 
-清单这样写：
+Write the list like this:
 
-1. 开头写明空间名、约定的版本（核对输出里的 `contract_version`）和日期。
-2. 把“要处理的问题”表里靠指认解决不了的各行抄进来，对象、问题、怎么办三栏照原样，不改写。
-3. 另列一段“已经指认、不用改空间的”，写上用过的 `--map` 参数。
-4. 提醒模板维护者：类型的系统标识、角色 id 照槽位标识填，名字照约定里的名字写。绑定先认标识，再认名字，照这样建，下次绑定不用指认。
+1. At the top the name of the space, the version of the contract (`contract_version` in the output of the check) and the date.
+2. Copy in the lines of the table “Problems to solve” that mapping cannot solve, with the three columns What, Problem and What to do as they are, not reworded.
+3. Add a separate part “Mapped already, no change of the space needed” with the `--map` arguments that were used.
+4. Remind the template maintainer: fill in the system identifier of a type and the id of a role by the identifier of the slot, and write the name as it is in the contract. The binding goes by identifiers first and by names second; a space made like this needs no mapping at the next binding.
 
-清单不写进 `.solo-lab/feishu/binding.md`，每次绑定、每次重读空间它都会重新生成。
+Do not write the list into `.solo-lab/feishu/binding.md`: that file is generated again at each binding and each time the space is read again.
 
-## 换模板或模板大改之后
+## After the template was exchanged or changed a lot
 
-- 模板改了流程、表单、字段或选项，槽位都还在：不用重新指认。重跑 `space.py feishu --live`，指认过类型的带上原来的 `--map`。预览里的“变化：”各行就是结构上的改动，核对通过后加 `--apply`。
-- `space.py check` 报“绑定按约定第 … 版做的，插件现在是第 … 版”：做这份绑定的插件比现在跑的新。
-- 绑定按更早的约定做的，是 1.1.x 建的项目：`space.py` 的 snapshot、bind、check、feishu 和账本命令都停下，报“这个项目是 1.1.x 建的，1.2.0 不能直接用；回看请直接读飞书和本地文件”。这样的项目不重新绑定，`space.py feishu` 预览和 `--apply` 都拒绝；要看以前的记录，直接读飞书和本地文件。
-- 项目换到另一个空间：预览会打印“换空间”，`.solo-lab/feishu/binding.md` 多出“换空间”一节。旧空间的工作项搬不过来，研究员确认它们留在旧空间以后，才加 `--leave-old-items` 写入。步骤照技能 `solo-lab:setup`。
+- The template changed flows, forms, fields or options, and the slots are all still there: no new mapping is needed. Run `space.py feishu --live` again, with the same `--map` as before when types were mapped. The lines of the preview that begin with "Changed: " are the changes of the structure; when the check passes, add `--apply`.
+- `space.py check` reports "the binding was made for version … of the contract, and the plugin has version … now": the plugin that made this binding is newer than the one running now.
+- When the binding was made for an earlier contract, the project was made by 1.2.x or an earlier version: snapshot, bind, check and feishu of `space.py` and the ledger commands all stop with "Set up by Solo-Lab 1.2.x or earlier: 1.3.0 does not upgrade it, nothing was written. Initialise a new directory instead.". Such a project is not bound again: `space.py feishu` refuses both the preview and `--apply`. To see its earlier records, read Feishu and the local files directly.
+- The project changes to another space: the preview prints a line that begins with "Change of space: …", and `.solo-lab/feishu/binding.md` gets a section “Change of space”. The work items of the old space cannot be moved over; add `--leave-old-items` to write only after the researcher has confirmed that they stay in the old space. For the steps go by the skill `solo-lab:setup`.
 
-## 不做的事
+## What you do not do
 
-- 不在网页上改空间配置：不建、不改、不删类型、字段、角色、状态和流程，也不启用停用的类型。缺的东西报给模板维护者。
-- 不拿别的字段顶替，不为了让核对通过去指认含义不同的对象。
-- 用了 `--map` 指认的绑定，研究员没核对预览，不加 `--apply`。
-- 不删飞书里的任何东西。
+- Do not change the configuration of the space on the web page: do not make, change or delete types, fields, roles, states and flows, and do not enable a disabled type. Report what is missing to the template maintainer.
+- Do not put another field in the place of one that is missing, and do not map an object with another meaning just to make the check pass.
+- When the binding uses `--map` and the researcher has not checked the preview, do not add `--apply`.
+- Delete nothing in Feishu.

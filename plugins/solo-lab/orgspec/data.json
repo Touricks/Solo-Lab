@@ -1,0 +1,152 @@
+{
+  "_note": [
+    "What a session writes in the data file beside a draft (<draft>.json beside <draft>.md), and what of it goes into the field SoloLab data. scripts/item_data.py goes by this table.",
+    "A type is one word: text, id, count, amount, yes_no, date, letter, session, executor, sequence, category, criterion, undo_cost, repo, asked, or a name under types: a list there holds the words allowed, an object the keys of an object. standing has its words from docs_tree.standing in rules.json. x[] is a list of x, a:x an object that gives any of the words of a an x, and x? may be null. A key is never left out: where there is none it is null, [] in a list, {} in skips and in the irreversible of an option, \"none\" in code_repo. In roster, skips and code_repo of a task null says that it is not decided yet.",
+    "file: the keys of each kind of data file, kind itself aside. written_back: what scripts write into every one of them. given: what docs.py attach is given with three documents of a project task.",
+    "field: the keys of SoloLab data in their order, by the kind that registers the work item. file means the value comes from the data file; a type means a script writes it. kept: what of a list's entries goes in.",
+    "opening: what the opening of each document shows, in order. x? is left out when there is none, anything else says so; the options of a decision with signs say that only an approval is asked for. task.general is the one-pager, task the charter of the other two flows; a code spec opens with a heading of its own.",
+    "A new key is a line here, one in the group data of the term file when the opening shows it, and one in the change log."
+  ],
+  "types": {
+    "flow": ["formal", "general"],
+    "channel": ["queue", "researcher"],
+    "urgency": ["jump", "today", "week", "later"],
+    "sign": ["sign_off", "code_spec"],
+    "step": ["spec", "plan", "build", "review", "ship"],
+    "decided_by": ["researcher", "registration"],
+    "roster": {"maker": "sequence", "reviewer": "sequence", "publisher": "sequence"},
+    "option": {"key": "letter", "name": "text", "approach": "text", "cost": "text?", "risk": "text?", "irreversible": "category:text"},
+    "choice": {"name": "text", "consequence": "text"},
+    "made": {"what": "text", "why": "text", "undo_cost": "undo_cost"},
+    "cites_from": {"task": "id?", "sequence": "sequence?", "keyword": "text?"},
+    "rollback": {"to": "text", "keep": "text[]", "why": "text"},
+    "document": {"url": "text", "revision_id": "count"},
+    "approved": {"sign_off": "approved_sign_off?", "code_spec": "approved_code_spec?"},
+    "approved_sign_off": {"decision": "id", "words": "text", "at": "date", "withdrawn": "date?", "documents": "document[]", "total_budget": "amount", "eval_set_version": "text"},
+    "approved_code_spec": {"decision": "id?", "words": "text", "at": "date", "withdrawn": "date?", "documents": "document[]", "total_budget": "amount?", "approves": "text"}
+  },
+  "file": {
+    "request": {
+      "title": "text",
+      "from": "session",
+      "to": "sequence",
+      "source_task": "id",
+      "raised_by": "id?"
+    },
+    "delivery": {
+      "from": "session",
+      "answers": "id",
+      "made": "made[]"
+    },
+    "decision": {
+      "title": "text",
+      "from": "session",
+      "source_task": "id",
+      "raised_by": "id?",
+      "channel": "channel",
+      "urgency": "urgency?",
+      "wanted_by": "date?",
+      "reversible": "yes_no",
+      "criteria": "criterion[]",
+      "undo_cost": "undo_cost?",
+      "default": "text?",
+      "executor": "executor",
+      "researcher_action": "text?",
+      "options": "option[]",
+      "frozen": "text[]",
+      "supersedes": "id[]",
+      "affected": "id[]",
+      "signs": "sign[]",
+      "cites": "id[]",
+      "cites_from": "cites_from?",
+      "decided_text": "text?"
+    },
+    "task": {
+      "title": "text",
+      "short": "short",
+      "from": "session",
+      "flow": "flow",
+      "source_task": "id?",
+      "roster": "roster?",
+      "skips": "step:text?",
+      "code_repo": "repo?"
+    },
+    "brief": {
+      "title": "text",
+      "from": "session",
+      "source_task": "id",
+      "raised_by": "id?",
+      "options": "choice[]",
+      "executor": "session",
+      "promote": "yes_no"
+    }
+  },
+  "written_back": {"version": "count", "work_item": "id"},
+  "given": {
+    "eval_protocol": {"eval_set_version": "text"},
+    "code_spec": {"cost_cap_usd": "amount?", "approves": "text", "input_output": "text?", "how_it_runs": "text?", "passing": "text?"},
+    "code_plan": {"acceptance": "asked?", "environment": "asked?"}
+  },
+  "field": {
+    "task": {
+      "version": "count",
+      "short": "file",
+      "roster": "roster",
+      "skips": "step:text",
+      "code_repo": "repo",
+      "eval_set_version": "text",
+      "cost_cap_usd": "amount",
+      "input_output": "text",
+      "how_it_runs": "text",
+      "passing": "text",
+      "acceptance": "asked",
+      "environment": "asked",
+      "approved": "approved",
+      "rollback": "rollback",
+      "standing": "standing[]"
+    },
+    "request": {
+      "version": "count",
+      "made": "made[]",
+      "delivered": "count"
+    },
+    "decision": {
+      "version": "count",
+      "channel": "file",
+      "urgency": "file",
+      "reversible": "file",
+      "default": "file",
+      "executor": "file",
+      "researcher_action": "file",
+      "options": "file",
+      "frozen": "file",
+      "supersedes": "file",
+      "affected": "file",
+      "signs": "file",
+      "sent_back": "count",
+      "decided_by": "decided_by",
+      "decided_at": "text",
+      "option": "text",
+      "superseded_by": "id[]",
+      "dropped": "date"
+    }
+  },
+  "kept": {
+    "options": ["key", "name", "irreversible"],
+    "made": ["what", "undo_cost"]
+  },
+  "opening": {
+    "request": ["work_item", "source_task", "raised_by?", "from", "to", "version"],
+    "delivery": ["answers", "from", "version", "made"],
+    "decision": [
+      "work_item", "source_task", "raised_by?", "from", "version", "channel", "urgency?", "wanted_by?", "reversible", "undo_cost", "default",
+      "executor", "researcher_action", "supersedes", "affected?", "frozen", "signs?", "decided_text?", "options?"
+    ],
+    "task": ["flow", "from", "work_item", "source_task?"],
+    "task.general": ["flow", "from", "work_item", "source_task?", "roster", "skips", "code_repo"],
+    "brief": ["source_task", "raised_by?", "from", "executor", "promote", "options"],
+    "eval_protocol": ["eval_set_version"],
+    "code_spec": ["cost_cap_usd", "approves", "input_output?", "how_it_runs?", "passing?"],
+    "code_plan": ["acceptance?", "environment?"]
+  }
+}

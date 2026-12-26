@@ -1,162 +1,162 @@
-# 飞书空间：约定、绑定和快照
+# The Feishu space: contract, binding and snapshot
 
-## 三层
+## Three layers
 
-飞书项目模板和插件各自发版。插件不内置空间的结构，运行时读空间；脚本要按含义处理的东西事先约好。对接分三层：
+The Feishu project template and the plugin are released separately. The plugin has no structure of the space built in and reads the space when it runs; what the scripts handle by meaning is agreed beforehand. The two meet in three layers:
 
-| 层 | 内容 | 在哪里 | 谁写 |
+| Layer | What it has | Where | Who writes it |
 | --- | --- | --- | --- |
-| 约定 | 脚本按含义处理的槽位：5 个类型，25 个字段，8 个角色，各类型要有的状态，归档节点、签字关和冻结核对的规则，研究员待办这个状态流怎么转，参考模板的链接 | 插件的 `orgspec/contract.json`，项目里的副本在 `.claude/solo-lab/orgspec/` | 插件 |
-| 绑定 | 每个槽位对应这个空间里的哪个类型、字段、角色和状态 | 项目的 `.solo-lab/feishu/ids.json` | `space.py feishu --apply`，只在研究员的会话里运行 |
-| 流程和表单 | 有哪些流程、节点怎么排、每一步的验收方和必填项、新建时必填什么 | 只在飞书空间里。读出来的快照在 `.solo-lab/feishu/space.json` 和 `.solo-lab/feishu/space.md` | 模板 |
+| Contract | The slots that the scripts handle by meaning: 5 types, 28 fields, 11 roles, the states each type has to have, the rules for the archive node and for checking what is frozen, how the state flow of researcher to-dos goes, and the link of the reference template | `orgspec/contract.json` of the plugin; the copy in the project is in `.claude/solo-lab/orgspec/` | The plugin |
+| Binding | Which type, field, role and state of this space each slot stands for | `.solo-lab/feishu/ids.json` of the project | `space.py feishu --apply`, run only in a session of the researcher |
+| Flows and forms | Which flows there are, how their nodes are arranged, who accepts each step and what it requires, what a new item requires | Only in the Feishu space. The snapshot read from it is in `.solo-lab/feishu/space.json` and `.solo-lab/feishu/space.md` | The template |
 
-- 槽位以外的字段，脚本按名字读写。模板加字段、改流程、改必填项而槽位都在时，插件不用改。
-- 绑定是账本脚本信任的东西，写入口只有一个。角色会话可以读空间、重读快照，不写绑定。
-- 没绑定以前，账本脚本不读也不写飞书。
+- Fields that are not slots are read and written by the scripts by name. When the template adds fields, changes a flow or changes what is required, and the slots are all there, the plugin need not change.
+- The ledger scripts trust the binding, so there is only one way to write it. A session with a role may read the space and read the snapshot again, and does not write the binding.
+- Before it is bound the ledger scripts neither read nor write Feishu.
 
-## 项目空间从哪来
+## Where the project space comes from
 
-每个项目一个空间，名字写在任务文件的 `feishu.meegle_space`，默认等于项目名。
+Each project has one space, whose name stands in `feishu.meegle_space` of the task file; by default it is the project name.
 
-- 空间不存在：初始化会话用模板创建，做法见 `create-space.md`。
-- 空间已经有了：直接绑定。它要是用模板建出来的、符合约定的空间；对不上的地方用技能 `solo-lab:space-bind` 处理。
-- 搭建和修改模板不在初始化里。空间缺类型、字段、角色或流程时，把缺项报给模板维护者。模板的说明、结构和搭建手册在插件仓库的 `docs/飞书项目模板/`。
-- 项目空间是创建那一刻照模板建出来的。模板以后的改动会不会进到已有的空间，没有验证，按不会处理。
+- The space does not exist: the session that initialises makes it from the template, see `create-space.md`.
+- The space is there already: bind it right away. It has to be a space that was made from the template and meets the contract; what does not match is dealt with by the skill `solo-lab:space-bind`.
+- Building and changing the template is not part of the initialisation. When the space lacks types, fields, roles or flows, report what is missing to the template maintainer. The description, the structure and the building manual of the template are in the plugin repository, in the directory of the Feishu project template under `docs/`.
+- A project space is made by the template as it is at that moment. Whether later changes of the template get into a space that is there already was not verified; proceed as if they do not.
 
-## 绑定
+## Binding
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live
+python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <project directory> --live
 ```
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live --apply
+python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <project directory> --live --apply
 ```
 
-不加 `--apply` 是预览：只读飞书，不写文件，末尾打印 `.solo-lab/feishu/binding.md` 的全文。只有一处例外：空间不存在时，预览也在 `.solo-lab/feishu/ids.json` 记下查过的名字（`meegle.not_found`），什么都不绑定。它读的是项目里的 `.solo-lab/task.json`，所以要先做过 `init --apply`。
+Without `--apply` it is a preview: it only reads Feishu, writes no file, and prints the whole of `.solo-lab/feishu/binding.md` at the end. There is one exception: when the space does not exist, the preview too records the name it looked for in `.solo-lab/feishu/ids.json` (`meegle.not_found`), and binds nothing. It reads `.solo-lab/task.json` of the project, so `init --apply` has to come first.
 
-**找空间。** 每次都按任务文件写的空间去飞书精确查找，名字、simple_name、project_key 都认。一个都没有就报错，给出模板链接；正好一个就用它；两个以上停下，列出各自的 simple_name 和 project_key。名字可能换了指向，key 不会，所以每次都查。
+**Find the space.** Each time it searches Feishu for exactly the space that the task file names; a name, a simple_name and a project_key all work. When there is none it reports an error with the link of the template; when there is exactly one it uses that; when there are two or more it stops and lists the simple_name and the project_key of each. A name may come to stand for another space, a key does not, so it searches each time.
 
-**初始化新建的空间。** 命令行没有只读查询看得出这个账号能不能编辑一个空间（meegle 1.0.27）。初始化用模板新建的空间，建的人是管理员，所以记下来：第一次绑定时找到的正是上次没找到的那个名字，`ids.json` 记 `meegle.created_by_init`，检查的“书记员写入”一层据此报飞书项目“能写”。绑定已有的空间、换到别的空间都不记。
+**A space that the initialisation made.** The command line has no query that only reads and shows whether this account can edit a space (meegle 1.0.27). When the initialisation makes a space from the template, whoever makes it is its administrator, so that is recorded: when the first binding finds the very name that was not found the time before, `ids.json` records `meegle.created_by_init`, and by that the layer "Scribe's writes" of the check reports "Feishu project space: writable, …". It is not recorded when a space that was there already is bound, or when the project changes to another space.
 
-**读结构。** 读约定里那几个类型的字段和选项、角色、新建时的必填字段、状态和流程。每个流程从它的一条工作项读出节点、验收方和必填项。研究员待办用的是空间自带的缺陷类型（系统标识 `issue`），走状态流：它没有节点，快照里记成“状态流，没有节点”。
+**Read the structure.** It reads the fields and options, the roles, the required fields of a new item, the states and the flows of the types in the contract. For each flow it reads the nodes, who accepts them and the required fields from one work item of that flow. Researcher to-dos use the defect type that is built into the space (system identifier `issue`), which goes through a state flow: it has no nodes, and the snapshot records it as "A state flow, without steps.".
 
-**填槽位。** 每个槽位按下面的顺序找，正好对上一个才算绑上：
+**Fill the slots.** For each slot it looks in the order below, and the slot is bound only when exactly one matches:
 
-1. `--map` 指认的。
-2. 上次绑定记下的键，它在空间里还在。
-3. 标识：类型认系统标识，角色认角色 id，字段认对接标识。命令行只读得到新建页上必填的那些字段的对接标识。
-4. 名字。状态没有标识可认，只按名字找。
+1. What `--map` names.
+2. The key recorded at the last binding, when the space still has it.
+3. The identifier: for a type the system identifier, for a role the role id, for a field the integration identifier. The command line can read the integration identifier only of the fields that the page for a new item requires.
+4. The name. States have no identifier to go by, so they are found by name only.
 
-**核对流程。** 每个流程正好一个末尾节点，验收方是书记员；每个节点正好一个约定里的角色；签字字段和结论字段在某个节点上是必填；冻结清单里的字段在签字那一步或之前必填；研究任务的每个节点都有同名的状态（状态计算规则命令行读不到，不核对）。还没有工作项的流程读不到节点，新建页上有类型自带的字段（名称和流程类型除外），都只提醒，不算问题。研究员待办不查节点和归档，只查脚本要经过的状态在不在；空间里把它配成了节点流程的，算问题。
+**Check the flows.** Each flow has exactly one last node, and the scribe accepts it; each node has exactly one role of the contract; the signature field and the conclusion field are required at some node; the fields on the freeze list are required at the step of the signature or before it; each node of a project task other than the archiving has a state of the same name (the command line cannot read the rule that calculates the state, so it is not checked). Project tasks have a flow for work that is not an experiment: exactly one of its steps requires “Code spec”, that step is Product's, exactly two steps of the Issuer come before it, and Maker, Reviewer and Publisher have one step each, in this order. No step of the other flows may require “Code spec”. A flow without a work item, whose nodes cannot be read, and a field built into the type that the page for a new item shows (other than the name and the flow type) are only reminders, not problems. For researcher to-dos neither nodes nor archiving are checked, only whether the states that the scripts go through are there; when the space has it configured as a flow of nodes, that is a problem.
 
-**任务清单。** 按“<空间名> 等研究员处理”找项目的飞书任务清单：正好一个同名的就记下；没有的，预览时只提示，`--apply` 时新建；两个以上不自动选。研究员待办配的飞书任务，以及等研究员定的决策和简版决策的飞书任务，都建在这个清单里，负责人是研究员。以前绑定、清单名还是“<空间名> 研究员待办”的，脚本下一次建飞书任务时按记下的标识改名一次。
+**The task list.** It looks for the Feishu task list of the project by “<name of the space>: waiting for the researcher”: when exactly one has this name it is recorded; when there is none, the preview only says so and `--apply` makes it; when there are two or more it does not choose by itself. The Feishu tasks that go with researcher to-dos, and those of the decisions and quick decisions that wait for the researcher, are all made in this list, assigned to the researcher.
 
-**写入。** `--apply` 写这几样：
+**Write.** `--apply` writes these:
 
-| 文件 | 内容 |
+| File | What it has |
 | --- | --- |
-| `.solo-lab/feishu/ids.json` | 空间的 project_key、simple_name 和名字，各槽位绑到的键，绑定时间 `bound_at`，约定的版本，研究员的 open_id，飞书任务清单的标识，知识空间的 space_id |
-| `.solo-lab/feishu/space.json`、`.solo-lab/feishu/space.md` | 空间结构的快照，前一份给脚本用，后一份给人看 |
-| `.solo-lab/feishu/binding.md` | 绑定结果、要处理的问题、提醒、还缺的知识库节点、读回的几项 |
-| `.solo-lab/org/phases.md` | 研究任务各流程的节点、验收方和必填项 |
+| `.solo-lab/feishu/ids.json` | The project_key, simple_name and name of the space, the key each slot is bound to, the time of the binding `bound_at`, the version of the contract, the open_id of the researcher, the identifier of the Feishu task list, the space_id of the knowledge space |
+| `.solo-lab/feishu/space.json`, `.solo-lab/feishu/space.md` | The snapshot of the structure of the space, the former for the scripts, the latter for people |
+| `.solo-lab/feishu/binding.md` | The result of the binding, the problems to solve, the reminders, the knowledge base nodes still missing, and the few things that were read back |
+| `.solo-lab/org/phases.md` | The nodes of the flows of the project task, who accepts them and the required fields |
 
-- 输出里“约定核对（contract_version 4）：通过”才算空间符合约定。有问题时写着“N 个问题，见 .solo-lab/feishu/binding.md 的“要处理的问题””。
-- 还有没绑上的槽位也能写入：用到它的账本命令会停下报错，绑上以后就能用。一种类型都没绑上时只记下空间和 open_id，不写绑定时间，账本脚本照样不读写飞书。
-- 名字不同的类型和字段用 `--map` 指认，写法和判断办法见技能 `solo-lab:space-bind`。角色、状态和流程指认不了，只能改空间。
-- 绑定写入以后重跑一次 `init --apply`，`CLAUDE.md`、`.solo-lab/feishu/README.md` 和开池清单才带上空间的标识。
+- The space meets the contract only when the output has "Contract check (contract_version …): …" "passed" (the version is 5). When there are problems it says "… problems, see “Problems to solve” in .solo-lab/feishu/binding.md".
+- It can be written with slots that are not bound yet: a ledger command that uses one stops with an error, and works once it is bound. When not one type is bound, only the space and the open_id are recorded, without a time of the binding, and the ledger scripts still neither read nor write Feishu.
+- Types and fields with another name are mapped with `--map`; for how to write it and how to judge see the skill `solo-lab:space-bind`. Roles, states and flows cannot be mapped; for them the space has to change.
+- Once the binding is written run `init --apply` again; only then do `CLAUDE.md`, `.solo-lab/feishu/README.md` and the opening list have the identifiers of the space.
 
-## 快照什么时候重读
+## When to read the snapshot again
 
-流程图只能从一条工作项读出来。新空间里没有工作项，绑定时每个流程都提醒“还没有工作项，流程图读不到；登记第一条以后重读”。
+A flow can be read only from a work item. A new space has no work items, so the binding has the reminder "… has no work item yet, so its steps cannot be read; read the space again once the first one is registered" for each flow.
 
-| 什么时候 | 谁 | 命令 |
+| When | Who | Command |
 | --- | --- | --- |
-| 某个流程登记了第一条研究任务：登记的输出写着“接着重读空间” | 书记员，登记完接着做 | `python3.12 -I .claude/solo-lab/bin/space.py snapshot --target . --apply`，快照、`.solo-lab/org/phases.md` 和 `.solo-lab/feishu/binding.md` 一起更新，不改绑定 |
-| 空间配置改过 | 任何会话 | 同上，见技能 `solo-lab:space-read` |
-| 状态改名 | 研究员的会话 | 重新绑定：`space.py feishu --live`，核对后加 `--apply` |
+| The first project task of a flow was registered: the output of the registration says to read the space again next | The scribe, right after the registration | `python3.12 -I .claude/solo-lab/bin/space.py snapshot --target . --apply`, which updates the snapshot, `.solo-lab/org/phases.md` and `.solo-lab/feishu/binding.md` together and does not change the binding |
+| The configuration of the space was changed | Any session | The same, see the skill `solo-lab:space-read` |
+| A state was renamed | A session of the researcher | Bind again: `space.py feishu --live`, and with `--apply` once it is checked |
 
-约定的槽位有增减时 `contract_version` 加一，按更早的约定做的绑定不重新绑定。1.1.x 建的项目就是这样：读写飞书的命令和 `space.py feishu` 都停下，报“这个项目是 1.1.x 建的，1.2.0 不能直接用；回看请直接读飞书和本地文件”。
+When slots are added to the contract or removed from it, `contract_version` goes up by one, and a binding made for an earlier contract is not bound again. This is so for projects made by 1.2.x and earlier versions: the commands that read and write Feishu and `space.py feishu` all stop with "Set up by Solo-Lab 1.2.x or earlier: 1.3.0 does not upgrade it, nothing was written. Initialise a new directory instead.".
 
-推进节点时 `workitem.py` 每一步都现读这条工作项的节点，不依赖快照。快照用来把字段名和选项名换成空间里的键，也用来讲清空间。
+When `workitem.py` moves a node on, it reads the nodes of this work item at each step and does not depend on the snapshot. The snapshot serves to turn the names of fields and options into the keys of the space, and to explain the space.
 
-## 知识空间和节点
+## The knowledge space and its nodes
 
-每个项目一个知识空间，名字写在任务文件的 `feishu.wiki_space`，不写就用项目名。
+Each project has one knowledge space, whose name stands in `feishu.wiki_space` of the task file; when it is not there, the project name is used.
 
-- `space.py feishu --live` 翻完研究员能看到的全部知识空间再判断。正好一个同名的就记下 space_id；没有同名的，预览时只提示，`--apply` 时新建；两个以上不自动选，停下请研究员定。
-- 节点骨架是 23 个：研究任务、同序列需求包、跨序列需求包、决策包、简版决策、研究员待办、汇报文档、经验库、归档文档这 9 个一级节点，同序列需求包和归档文档下面各 7 个序列节点。
-- 节点由书记员建：`docs.py ensure-node all --apply`，先建一级节点，再建各序列的节点，结果写进 `.solo-lab/feishu/ids.json`。上一级下已经有标题相同的节点就直接用，不再建；重跑不会重复建。建节点时顺带记下租户域名（`wiki.tenant_domain`），知识空间的链接要用它：建节点的返回里没有链接，建好以后读一次节点信息拿到。
-- 已有的节点只是名字不同的，先请研究员在网页上改成清单里的名字，否则会另建一个。命令行没有给节点改名的命令，节点标题跟着节点文档的一级标题走。
-- 各个包的文档等书记员登记时才建。归档时主文档的整棵子树移到“归档文档”下对应的序列，移动的是原节点，链接不变。
+- `space.py feishu --live` goes through all knowledge spaces that the researcher can see before it judges. When exactly one has the name, its space_id is recorded; when none has, the preview only says so and `--apply` makes it; when two or more have, it does not choose by itself but stops and asks the researcher to decide.
+- The skeleton is 7 nodes, all at the top level: Project tasks, Constraints, API docs, Releases, Lessons, Researcher to-dos, Archived tasks. For each project task that is registered, its own seven nodes are made under the charter as well. The documents of the three nodes Constraints, API docs and Releases themselves are standing documents; when they are made a note is written into them that says who writes this page and what each entry has. One that has text already is left as it is.
+- The scribe makes the nodes: `docs.py ensure-node all --apply`, with the result in `.solo-lab/feishu/ids.json`. A node at the top level that has the same title already is used and not made again; running it again makes no duplicates. While it makes the nodes it also records the tenant domain (`wiki.tenant_domain`), which the link of the knowledge space needs: the answer to a new node has no link, so it is got by reading the information of the node once after it is made.
+- When a node is there and only its name differs, first ask the researcher to change it to the name in the list on the web page, or another one is made. The command line has no command to rename a node; the title of a node follows the first-level heading of its document.
+- Request packages, delivery documents and decision packages go into the nodes of their project task. When a project task is archived, the charter and the documents under it are moved as a whole tree under “Archived tasks”; the nodes themselves are moved, so the links stay the same.
 
 ## .env
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/setup.py" env --target <项目目录> --apply
+python3.12 -I "$PLUGIN/scripts/setup.py" env --target <project directory> --apply
 ```
 
-它在项目目录的 `.env` 里写两行，方便研究员和别的工具找到这两个地方：
+It writes two lines into `.env` of the project directory, so that the researcher and other tools can find these two places:
 
 ```text
-# solo-lab：由 .solo-lab/feishu/ids.json 生成
+# solo-lab: generated from .solo-lab/feishu/ids.json
 FEISHU_PROJECT_URL=https://project.feishu.cn/<simple_name>
-FEISHU_WIKI_URL=https://<租户域名>/wiki/space/<space_id>
+FEISHU_WIKI_URL=https://<tenant domain>/wiki/space/<space_id>
 ```
 
-- 两行都从 `.solo-lab/feishu/ids.json` 生成，脚本读绑定仍然只认 `ids.json`。重跑只换这两行；`.env` 里的其他行不动，也不显示。只写链接，不写令牌和密码。
-- 租户域名由书记员建知识库节点时记进 `ids.json`，所以这一步排在书记员的初始化写入之后。
-- `check.py check` 的“飞书”一层核对这两行在不在、和 `ids.json` 对不对得上。
+- Both lines are generated from `.solo-lab/feishu/ids.json`, and the scripts still go only by `ids.json` for the binding. Running it again replaces only these two lines; the other lines of `.env` are not touched and not shown. It writes only links, no tokens and no passwords.
+- The tenant domain is recorded in `ids.json` when the scribe makes the knowledge base nodes, so this step comes after the scribe's writes at initialisation.
+- The layer "Feishu" of `check.py check` checks whether these two lines are there and match `ids.json`.
 
-## 换空间
+## Changing to another space
 
-已经绑定过的项目改用另一个项目空间，比如原来的空间建错了。项目进行中尽量不换：插件搬不了工作项。
+This is for a project that is already bound and has to change to another project space, for example because the first one was made wrongly. Avoid it while the project is under way: the plugin cannot move work items.
 
-1. **准备新空间。** 用模板创建。绑定之前可以先只读核对一遍，最后一行是“这个空间符合约定：用它建出来的项目空间，绑定不用 --map。”才往下做：
+1. **Prepare the new space.** Make it from the template. Before the binding you can check it once with a command that only reads; go on only when the last line is "This space meets the contract: a project space made from it is bound without --map.":
 
    ```bash
-   python3.12 -I "$PLUGIN/scripts/space.py" template --space <新空间的名字、simple_name 或 project_key>
+   python3.12 -I "$PLUGIN/scripts/space.py" template --space <name, simple_name or project_key of the new space>
    ```
 
-2. **改任务文件。** 把 `.solo-lab/task.json` 复制到项目目录以外，`feishu.meegle_space` 写新空间。新旧空间同名时写新空间的 simple_name 或 project_key，不写名字。改好以后运行 `init --task <改好的文件> --apply`。
-3. **预览。** `space.py feishu --live` 打印“换空间：旧空间…→ 新空间…”，`.solo-lab/feishu/binding.md` 多出“换空间”一节，列出两个空间的名字、simple_name 和 project_key，以及旧空间里还有没有工作项。
-4. **旧空间里有工作项就先停。** 在新空间重建会换掉工作项 ID，本地的回执、草稿和会话名里的 ID 指的都是旧空间。旧空间留作档案，账本以后不再读写它；没办完的工作项要不要在新空间重建，由研究员逐条决定。研究员确认以后，写入时加 `--leave-old-items`。旧空间没查成的，也要加这个参数才写入。
-5. **写入。** `.solo-lab/feishu/ids.json` 的 `previous_spaces` 记下旧空间的 key、名字、原来的绑定时间、换出的时间和留在旧空间的工作项类型。写入后重跑一次 `init --apply`。
+2. **Change the task file.** Copy `.solo-lab/task.json` to a place outside the project directory and write the new space into `feishu.meegle_space`. When the old and the new space have the same name, write the simple_name or the project_key of the new one, not the name. Once it is changed run `init --task <changed file> --apply`.
+3. **Preview.** `space.py feishu --live` prints "Change of space: old space “…” (simple_name …, project_key …) → new space “…” (simple_name …, project_key …); ", and `.solo-lab/feishu/binding.md` gets a section “Change of space” with the name, simple_name and project_key of both spaces and whether the old space still has work items.
+4. **When the old space has work items, stop first.** Making them again in the new space gives them other work item IDs, and the IDs in the receipts, the drafts and the session names here all stand for the old space. The old space stays as an archive, and the ledger no longer reads or writes it; whether a work item that is not finished is made again in the new space is for the researcher to decide, one by one. Once the researcher has confirmed, add `--leave-old-items` when you write. When the old space could not be queried, the new binding is written only with this option as well.
+5. **Write.** `previous_spaces` in `.solo-lab/feishu/ids.json` records the key and the name of the old space, the time of its binding, the time of the change and the types of the work items that stay in it. Once it is written run `init --apply` again.
 
-- 任务文件里的名字查不到、而它正是上次绑定的空间名：按空间在飞书里改了名处理，接着用上次的 key，并提醒把任务文件改成新名字。
-- 任务文件写的空间和绑定的不一致时，账本脚本停下，等重新绑定。
-- 换项目空间不换知识空间，知识库节点照旧。旧空间留不留由研究员决定，删空间只能他本人做。
+- The name in the task file is not found, and it is the very name of the space bound last: it is treated as a space that was renamed in Feishu. The key of the last time stays in use, and it reminds you to change the task file to the new name.
+- When the space in the task file is not the one that is bound, the ledger scripts stop until it is bound again.
+- Changing the project space does not change the knowledge space, and the knowledge base nodes stay as they are. Whether the old space stays is for the researcher to decide, and only they in person can delete a space.
 
-## 插件不配置视图
+## The plugin does not configure views
 
-初始化和各角色都不建、不改、不查视图，空间里有哪些视图不影响就绪判定。读账本只走 `ledger.py` 的条件查询：`queue`、`todo`、`verifying`、`open`、`cross`、`tasks`、`recent` 和 `source:<ID>`。
+Neither the initialisation nor any role makes, changes or queries views, and which views the space has does not affect whether it is ready. The ledger is read only by the conditional queries of `ledger.py`: `queue`, `todo`, `verifying`, `open`, `cross`, `tasks`, `recent` and `source:<ID>`.
 
-## 命令行上的坑
+## Pitfalls of the command line
 
-下面这些行为是在真实空间上测到的，脚本已经照着处理，手工排查时用得上：
+The behaviour below was measured on real spaces. The scripts allow for it already; it helps when you look into a problem by hand:
 
-- 流程图要从一条工作项读：`workflow get-node`。一个类型有哪些流程，从 `template` 字段的选项读出；有哪些状态，从 `work_item_status` 字段的选项读出。
-- 状态流的类型没有节点：对它的工作项跑 `workflow get-node` 会报不是节点模式。能转到哪些状态用 `workflow list-state-transitions` 查，转状态用 `workflow transition-state`。缺陷类型从 Open 要经 Resolved 才到 Closed，系统的完成日期在转到 Closed 时才写。
-- `workitem meta-fields` 每页 50 个，`workflow get-node` 每页 20 个，读结构要翻页。`meta-types` 也列出停用的系统类型。
-- `meta-fields` 把多行文本报成 text，和单行文本一样，约定核对分不出这两种。
-- 新建工作项时 `field_value` 一律传字符串，日期传毫秒时间戳的字符串，传数字会被拒绝。空字符串能清空文本、数字、链接、单选和日期字段。
-- 日期字段写目标日期的 UTC 中午。网页按浏览者的时区显示，这样 UTC-12 到 UTC+11 的人看到的都是同一天。
-- 确认节点缺必填项时，飞书的报错只报第一个缺的字段。要列全，用 `workflow list-state-required --mode unfinished`。还没走到的节点确认不了，字段可以提前填。
-- 回滚必须写原因。回滚以后已填的字段值还在，所以 `workitem.py` 回滚时把要重做的各步的必填字段清空：需求、决策是被退回的各步；研究任务照决策包的“回退”一节，只清空快进点起的各步和“冻结签字”。
-- 操作记录有延迟，刚发生的操作几秒到一两分钟内查不到；节点和工作项的读取是即时的。
-- 每个类型都自带“开始”“已终止”两个系统状态。MQL 不会自动排除已终止的工作项，`ledger.py` 的查询都显式排除。终止工作项命令行做不了，要在网页上做。
-- MQL 的表名认 type_key 或类型现在的名字，不认系统标识。判空用 `IS NOT NULL`，清空成空字符串的字段算空。
-- 工作项的网页链接是 `https://project.feishu.cn/<simple_name>/<类型的系统标识>/detail/<工作项 ID>`，simple_name 和 project_key 不能互换。
-- “来源工作项”“所属研究任务”用单行文本存工作项 ID。
-- lark-cli 只读当前目录、`/tmp`、`~/files` 下的 `@文件`，所以账本脚本一律用 `--content -` 从标准输入传正文。
-- `docs +create` 只返回 docx 链接和 document_id，要用 `wiki +node-get` 换出知识库节点，主文档字段存 `/wiki/` 链接。
-- 所有会话用的是研究员一个飞书账号，飞书分不出是哪个会话在写，谁能写由 hook 管。
+- A flow has to be read from a work item: `workflow get-node`. Which flows a type has is read from the options of the field `template`; which states it has, from the options of the field `work_item_status`.
+- A type with a state flow has no nodes: `workflow get-node` on one of its work items reports that it is not in node mode. `workflow list-state-transitions` shows which states it can change to, and `workflow transition-state` changes the state. The defect type gets from Open to Closed only by way of Resolved, and the completion date of the system is written only when it changes to Closed.
+- `workitem meta-fields` has 50 on a page and `workflow get-node` has 20, so reading the structure means going through the pages. `meta-types` also lists the system types that are disabled.
+- `meta-fields` reports a multi-line text as text, the same as a single-line text, so the contract check cannot tell the two apart.
+- When a work item is made, always pass `field_value` as a string, and a date as the string of a millisecond timestamp; a number is refused. An empty string clears a text, number, link, single-choice or date field.
+- Write a date field as noon UTC of the wanted date. The web page shows it in the time zone of whoever looks, and so everybody from UTC-12 to UTC+11 sees the same day.
+- When a node is confirmed and required fields are missing, the error of Feishu names only the first one missing. To list them all use `workflow list-state-required --mode unfinished`. A node that is not reached yet cannot be confirmed, but its fields can be filled in beforehand.
+- Going back needs a reason. After it the field values filled in are still there, so when `workitem.py` goes back it clears the required fields of the steps that are to be done again: of requests and decisions, those of the steps gone back over; of a project task only those of the steps that are done again, the ones `--keep` does not name; “Sign-off decision” stays.
+- The operation log lags: an operation just done cannot be found for a few seconds up to one or two minutes. Reading nodes and work items is immediate.
+- The types other than researcher to-do come with two system states of their own, one for started and one for terminated; a researcher to-do has only the terminated one. The scripts know the terminated state by its identifier (`closed`, and `systemEnded` for a researcher to-do) and take what it is called now from the snapshot of the space: when the words it shows were changed in Feishu, run `python3.12 -I .claude/solo-lab/bin/space.py snapshot --target . --apply` to read again. MQL does not leave out terminated work items by itself, so the queries of `ledger.py` all leave them out explicitly. The command line cannot terminate a work item; that is done on the web page.
+- As a table name MQL takes the type_key or the name that the type has now, not the system identifier. To test for empty use `IS NOT NULL`; a field that was cleared to an empty string counts as empty.
+- The web link of a work item is `https://project.feishu.cn/<simple_name>/<system identifier of the type>/detail/<work item ID>`; the simple_name and the project_key cannot stand for each other.
+- “Related work item” and “Source task” hold a work item ID as single-line text.
+- lark-cli reads an `@file` only from the current directory, `/tmp` and `~/files`, so the ledger scripts always pass the text through standard input with `--content -`.
+- `docs +create` returns only the docx link and the document_id. Use `wiki +node-get` to get the knowledge base node for them; the main document field holds the `/wiki/` link.
+- All sessions use the researcher's one Feishu account, and Feishu cannot tell which of them writes: the ledger scripts ask who runs them, and the hook refuses a write typed out past them.
 
-## 没实测、先按推测处理的
+## Not measured, handled on a guess for now
 
-| 假设 | 不成立时 |
+| Assumption | When it does not hold |
 | --- | --- |
-| 用模板建出来的空间通过约定核对，标识和模板相同 | 见 `create-space.md` 的“没验证过的” |
-| `https://<租户域名>/wiki/space/<space_id>` 能打开知识空间首页 | 改用知识空间根节点的链接；脚本现在只生成前一种 |
-| 研究员不是空间管理员时，没有负责人的节点也能确认 | 研究员是管理员时测过能确认。空间一般是研究员自己建的，就是管理员 |
-| 修正“关联工作项”（`docs.py relink`）在真实空间上照常工作 | 只有离线测试，第一次用时先预览，再在测试项上执行。别的涉及飞书文档的账本命令都在真实空间里走通过：登记时建主文档、交付包上传、归档移动文档、本地文件直接上传 |
+| A space made from the template passes the contract check, with the same identifiers as the template | See “Not verified” in `create-space.md` |
+| `https://<tenant domain>/wiki/space/<space_id>` opens the home page of the knowledge space | Use the link of the root node of the knowledge space instead; the script generates only the former for now |
+| When the researcher is not an administrator of the space, a node without an owner can be confirmed as well | It was tested and works when the researcher is one. The space is usually made by the researcher, who is then its administrator |
+| Correcting “Related work item” (`docs.py relink`) works on a real space as it should | There are only offline tests: at the first use preview first, then run it on a test item. The other ledger commands that touch Feishu documents were all gone through on a real space: making the main document at the registration, uploading a Delivery doc, moving documents at the archiving, and uploading a local file directly |

@@ -1,129 +1,133 @@
-# 需求包模板（本序列 +1 给 +0，或跨序列 +1 之间）
+# Request package template (coordinator to the task session of its team, or coordinator to the coordinator of another team)
 
-发出方请接收方做一件事，接收方用交付包答复。两种关系共用这份模板，区别在发出方替接收方定了多少：下发关系定目标、验收标准和授权范围，做法由承接的 +0 写成方案，发出方确认以后才执行；跨序列关系只定要交付什么和本方的约束，接不接、怎么做由对方 +1 决定。职级设置里“表单里哪几栏已经填好”，说的就是这个维度。
+The sender asks the receiver to get one thing done. The receiver answers with a delivery doc. Two relations use this template. They differ in how much the sender settles for the receiver:
 
-| 关系 | 发出方 → 接收方 | 需要接收方做的事 | 飞书项目里建的工作项 |
+| Relation | From → to | What the receiver does | Work item |
 | --- | --- | --- | --- |
-| 下发 | 本序列 +1 → +0 | 先交方案，确认以后执行 | 同序列需求 |
-| 跨序列 | 本序列 +1 → 其他序列 +1 | 决定是否承接 | 跨序列需求，归接收方序列 |
+| Assigned | coordinator → task session of the same team | Writes a plan first (`plan.md`), and starts once the sender agrees to it | Same-team request |
+| Cross-team | coordinator → coordinator of another team | Decides whether to take it on, and how to do it | Cross-team request |
 
-两个序列之间约定交接什么，见 `../references/interfaces.md`。
+An assigned request settles the goals, the acceptance criteria and what the task session may decide alone. A cross-team request settles what is to be delivered and which constraints come from your side. What two teams usually hand each other is in `interfaces.md`, a reference of the skill `solo-lab:packages`.
 
-包头的“关联工作项”一行原样写“待建”，后面不加别的字：它是这份包自己的工作项。写好以后自己上传（`docs.py upload <草稿路径> --apply`），书记员登记后脚本把工作项 ID 写回草稿，你再运行 `docs.py relink <工作项 ID> --apply` 写进文档。引出这份包的上游写在“来源工作项”一行。
+## How to write it
 
-## 模板
+Write two files of one name in `.solo-lab/packages/drafts/<team>/`: `<draft>.md`, the text, from the template below, and `<draft>.json` beside it, what the scripts need, from the example `request.json`. Leave out the title, the lines at the top and the sections “Status block” and “Activity log”: the script writes them.
+
+To check the two files, run `python3.12 -I .claude/solo-lab/bin/docs.py upload <draft>.md`. Without `--apply` it writes nothing. It names all that is wrong in the two files, or shows what the document will open with. With `--apply` it uploads them, and the output ends with what comes next.
+
+| Key | What to write | When there is none |
+| --- | --- | --- |
+| `kind` | `"request"` | required |
+| `title` | What is to be done, in a few words that tell this request from every other one | required |
+| `from` | Your session, `"RnD-coordinator"` for example. A request comes from a coordinator | required |
+| `to` | The team that does it: `"product"`, `"alg"`, `"rnd"`, `"infra"`, `"quality"`, `"pmo"` or `"comms"`. Your own team makes it an assigned request, another team a cross-team request | required |
+| `source_task` | The ID of the project task that uses the result, a number. No such task yet: open one first, with the skill `solo-lab:charter` | required |
+| `raised_by` | The ID of the work item this came out of, for example a request that you took on | `null` |
+
+Leave `work_item` and `version` alone once the scripts have written them. To change a request that is registered and not closed yet, change the two files and run `docs.py revise <ID> <draft>.md --note '<what changed>' --apply`. The link of the document stays the same.
+
+## Template
 
 ```markdown
-# 需求包：<任务名称>
+## In short
+<One paragraph: what the receiver is to get done, why now, why they are the ones to do it, and what the result is used for.>
 
-- 包类型：需求包
-- 版本：第 1 版（<YYYY-MM-DD>）
-- 关系：下发 / 跨序列
-- 发出方：<序列> <职级>（会话名）
-- 接收方：<序列> <职级>
-- 关联工作项：待建
-- 来源工作项：#<引出这份包的那条工作项 ID>（它的上游：下发需求包写这件活所属的研究任务或它承接的跨序列需求；跨序列需求包写引出它的本序列工作项；没有上游的写“无”）
-- 所属研究任务：#<研究任务的工作项 ID>（用到这份包的结果的那条；还没有这样的研究任务的写“无”。不写这一行的，空间里只有一条没归档的研究任务时挂到那一条）
-- 需要接收方做的事：先交方案，确认以后执行 / 决定是否承接
-- 回复期限：<提交交付包的日期 YYYY-MM-DD；要接单确认的，另写接单确认的日期。先运行 `python3.12 -I .claude/solo-lab/bin/ledger.py took <同序列需求或跨序列需求>` 看本项目同类需求实际用了多久，照这个节奏写；没有同类的，按这件事本身要做多久估。集群到期、投稿截止这类外部硬期限写进“资源和期限”，不拿它倒推>
-- 上下文范围：可以按事实依据继续检索
-- 业务产物写入范围：<约定的产物文件或目录；无业务写入写“只读”>
-- 过程材料写入范围：<约定的草稿、交付和证据目录；禁止写入时写明如何交付>
+## Goals
+<Numbered. The delivery repeats them by number.>
 
-## 认知层
-<一段话：要接收方做成什么，为什么现在做、为什么找它，做成之后上游拿它做什么。>
+## Acceptance criteria
+<One a line, each of them something that can be checked, with the evidence that shows it. The sender accepts the delivery by these.>
 
-## 目标
-<逐条编号。交付包按编号复述和对照。>
+## Approach
+<Assigned: “The receiver writes a plan.” Cross-team: “The receiver decides.” Nothing more.>
 
-## 验收标准
-<逐条可检查，每条写清用什么证据证明。发出方收到交付包时据此验收。>
+## Authority and limits
+- May decide alone:
+- Must not touch: <files, data, commands, and anything that goes outside>
+- Must report: <written as thresholds>
 
-## 方法
-<下发关系只写“由接收方写成方案”，跨序列关系只写“由接收方决定”。>
+## Standards of this team
+<The templates, quality bars and record formats to follow, as links.>
 
-## 授权与边界
-- 可以自行决定：
-- 不能碰：<文件、数据、命令和对外动作>
-- 必须上报：<写成阈值>
+## Resources and deadline
+- Limit:
+- Deadline: <only a day fixed from outside, when a cluster closes or a paper is due; otherwise None>
+- Provided by: <this team, or the team that provides them>
 
-## 本序列标准
-<要遵守的模板、质量要求、记录规范，写链接。>
+## Decisions that apply
+<What was decided before and the receiver cannot change, each with its source.>
 
-## 资源和期限
-- 资源上限：
-- 期限：
-- 资源由谁出：<本序列，或写明由哪个序列出>
+## Inputs
+<What the receiver gets from you, and when.>
 
-## 继承的决策
-<上游已经做出、接收方不能改变的决定，每条附来源。>
+## Delivery
+- When: <a date, or what has to happen first>
+- The delivery doc contains:
+- Evidence: <the sources and run IDs it has to list; when an official score is needed, that the coordinator asks the Quality team for it in a cross-team request>
+- Results go to: <the files or directories agreed on; “read-only” when nothing is written>
+- Working files go to: <the directories for drafts, the delivery and the evidence; when nothing may be written, how it is handed over>
+- Confirm before starting: yes / no
 
-## 输入材料
-<接收方要从发出方拿到的东西，以及什么时候给到。>
-
-## 交付要求
-- 交付时间或触发条件：
-- 交付包必须包含：
-- 证据要求：<交付包要列哪些材料来源和运行 ID；要正式分的，写明由本序列 +1 另发跨序列的需求包请质量序列出>
-- 接单确认：要 / 不要
-
-## 事实依据
-
+## References
+<Links and IDs only.>
 ```
 
-## 栏目随关系变化
+## Sections by relation
 
-适用的栏目一个不删，没有内容写“无”；下表标“不写”的栏目整节删掉；不临时加栏目。表里没列的栏目，两种关系都写。
+Keep every section that applies, and write None where there is nothing to say. Drop the ones that say so below. Add none. A section that is not in this table is in both relations.
 
-| 栏目 | 下发 | 跨序列 |
+| Section | Assigned | Cross-team |
 | --- | --- | --- |
-| 方法 | 只写“由接收方写成方案” | 只写“由接收方决定” |
-| 授权与边界 | 三项都写 | 不写，由承接方自己定 |
-| 本序列标准 | 写 | 不写，对方用自己的标准 |
-| 继承的决策 | 写 | 写本方的约束，会约束对方的决定一条不漏 |
-| 输入材料 | 写链接 | 写清什么时候给到 |
-| 接单确认 | 不要，方案里有“对需求的理解” | 要 |
+| Approach | “The receiver writes a plan.” | “The receiver decides.” |
+| Authority and limits | All three lines | Drop it: the receiver decides that |
+| Standards of this team | Write it | Drop it: the receiver goes by the standards of its own team |
+| Decisions that apply | Write it | The constraints from your side. Leave out none that binds the receiver |
+| Inputs | As links | Say when each of them comes |
+| Confirm before starting | no: the plan has a section on how the request was understood | yes |
 
-## 填写规则
+## Rules
 
-- 包头“版本”写第几版和日期，新写的包是“第 1 版（YYYY-MM-DD）”。登记以后、工作项关闭以前要改，复制主文档开头到“状态包”之前的部分，改成新草稿，版本号比上一版大 1，自己运行 `docs.py revise <工作项 ID> <新草稿> --note '<改了什么>' --apply` 原位换掉主文档开头；文档链接不变，交接记录多一行修订说明，旧版本留在飞书文档的历史版本里。脚本最后打印了 `workitem.py update` 命令的，把它转给书记员。
-- 两种关系都在包头分别写业务产物和过程材料的写入范围。跨序列的路径约定只限定本次交付与记录位置，不替承接方决定方法或内部管理权限；不能删除包头两项来省略交付范围。
-- 不写方法。写了方法，等于替接收方做了它的判断：承接的 +0 没有方案可交，对方序列被告知内部怎么做。下发的需求，做法由承接的 +0 写成方案交给你确认，模板在 `assets/plan.md`。
-- 验收标准要和交付要求对得上：发出方验收时看什么，交付包里就要有什么。每条写清证据形式，接收方才能在交付包里逐条对照。
-- 下发关系的授权与边界三项都要写。只写“必须上报”，承接的 +0 会把所有事都报上来；只写“可以自行决定”，越界的事会被悄悄做掉。
-- 必须上报写成阈值，比如“任一次 AUC 偏离其余四次的均值超过 0.002”，不写“有异常时上报”。
-- 继承的决策写来源，比如决策工作项编号或已签字文档的版本号。跨序列时，会约束对方的决策要一起交过去，否则对方会按自己的理解补上。
-- 约束某个序列的规则，不经由这个序列转交。比如“评测协议只读”约束的是工程，所以由算法 +1 直接发给基础设施 +1。
-- 从导师意见引出的需求，“事实依据”引用导师意见对照的链接和第几点，不把账本里的内容重抄一遍。
-- 目标逐条编号。要求接单确认时，接收方按编号逐条复述；交出去的活理解没有被确认，是多 agent 分工最常见的失败方式。
-- 接单确认怎么做：跨序列关系由承接方 +1 把需求复述、承接范围和截止时间写进登记请求发给书记员，书记员确认“接单”这一步时填进去，承接方再直接告诉发起方；下发关系不另做接单确认：承接的 +0 交的方案里有“对需求的理解”一节，发出方确认方案就是开工。
-- 承接方发现目标和本方标准冲突时，照样接单，在承接范围里写明接受哪几条、不接受哪几条和理由；整个都接不了的，请书记员把跨序列需求回滚到“提出”并写原因，工作项回到发出方手里。双方解决不了的，用决策包交研究员。
+- Do not say how to do it. That decides for the receiver: a task session has no plan left to write, and another team is told how to do its own work.
+- Number the goals. When you ask for a confirmation, the receiver goes through them by number. Work that was handed on and understood differently is the failure agents have most when they share work.
+- The acceptance criteria and the section “Delivery” go together: what you look at when you accept it has to be in the delivery doc. Say for each criterion what counts as evidence, so that the receiver can answer it line by line.
+- An assigned request has all three lines under “Authority and limits”. With “Must report” alone, the task session reports everything. With “May decide alone” alone, things beyond the limit are done without a word.
+- Write what must be reported as a threshold: “one AUC is more than 0.002 away from the mean of the other four”, not “anything unusual”.
+- Give the source of each decision that applies: the ID of the decision, or the version of the document that was signed. In a cross-team request hand over every decision that binds the receiver. Otherwise they fill the gap with what they suppose.
+- Both relations say where the results and the working files go. For another team this settles where things are put, not how they work or who has access. Do not drop the two lines.
+- A rule that binds a team does not reach the others through that team. “The eval protocol is read-only” binds Engineering, so the coordinator of Algorithm sends it to the coordinator of Infrastructure directly.
+- A request that came out of what the advisor said gives the link of the Advisor cross-reference and the number of the point under “References”. It does not copy what the ledger has.
+- Assigned: there is no confirmation of its own. The sender agrees to the plan, and that is the start.
+- Cross-team: the receiving coordinator says how they understood the goals and what they take on, asks the scribe to confirm the step “Pick up”, and tells the sender. `ledger.py next <ID>` shows what the step asks for.
+- When a goal goes against the receiver's own standards, they still take the request on, and say which goals they accept, which they do not, and why. When they can take on none of it, they ask the scribe to roll it back to the step “Raise” with the reason, and it is the sender's again. What the two cannot settle goes to the researcher in a decision package.
 
-## 各序列的填写要点
+## What each team writes
 
-### 下发
+### Assigned
 
-| 序列 | 目标和验收标准 | 本序列标准 | 授权与边界的典型写法 | 交付包必须包含 |
+| Team | Goals and acceptance criteria | Standards of this team | Authority and limits, as they mostly are | The delivery doc contains |
 | --- | --- | --- | --- | --- |
-| 产品 | 当前关注的研究问题；需求文档要覆盖目标用户、现状基线、成功判据、停止条件和试点方案 | 需求文档模板 | 可以自行决定调研对象和访谈顺序；修改判据要上报 | 需求文档草案、基线及其证据、试点结论，各附材料来源 |
-| 算法 | 研究假设；已签字的规格版本 | 实验设计标准：先跑最便宜的证伪实验，所有变体进账本 | 可以在资源上限内转向、增减消融；修改规格要上报 | 证伪结论、机制解释、适用边界、判断的变化、规格修订需求 |
-| 工程 | 实现范围，以及和规格的对应关系 | 代码规范、运行记录格式、共享组件清单 | 可以自行决定实现方式和组件拆分；改环境配置要交基础设施 | 实验流程说明、运行记录样例、资源用量、技术债 |
-| 基础设施 | 项目配额、预检清单 | 已签字的权限策略 | 可以自行调整调度和缓存；任何权限变更要上报 | 资源用量、工具失败分类、修订的工具封装、越权记录 |
-| 质量 | 要建或要审计的 Eval Set、评测协议的要求、要出的正式分 | 评测协议和证据标准的对应条目 | 可以自行增加打分次数和红队检查项；修改评测协议和证据标准要上报 | Eval Set 和打分脚本的审计结果、正式分和每次打分的运行 ID |
-| 项目管理 | 账本结构和路由规则的适用范围 | 工作项字段规范、文档模板 | 可以自行安排分发顺序；改字段和模板要走组织规则变更 | 关键路径、阻塞统计、交接失败案例 |
-| 运营 | 这份材料的目的：例行同步、需要决定或需要资源；读者是谁。长材料还写交给它哪几节、提纲和对齐表 | 材料模板、读者的关注点清单 | 可以自行组织材料；结论表述必须对照账本里的正式分和结论 | 材料草稿（长材料按方案分的节，写完一节交一节）、每个结论对应的工作项、对导师承诺的进展 |
+| Product | The research question at hand; the requirements doc covers the users, the state today, what counts as success, when to stop, and the pilot | The template of the requirements doc | May choose whom to study and in which order; reports a change of what counts as success | The draft of the requirements doc, the state today with its evidence, the outcome of the pilot, each with its sources |
+| Algorithm | The hypothesis; the version of the experiment spec that was signed | How experiments are designed: the cheapest one that can refute the hypothesis comes first, every variant goes into the ledger | May change direction and add or drop ablations within the resource limit; reports a change of the spec | What was refuted, the mechanism, where it holds, what changed in the judgement, what the spec needs changed |
+| Engineering | What is to be built, and which part of the spec each piece answers | The code style, the format of the run records, the list of shared components | May choose how to build it and how to split it; hands a change of the environment to Infrastructure | How the pipeline runs, a sample of the run records, what was used, the technical debt |
+| Infrastructure | The quota of the project, the checklist of the precheck before a start | The permission policy that was signed | May change scheduling and caching; reports every change of permissions | What was used, the tool failures by kind, the tool wrappers that were changed, a record of what went beyond its permissions |
+| Quality | The eval set to build or to audit, what the eval protocol has to say, the official scores to run | The parts of the eval protocol and of the evidence standard that apply | May score more often and add red-team checks; reports a change of the eval protocol or of the evidence standard | What the audit of the eval set and of the scoring script found, the official scores with the run ID of each |
+| PMO | What the structure of the ledger and the routing rules apply to | The field conventions of the work items, the document templates | May choose the order in which things are handed out; a change of fields or templates is a change of the organization's rules | The critical path, what is blocked and how often, the handoffs that failed |
+| Comms | What the material is for: a regular update, a decision, or resources; who reads it. For long material also which sections, the outline and the alignment table | The material template, the list of what this reader cares about | May arrange the material; every conclusion is held against the official scores and the conclusions in the ledger | The draft (long material section by section, as planned), the work item behind each conclusion, where the promises to the advisor stand |
 
-### 跨序列
+### Cross-team
 
-| 发起序列 | 常见的承接方 | 目标 | 本方的约束（写进继承的决策） |
+| From | Usually to | Goal | The constraints from your side, under “Decisions that apply” |
 | --- | --- | --- | --- |
-| 产品 | 算法 | 规格要满足的用户判据 | 需求文档里的成功阈值、停止条件、“改动能通过代码评审” |
-| 算法 | 工程 | 搜索流程、运行记录格式、重复次数 | 规格版本；不能改目标指标、总预算、实验方案的实验资源和评测协议 |
-| 算法 | 基础设施 | 运行环境要强制执行的约束 | 评测协议只读；实验资源的计时覆盖整个执行过程；外层看不到测试集 |
-| 工程 | 基础设施 | 新增的资源、挂载和工具能力 | 运行记录格式；断点续跑需要的存储 |
-| 算法、工程 | 质量 | 建并冻结 Eval Set、核对阈值、出正式分（正式实验流程第 4、9 步） | 评测集版本、规格版本；正式集每一轮只跑一次 |
-| 质量 | 发现问题的那个序列 | 规格修订等后续要求，比如把时间切分移出可改范围 | 审计里的问题和证据 |
-| 项目管理 | 运营 | 研究员要的周报、月报或别的对外材料 | 读者是谁；发出前要研究员签字 |
-| 运营 | 项目管理 | 材料要用的账本查询和字段 | 材料模板 |
-| 任一序列 | 项目管理 | 新字段、新模板、新的账本查询 | 本序列的工作方式 |
-| 基础设施 | 项目管理 | 预检要读取的工作项字段 | 权限策略 |
+| Product | Algorithm | What users count as success, for the experiment spec to meet | The thresholds of success in the requirements doc, when to stop, “the change passes a code review” |
+| Algorithm | Engineering | The search pipeline, the format of the run records, how often runs are repeated | The version of the experiment spec; the target metric, the total budget, the resources in the experiment plan and the eval protocol must not change |
+| Algorithm | Infrastructure | The constraints that the environment has to enforce | The eval protocol is read-only; the resource meter covers the whole run; the outer loop does not see the test set |
+| Engineering | Infrastructure | New resources, mounts and tools | The format of the run records; the storage that resuming a run needs |
+| Algorithm, Engineering | Quality | Build and freeze the eval set, check the thresholds, run the official scores (the steps “Design experiment” and “Official run” of a formal experiment) | The version of the eval set and of the experiment spec; the official set is run once a round |
+| Quality | The team where the problem was found | What follows from it, a change of the spec for example: the split by time moves out of what may be changed | The problem in the audit, and its evidence |
+| Comms | PMO | The ledger queries and fields the material needs | The material template |
+| Any team | PMO | A new field, a new template, a new ledger query | How this team works |
+| Infrastructure | PMO | The work item fields that the precheck before a start reads | The permission policy |
+
+## Before you hand it in
+
+Hold it against the template: every section is there and none was added, each says what it has to in as few words as it can, and no hint in angle brackets is left.

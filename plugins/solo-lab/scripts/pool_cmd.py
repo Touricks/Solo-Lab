@@ -14,7 +14,9 @@ load that file on every tool call and must not pay for what the commands import.
     pool.py open --target DIR [...]           the sessions an initialisation opens (pool_open.py, where the plugin is installed)
     pool.py trust --target DIR                has the app saved the researcher's trust of DIR since its settings were written,
                                               or since a session that failed for want of trust put it back to waiting?
-                                              read from the app's log (pool_open.py, where the plugin is installed)
+                                              read from the app's log (pool_open.py, where the plugin is installed);
+                                              --wait SECONDS waits for it that long
+    pool.py trust --target DIR --session ID   what the researcher does in the session opened for that trust, to pass on
     pool.py failed --target DIR [--add ID --name NAME [--reason R] | --done ID | --asked]
                                               the sessions an initialisation opened that did not start: record one, mark
                                               one archived, mark the rest asked once the researcher answered, or list
@@ -45,105 +47,55 @@ def plan_of(root):
     return pool.load_json(os.path.join(root, ".claude", "solo-lab", "pool-plan.json"), {}) or {}
 
 
-def next_slot(policy, pl, role, reserved=()):
-    """The name a new session of role gets: its fixed name, or the smallest slot not claimed,
-    permitted or reserved."""
+def next_slot(policy, pl, role):
+    """The name a new session of role gets: its fixed name, or the smallest slot not claimed or permitted."""
     pol = policy["agents"][role]
     if pol.get("fixed_session"):
         return pol["fixed_session"]
-    taken = set(pl["claims"]) | {p.get("name") for p in pl["permits"]} | set(reserved)
+    taken = set(pl["claims"]) | {p.get("name") for p in pl["permits"]}
     n = 1
     while pool.slot_name(pol, n) in taken:
         n += 1
     return pool.slot_name(pol, n)
 
 
-def child_row(tpl, name):
-    return {k: (v.replace("{name}", name).replace("{short}", name.lower()) if isinstance(v, str) else v)
-            for k, v in tpl.items()}
+def refill_row(plan, role, name):
+    """What it takes to open one more session of role under this name: the row of pool-plan.json filled in, None when
+    the plan has none for the role."""
+    row = (plan.get("refills") or {}).get(role)
+    return row and {k: v.replace("{name}", name).replace("{short}", name.lower()) for k, v in row.items()}
 
 
-def plan_walk(entry):
-    """A session of pool-plan.json and every session planned below it."""
-    yield entry
-    for child in entry.get("children") or []:
-        yield from plan_walk(child)
+def opening_line(plan, role, name):
+    """What the researcher sends in a session opened by hand to give it this role; None when the plan does not know it."""
+    row = next((e for e in (plan.get("sessions") or []) if e.get("name") == name), None) or refill_row(plan, role, name)
+    return row and row["opening"]
 
 
-def plan_entry(plan, name):
-    """(the session's entry in pool-plan.json, the +1 entry of its sequence), at any depth."""
-    for top in plan.get("top", []):
-        hit = next((e for e in plan_walk(top) if e.get("name") == name), None)
-        if hit:
-            return hit, top
-    return None, None
-
-
-def opener(policy, role, seq="本序列"):
-    """Whose session opens a new session of this role, so that it nests there: the +1 of its sequence; the
-    router and the scribe are the entry's."""
+def opener(policy, role, seq="this team"):
+    """Whose session opens one more session of this role, a refill: the coordinator of its sequence; the router and the scribe
+    are the entry's."""
     if role in (policy.get("router_role"), policy.get("scribe_role")):
-        return "入口"
-    return "%s +1" % seq
+        return "the entry"
+    return "the coordinator of %s" % seq
 
 
-def children_text(root, policy, claim):
-    """What a session opens below itself: a +1 its +0s (the entry the router and the scribe). The rows come from
-    pool-plan.json, the ones already claimed marked, plus a ready row for the next free slot
-    (for a refill). A session sits in the sidebar under the one that opened it, so the pool
-    nests as work is handed down."""
-    pl, _ = pool.load(root)
-    plan = plan_of(root)
-    agents = policy["agents"]
-    mine = agents[claim["role"]]
-    entry, top = plan_entry(plan, claim["name"])
-    if not top:                              # opened as a refill, so not in the plan: it gets refill rows only
-        top = next((t for t in plan.get("top", []) if agents[t["role"]]["sequence"] == mine["sequence"]), None)
-        entry = top if top and top["role"] == claim["role"] else None
-    if not top:
-        return ""
-    rows = [(ch, ch["name"] in pl["claims"], False) for ch in (entry or {}).get("children", [])]
-    sizes = policy.get("pool") or {}
-    cap = sizes.get("max_sessions")
-    used = len(pl["claims"]) + len(pl["permits"])
-    full = bool(cap) and used >= cap
-
-    # names the plan keeps for sessions another session of the sequence opens
-    reserved = {e["name"] for e in plan_walk(top)} - {ch["name"] for ch, _, _ in rows}
-    for tpl in ([] if full else top.get("child_roles", [])):
-        # a +1 opens the +0s of its sequence, the entry the router and the scribe; a +0 opens none
-        if tpl["role"] not in pool.opens(policy, claim["role"]) or pool.role_limit(policy, tpl["role"]) <= len(pool.claims_of(pl, tpl["role"])):
-            continue
-        name = next_slot(policy, pl, tpl["role"], reserved)
-        if any(ch["name"] == name for ch, _, _ in rows):
-            continue
-        rows.append((child_row(tpl, name), False, True))
-    if not rows:
-        return ""
-    lines = ["开局句点了名要你开的会话，照下表开其中还没认领的（开局句没提开会话的，不开，用 pool.py show 找回已有的会话）；"
-             "研究员在本会话里说“补位”时，开表里“补位用”的那一行。每个都用会话管理工具 start_session（它还没加载时，先用 ToolSearch 查 start_session 加载进来）：initiation 写 user_asked，context 写 fresh，"
-             "use_worktree 写 false，权限模式不填（继承本会话）；name、title、model、prompt、background 照下表原样填。开好马上用返回的桌面会话 ID 运行表里的 expect。"
-             "这是研究员初始化这个项目时定下的开法：下一级由上一级开出，侧栏里它才嵌在上一级下面。"
-             "应用回“Not started: …”时，是会话自己开出的会话到了应用的上限（同时在跑的满 5 个，或者研究员这条消息以后已经开了 10 个）："
-             "这一个先不开，也不要改提启动卡，回话里写明还差哪一个；研究员在本会话里说了，或者应用再叫醒你时，再照这张表开。",
-             "补位请求（pool.py refill 记下的）不等研究员来说：记下的那一轮就为表里“补位用”的那一行提一张启动卡。先运行那一行的 expect，把 "
-             "`--desk <…>` 换成 `--card`；再调 start_session，initiation 写 own_initiative，其余参数照那一行。被别的会话叫醒的轮次也能提卡，"
-             "研究员在本会话里点一下，会话就开出来，它自己认领。一条补位请求只提一张卡。"]
-    if entry is top and not top.get("children"):
-        lines.append("本序列开池时只开 +1，下表只有补位用的行。")
-    if full:
-        lines.append("会话池已到任务文件的总上限 max_sessions=%d，不能再补位：先请研究员归档不用的会话并 release。" % cap)
-    for ch, done, refill in rows:                          # the scribe's opening line only claims (1.1.1): its two
-        mark = "（已认领，不用再开）" if done else ("（补位用）" if refill else "")   # first writes come as a message
-        prompt = ch["brief"]
-        lines.append("- %s：name=%s，title=“%s”，model=%s%s\n  prompt：%s\n  background：%s\n  然后：%s" % (
-            ch["name"], ch["short"], ch["title"], ch["model"], mark, prompt, ch["background"], ch["expect"]))
-    if entry is top:
-        lines.append("开局句里写着“本会话由研究员手工开出”的 +1：开完以后用 set_session_title 把本会话的标题改成“%s”，"
-                     "再用 move_sessions 把本会话归入侧栏分区“%s”（没有这个分区就先用 create_section 建），下面的会话跟着走；"
-                     "回研究员一句“已认领 %s，已开 …”。开局句里没有这句话的 +1 不用做这一步，开它的会话会统一处理。"
-                     "model 填不进去就不填，开好以后再改模型。" % (top["title"], plan.get("label") or "", claim["name"]))
-    return "\n".join(lines)
+def refill_text(root, policy, role, works_as=None):
+    """How a coordinator opens one more task session of its team, and the entry the router or the scribe: the row to open,
+    under the next free seat and titled by the task it is for. None when the role has no room."""
+    plan, (pl, _) = plan_of(root), pool.load(root)
+    row = refill_row(plan, role, next_slot(policy, pl, role))
+    if not row:
+        return None
+    if works_as:
+        row.update(title="[%s] %s" % (plan.get("label") or "", works_as), expect="%s --for %s" % (row["expect"], works_as))
+    how = ("Open it with the session tool start_session (when it is not loaded yet, look it up with ToolSearch first): context is fresh, use_worktree is false, and the permission mode stays empty (it is the one of this session); "
+           "name, title, model, prompt and background go in as the row has them. When model does not go in, leave it empty, and change the model once the session is open.")
+    asked = ("- The researcher asked for it in this session: initiation is user_asked. As soon as it is open, run the expect of the row with the desktop session ID that came back.")
+    card = ("- Otherwise put up a start card in this turn: first run the expect of the row with `--desk <…>` replaced by `--card`, then call start_session with initiation own_initiative. "
+            "The researcher clicks the card in this session, and the session claims its role by itself.")
+    return "%s\n%s\n%s\n- %s: name=%s, title=“%s”, model=%s\n  prompt: %s\n  background: %s\n  expect: %s" % (
+        how, asked, card, row["name"], row["short"], row["title"], row["model"], row["brief"], row["background"], row["expect"])
 
 
 def claim_cmd(spec, root, role, name=None, desk_arg=None, wait=CLAIM_WAIT):
@@ -153,37 +105,37 @@ def claim_cmd(spec, root, role, name=None, desk_arg=None, wait=CLAIM_WAIT):
     sid = os.environ.get(pool.SESSION_ENV) or ""
     desk = os.environ.get(pool.DESK_ENV) or desk_arg or ""
     if not sid:
-        print("出错：拿不到本会话的 ID（CLAUDE_CODE_SESSION_ID）；这条命令要在会话自己的 Bash 里运行。")
+        print("Error: the ID of this session is not known (CLAUDE_CODE_SESSION_ID); this command runs in the Bash of the session itself.")
         return 1
     if role not in policy["agents"]:
-        print("出错：没有角色 %s" % role)
+        print("Error: there is no role %s" % role)
         return 1
     deadline = time.monotonic() + wait
     while True:
         pl, ok = pool.load(root)
         if not ok:
-            print("出错：读不出 .claude/state/pool.json；请研究员先处理。")
+            print("Error: .claude/state/pool.json cannot be read; ask the researcher to put it right first.")
             return 1
         claim = pool.claim_by_session(pl, sid) or pool.claim_by_desk(pl, desk)
         if claim:
             if claim["role"] != role:
-                print("出错：本会话已经认领了 %s（%s），不能再认领 %s。" % (claim["role"], claim["name"], role))
+                print("Error: this session has claimed %s (%s) already and cannot claim %s too." % (claim["role"], claim["name"], role))
                 return 1
             if claim.get("session_id") != sid:       # 1.1.9: the hook moves it at the session's start, or the researcher does
-                print("出错：认领 %s 属于另一个会话，不能接过来。清空上下文以后会自动接回；没接回的，请研究员在本会话里说“接回 %s”。"
-                      "换了新会话的，请研究员先 release。" % (claim["name"], claim["name"]))
+                print("ERROR: the claim %s belongs to another session and cannot be taken over. A session gets its claim back by itself "
+                      "after its context was cleared or a turn was rewritten and re-sent. If this is %s itself and did not, ask the "
+                      "researcher to send “%s %s” in this session, alone, as one message. If this is a new session in its place, ask the "
+                      "researcher to run pool.py release %s first." % (
+                          claim["name"], claim["name"], policy["said"]["take_back"][0], claim["name"], claim["name"]))
                 return 1
             if desk and claim.get("desk") != desk:
                 with pool.locked(root) as pl2:
                     pl2["pending"] = [p for p in pl2["pending"] if p.get("session_id") != sid]
                     pl2["pending"].append({"kind": "desk", "name": claim["name"], "role": role, "session_id": sid,
                                            "desk": desk or None, "at": pool.stamp()})
-                print("待转正：本会话的 ID 有变化，这条命令结束时 hook 会把认领 %s 接到本会话上。" % claim["name"])
-            print("已认领：%s。" % pool.describe(policy, claim))
+                print("To be promoted: the ID of this session has changed. When this command ends, the hook moves the claim %s to this session." % claim["name"])
+            print("Claimed: %s." % pool.describe(policy, claim))
             print(pool.injection(root, policy, claim, owners=pl.get("owners")))
-            more = children_text(root, policy, claim) if pool.opens(policy, role) else ""
-            if more:
-                print("\n" + more)
             return 0
         permit = pool.permit_for(pl, sid, desk)
         if not permit and pool.card_permit(pl, pool.canonical(policy, name) if name else None, role):
@@ -194,7 +146,7 @@ def claim_cmd(spec, root, role, name=None, desk_arg=None, wait=CLAIM_WAIT):
             continue
         if permit:
             if permit.get("role") != role:
-                print("出错：本会话的许可是 %s（%s），不是 %s。" % (permit["role"], permit["name"], role))
+                print("Error: the permit of this session is for %s (%s), not for %s." % (permit["role"], permit["name"], role))
                 return 1
             with pool.locked(root) as pl2:
                 pl2["pending"] = [p for p in pl2["pending"] if p.get("session_id") != sid]
@@ -202,66 +154,73 @@ def claim_cmd(spec, root, role, name=None, desk_arg=None, wait=CLAIM_WAIT):
                                        "desk": desk or permit.get("desk"), "at": pool.stamp()})
             pool.log_event(root, {"event": "pending", "session_id": sid, "desk": desk or None,
                                   "name": permit["name"], "role": role})
-            print("待转正：%s（%s）。这条命令结束时 hook 会转正，下一条命令起本会话就是 %s。" % (permit["name"], role, permit["name"]))
+            print("To be promoted: %s (%s). When this command ends, the hook promotes it, and from the next command on this session is %s." % (permit["name"], role, permit["name"]))
             print(pool.injection(root, policy, dict(permit, name=permit["name"]), owners=pl.get("owners")))
-            more = children_text(root, policy, permit) if pool.opens(policy, role) else ""
-            if more:                                 # what it opens below itself, right in its first turn
-                print("\n" + more)
             return 0
         if pool.tombstoned(pl, sid, desk):
-            print("出错：本会话原来的认领已经释放；要重新认领，请研究员或开它的会话重新预登记。")
+            print("Error: the claim this session had is released; to claim again, ask the researcher, or the session that opened it, for a new pre-registration.")
             return 1
         if time.monotonic() >= deadline:
-            print("出错：没有找到本会话认领 %s 的许可（等了 %d 秒）。开局第一句写着“认领 <+1 角色>（会话名 …）”的顶层会话由 hook 直接认领；"
-                  "子会话要等开它的会话运行 pool.py expect 预登记。研究员自己的会话不认领。" % (role, wait))
+            print("Error: no permit was found for this session to claim %s (waited %d seconds). A top-level session whose first message begins with “Claim <role> (session name …)” is claimed by the hook at once; "
+                  "a session that another one opened waits until that one has run pool.py expect, which pre-registers it. The researcher's own sessions claim nothing." % (role, wait))
             return 1
         time.sleep(2)
 
 
-def expect_cmd(spec, root, name, role, desk=None, session=None, card=False):
+def wrong_name(policy, role, works_as):
+    """Says so when --for has no name of a task session of this role."""
+    if not works_as or pool.is_work_name(works_as) and pool.role_of(policy, works_as) == role:
+        return False
+    print("Error: --for takes the name of the task session, its team and the short name of the task: %s-<short name>" % policy["agents"][role]["abbrev"])
+    return True
+
+
+def expect_cmd(spec, root, name, role, desk=None, session=None, card=False, works_as=None):
     policy = pool.need_pool(root)
     if not policy:
         return 0
     me, origin = pool.caller(root, policy)
     if role not in policy["agents"]:
-        print("出错：没有角色 %s" % role)
+        print("Error: there is no role %s" % role)
         return 1
     full = pool.canonical(policy, name)
     fixed = pool.fixed_name(policy, role)
     if not full or pool.role_of(policy, full) != role or not pool.is_slot(full):
-        print("出错：会话名 %s 和角色 %s 对不上；写成 %s 这样的名字。" % (name, role, fixed or pool.slot_name(policy["agents"][role], 1)))
+        print("Error: the session name %s does not go with the role %s; write a name such as %s." % (name, role, fixed or pool.slot_name(policy["agents"][role], 1)))
         return 1
     if fixed and full != fixed:
-        print("出错：%s 的会话名固定是 %s。" % (role, fixed))
+        print("Error: the session name of %s is always %s." % (role, fixed))
+        return 1
+    if wrong_name(policy, role, works_as):
         return 1
     if card and (desk or session):
-        print("出错：--card 是给还没开出来的会话预登记的，不和 --desk、--session 一起用。")
+        print("Error: --card pre-registers a session that is not open yet, and does not go with --desk or --session.")
         return 1
     if not desk and not session and not card:
-        print("出错：要给 --desk <桌面会话 ID>（开会话时返回的 ID），终端里测试时给 --session <会话 ID>；提启动卡时给 --card。")
+        print("Error: give --desk <desktop session ID> (the ID that came back when the session was opened); for a test in the terminal, --session <session ID>; for a start card, --card.")
         return 1
     if origin == "claim":
-        if role not in pool.opens(policy, me["role"]):     # 1.1.1: a +0 opens no session, the router included
-            print("出错：%s 不能预登记 %s：+1 只预登记本序列的 +0，入口只预登记路由和书记员；+0 不开会话。" % (me["name"], role))
+        if role not in pool.opens(policy, me["role"]):     # 1.1.1: a task session opens no session, the router included
+            print("Error: %s cannot pre-register %s: a coordinator pre-registers only the task sessions of its own team, and the entry only the router and the scribe; a task session opens no sessions." % (me["name"], role))
             return 1
     elif origin == "outside":
-        print("出错：%s。" % pool.RESEARCHER_HERE)
+        print("Error: %s." % pool.RESEARCHER_HERE)
         return 1
     elif origin != "researcher":
-        print("出错：本会话（%s）不能预登记。" % origin)
+        print("Error: this session (%s) cannot pre-register." % origin)
         return 1
     by = me["name"] if me else "researcher"
     cap = (policy.get("pool") or {}).get("max_sessions")
     with pool.locked(root) as pl:
         other = pool.claim_by_desk(pl, desk) or pool.claim_by_session(pl, session)
         if other and other["name"] == full and other.get("role") == role:
-            print("%s（%s）已经由这个会话认领，不用再预登记。" % (full, role))        # the opening run again after an interruption
+            print("%s (%s) is claimed by that session already and need not be pre-registered again." % (full, role))        # the opening run again after an interruption
             return 0
         if other:
-            print("出错：这个会话已经认领了 %s。" % other["name"])
+            print("Error: that session has claimed %s already." % other["name"])
             return 1
         if full in pl["claims"]:
-            print("出错：%s 已经被认领；换一个名字，或请研究员先 release。" % full)
+            print("Error: %s is claimed already; take another name, or ask the researcher to release it first." % full)
             return 1
         def same_target(p):
             return (desk and p.get("desk") == desk) or (session and p.get("session_id") == session) or p.get("name") == full
@@ -269,14 +228,14 @@ def expect_cmd(spec, root, name, role, desk=None, session=None, card=False):
         held = pool.claims_of(pl, role)
         waiting = [p for p in pl["permits"] if p.get("role") == role]
         if len(held) + len(waiting) >= pool.role_limit(policy, role):
-            print("出错：%s 已有 %d 条认领、%d 条许可，上限 %d。" % (role, len(held), len(waiting), pool.role_limit(policy, role)))
+            print("Error: %s has %d claims and %d permits already, and the limit is %d." % (role, len(held), len(waiting), pool.role_limit(policy, role)))
             return 1
         if cap and len(pl["claims"]) + len(pl["permits"]) >= cap:
-            print("出错：会话池已有 %d 条认领和许可，到了任务文件的总上限 max_sessions=%d；先让研究员归档不用的会话并 release。" % (
+            print("Error: the pool has %d claims and permits already, which is the total limit of the task file, max_sessions=%d; first have the researcher archive the sessions that are not needed, and release them." % (
                 len(pl["claims"]) + len(pl["permits"]), cap))
             return 1
         pl["permits"].append({"name": full, "role": role, "desk": desk or None, "session_id": session or None,
-                              "by": by, "via": "card" if card else "expect", "at": pool.stamp()})
+                              "by": by, "via": "card" if card else "expect", "at": pool.stamp(), **({"works_as": works_as} if works_as else {})})
         if card:                                     # the entry lists the request with where its card waits
             for r in pl["refills"]:
                 if r.get("role") == role and not r.get("card_in"):
@@ -285,10 +244,10 @@ def expect_cmd(spec, root, name, role, desk=None, session=None, card=False):
     pool.log_event(root, {"event": "expect", "name": full, "role": role, "desk": desk, "session_id": session, "by": by,
                           "card": card or None})
     if card:
-        print("已预登记 %s（%s），等研究员点启动卡：卡片开出的会话运行 pool.py claim %s --as %s 时转正。%d 天内没人认领，这条预登记作废。" % (
+        print("%s (%s) is pre-registered and waits for the researcher to click the start card: it is promoted when the session of the card runs pool.py claim %s --as %s. When nobody claims it within %d days, this pre-registration lapses." % (
             full, role, role, full, pool.CARD_DAYS))
     else:
-        print("已预登记 %s（%s），%s。对方运行 pool.py claim 时转正。" % (full, role, "桌面会话 %s" % desk if desk else "会话 %s" % session))
+        print("%s (%s) is pre-registered, %s. It is promoted when that session runs pool.py claim." % (full, role, "desktop session %s" % desk if desk else "session %s" % session))
     return 0
 
 
@@ -298,10 +257,10 @@ def release_cmd(spec, root, name):
         return 0
     me, origin = pool.caller(root, policy)
     if origin == "outside":
-        print("出错：%s。" % pool.RESEARCHER_HERE)
+        print("Error: %s." % pool.RESEARCHER_HERE)
         return 1
     if origin != "researcher":
-        print("出错：只有研究员能释放认领，在研究员自己的会话或终端里运行。")
+        print("Error: only the researcher can release a claim; run this in the researcher's own session or terminal.")
         return 1
     full = pool.canonical(policy, name) or name
     with pool.locked(root) as pl:
@@ -314,26 +273,28 @@ def release_cmd(spec, root, name):
         pl["permits"] = [p for p in pl["permits"] if p.get("name") != full]
         pl["pending"] = [p for p in pl["pending"] if p.get("name") != full]
     if not claim and not permits and not pending:
-        print("出错：认领表里没有 %s，也没有它的许可。" % full)
+        print("Error: the claims table has neither %s nor a permit for it." % full)
         return 1
     pool.log_event(root, {"event": "release", "name": full, "role": (claim or {}).get("role"),
                           "session_id": (claim or {}).get("session_id"), "permits": len(permits), "pending": len(pending)})
     if claim:
-        print("已释放 %s（%s）。原来的会话不再代表这个角色；+1 照 pool-plan.json 的重建句新建顶层会话，其余角色由开它的会话重新预登记。" % (
-            full, claim["role"]))
+        print("%s (%s) is released. The session that had it does not stand for this role any more." % (full, claim["role"]))
+        line = opening_line(plan_of(root), claim["role"], full)
+        if line:
+            print("To fill the role again, the researcher opens a new session in this project and sends this line in it, alone, as the first message:\n   %s" % line)
     if permits or pending:
-        print("已撤掉 %s 的 %d 条许可、%d 条待转正。" % (full, len(permits), len(pending)))
+        print("%s: %d permits and %d pending promotions are taken back." % (full, len(permits), len(pending)))
     return 0
 
 
-STATUS_CN = {"busy": "在忙", "idle": "空闲", "idle_bg": "空闲（后台任务在跑）", "waiting_researcher": "等研究员批准",
-             "offline": "离线", "uncertain": "不确定（标着在忙，15 分钟没有工具调用）", "unknown": "未知"}
+STATUS_CN = {"busy": "busy", "idle": "idle", "idle_bg": "idle (a background task is running)", "waiting_researcher": "waits for the researcher's approval",
+             "offline": "offline", "uncertain": "uncertain (marked busy, no tool call for 15 minutes)", "unknown": "unknown"}
 
 
 def status_cn(status):
     status = status or "unknown"
     if status.startswith("failed"):
-        return "失败（%s）" % status.partition(":")[2]
+        return "failed (%s)" % status.partition(":")[2]
     return STATUS_CN.get(status, status)
 
 
@@ -343,16 +304,16 @@ def suggest(policy, rows, role, item, pl):
     owner = (pl.get("owners") or {}).get(str(item)) if item else None
     free = [r for r in mine if r["status"] in ("idle", "idle_bg") and not r["focus"]]
     if owner and any(r["name"] == owner for r in free):
-        return "发给 %s：它是 #%s 的负责会话，现在空闲。" % (owner, item)
+        return "Send it to %s: it is the session responsible for #%s, and it is idle now." % (owner, item)
     if free:
-        return "发给 %s（空闲）。" % free[0]["name"]
+        return "Send it to %s (idle)." % free[0]["name"]
     cap = (policy.get("pool") or {}).get("max_sessions")
     if cap and len(pl["claims"]) + len(pl["permits"]) >= cap:
-        return "%s 没有空闲的会话，会话池也到了总上限 %d：留在“待开工”排队，等有会话空出来。" % (role, cap)
+        return "%s has no idle session, and the pool has reached its total limit %d: leave it at “To start” in the queue until a session is free." % (role, cap)
     if len(mine) < pool.role_limit(policy, role):
-        return "%s 没有空闲的会话，还没到上限 %d：排队，或运行 pool.py refill %s 记一条补位请求，%s的会话提启动卡，研究员点一下就开。" % (
+        return "%s has no idle session and is below its limit %d: queue it, or run pool.py refill %s to record a refill request. The session of %s then puts up a start card, and it opens when the researcher clicks." % (
             role, pool.role_limit(policy, role), role, opener(policy, role))
-    return "%s 没有空闲的会话，已到上限 %d：留在“待开工”排队，等有会话空出来。" % (role, pool.role_limit(policy, role))
+    return "%s has no idle session and has reached its limit %d: leave it at “To start” in the queue until a session is free." % (role, pool.role_limit(policy, role))
 
 
 def drop_expired_focus(root, policy, pl):
@@ -372,82 +333,89 @@ def open_refills(pl):
 def print_pool(root, policy, role=None, item=None):
     pl, ok = pool.load(root)
     if not ok:
-        print("出错：读不出 .claude/state/pool.json；请研究员先处理。")
+        print("Error: .claude/state/pool.json cannot be read; ask the researcher to put it right first.")
         return 1
     pl = drop_expired_focus(root, policy, pl)
     rows = pool.session_view(root, policy, pl)
     shown = [r for r in rows if not role or r["role"] == role]
     total = len(pl["claims"]) + len(pl["permits"])
-    print("会话池：%d 条认领，%d 条待转正的许可，上限 %s 个会话。" % (len(pl["claims"]), len(pl["permits"]),
+    print("Pool: %d claims, %d permits to be promoted, limit %s sessions." % (len(pl["claims"]), len(pl["permits"]),
                                                        (policy.get("pool") or {}).get("max_sessions", "?")))
     for r in shown:
         extra = []
         if r["work_items"]:
-            extra.append("负责 " + "、".join("#" + i for i in r["work_items"]))
+            extra.append("responsible for " + ", ".join("#" + i for i in r["work_items"]))
         if r["focus"]:
-            left = "，还剩 %d 分钟" % r["focus_left_min"] if r["focus_left_min"] is not None else ""
-            extra.append("研究员在用（%s%s）" % (r["focus"].get("topic") or "未写", left))
+            left = ", %d minutes left" % r["focus_left_min"] if r["focus_left_min"] is not None else ""
+            extra.append("in use by the researcher (%s%s)" % (r["focus"].get("topic") or "not written", left))
         if r["quota"]:
-            extra.append("额度暂停（%s）" % r["quota"])
+            extra.append("paused by its quota (%s)" % r["quota"])
         if r["denied"]:
-            extra.append("被拦 %d 次" % r["denied"])
-        print("- %s（%s）%s；最后活动 %s；桌面会话 %s；短名 %s%s" % (
-            r["name"], r["role"], status_cn(r["status"]), r["last"] or "无记录", r["desk"] or "未知", r["short"],
-            "；" + "；".join(extra) if extra else ""))
+            extra.append("denied %d times" % r["denied"])
+        print("- %s (%s) %s; last active %s; desktop session %s; short name %s%s" % (
+            r["name"] if r["called"] == r["name"] else "%s, working as %s" % (r["name"], r["called"]), r["role"], status_cn(r["status"]), r["last"] or "no record", r["desk"] or "unknown", r["short"],
+            "; " + "; ".join(extra) if extra else ""))
     for p in pl["permits"]:
         if not role or p.get("role") == role:
-            print("- 待转正：%s（%s），预登记方 %s" % (p.get("name"), p.get("role"), p.get("by")))
+            print("- To be promoted: %s (%s), pre-registered by %s" % (p.get("name"), p.get("role"), p.get("by")))
     for r in open_refills(pl):
         if not role or r.get("role") == role:
             where = pl["claims"].get(r.get("card_in") or "") or {}
-            card = ("；启动卡在 %s 的会话里（桌面会话 %s），研究员点一下就开" % (r["card_in"], where.get("desk") or "未知") if r.get("card_in")
-                    else "；还没有提启动卡")
-            print("- 补位请求：%s ×%s（%s，%s 提）%s" % (r.get("role"), r.get("count", 1), r.get("by"), str(r.get("at"))[:16], card))
+            card = ("; the start card is in the session of %s (desktop session %s), and it opens when the researcher clicks" % (r["card_in"], where.get("desk") or "unknown") if r.get("card_in")
+                    else "; no start card is up yet")
+            print("- Refill request: %s ×%s (%s, raised by %s)%s" % (r.get("role"), r.get("count", 1), r.get("by"), str(r.get("at"))[:16], card))
     for name, w in sorted((pl.get("wake") or {}).items()):
         if name in pl["claims"] and (not role or pl["claims"][name].get("role") == role):
-            print("- 待叫起：%s 的“研究员在用”已解除（%s），收件箱里有 %s 条没读，路由会叫起它" % (name, w.get("why"), w.get("unread")))
+            print("- To be woken: “in use by the researcher” is lifted from %s (%s), its inbox has %s unread, and the router wakes it" % (name, w.get("why"), w.get("unread")))
     # 1.1.6: the researcher's tasks are in Feishu (ledger.py query queue lists them); here only those a run could
     # not write there yet
     for t in [] if role else [t for t in pool.open_todos(pl) if not t.get("linked")]:
-        print("- 研究员待办 %d（%s）：%s（%s 提，%s%s%s）" % (
-            t["n"], "1.1.6 以前记的，写不上飞书：用 todo.py add 重记后划掉" if pool.stale_todo(t) else "还没写上飞书，补齐以后运行 todo.py push",
-            t.get("text"), t.get("by"), str(t.get("at"))[:16], "，为 #%s" % t["item"] if t.get("item") else "",
-            "；做完算数：%s" % t["done_when"] if t.get("done_when") else ""))
+        print("- Researcher to-do %d (%s): %s (raised by %s, %s%s%s)" % (
+            t["n"], "recorded before 1.1.6, cannot go to Feishu: record it again with todo.py add, then strike it off" if pool.stale_todo(t) else "not on Feishu yet; when what is missing is there, run todo.py push",
+            t.get("text"), t.get("by"), str(t.get("at"))[:16], ", for #%s" % t["item"] if t.get("item") else "",
+            "; done when: %s" % t["done_when"] if t.get("done_when") else ""))
+    for r in rows:
+        if r["not_reattached"]:
+            print(r["not_reattached"])
     mixed = pool.mixed_modes(rows)
     if mixed:
-        print("提醒：%s 的权限模式和池里多数会话不是一类（bypass 和其他模式之间的消息会被扣下）。" % "、".join(mixed))
+        print("Reminder: the permission mode of %s is of another kind than that of most sessions of the pool (messages between bypass and the other modes are held back)." % ", ".join(mixed))
     near = [r["name"] for r in rows if (r["denied"] or 0) >= 15]
     if near:
-        print("提醒：%s 被自动模式拦了 15 次以上，到 20 次会退回逐条询问。" % "、".join(near))
+        print("Reminder: the auto mode has denied %s 15 times or more; at 20 it goes back to asking one by one." % ", ".join(near))
     cap = (policy.get("pool") or {}).get("max_sessions")
     if cap and total >= cap - 2:
-        print("提醒：会话数 %d 接近总上限 %d。" % (total, cap))
+        print("Reminder: %d sessions are close to the total limit %d." % (total, cap))
     if role:
-        print("建议：" + suggest(policy, rows, role, item, pl))
+        print("Suggestion: " + suggest(policy, rows, role, item, pl))
         target = next((r for r in shown if r["status"] in ("idle", "idle_bg") and not r["focus"]), None)
         if target:
-            print("发法：用会话管理工具发消息（%s），对方的桌面会话 ID 是 %s；同一家族里也可以写短名 %s。"
-                  "抬头里写对方的池位名 %s。回执是 delivered 或 queued 才算发出。" % (
-                      policy.get("channel", "send_message"), target["desk"] or "未知", target["short"], target["name"]))
+            print("How to send: with the session tool for messages (%s); the desktop session ID of the other one is %s. "
+                  "The heading names it as %s; an assignment names the task instead, as the registration receipt has it. It is sent only when the answer of the tool is delivered or queued." % (
+                      policy.get("channel", "send_message"), target["desk"] or "unknown", target["called"]))
     return 0
 
 
 def queue_rows(root, policy, me, seq):
-    """The 待开工 work items this claim dispatches: for the entry, cross-sequence requests waiting
-    for a +1 and 下发 packages it wrote; for a +1, the packages of its sequence it wrote."""
+    """The To start work items this claim dispatches: for the entry, cross-team requests waiting
+    for a coordinator and hand-down packages it wrote; for a coordinator, the packages of its sequence it wrote. Who wrote one is in its registration receipt;
+    one without a receipt here is listed too."""
     lg = ledger_core.Ledger(root, "preview")
-    tag = "（%s）" % me["name"]
     rows = []
+
+    def mine(row):
+        rec = ledger_core.receipt_of(lg, row.get("work_item_id"))
+        return not rec or rec["data"]["from"] == me["name"]
     with contextlib.redirect_stdout(io.StringIO()):
         if me["role"] == policy.get("entry_role"):
             leased = set((pool.load(root)[0].get("owners") or {}))
             rows += [r for r in ledger.query(lg, "cross", None, as_json=False)
                      if r.get("work_item_status") == lg.state("cross_request", "waiting") and str(r.get("work_item_id")) not in leased]
             rows += [r for r in ledger.query(lg, "open", None, as_json=False)
-                     if r.get("work_item_status") == lg.state("same_seq", "queued") and tag in str(r.get("name", ""))]
+                     if r.get("work_item_status") == lg.state("same_seq", "queued") and mine(r)]
         else:
             rows += [r for r in ledger.query(lg, "open", seq, as_json=False)
-                     if r.get("work_item_status") == lg.state("same_seq", "queued") and tag in str(r.get("name", ""))]
+                     if r.get("work_item_status") == lg.state("same_seq", "queued") and mine(r)]
     return rows
 
 
@@ -455,27 +423,29 @@ def queue_cmd(root, policy, name, offline=False):
     pl, _ = pool.load(root)
     me = pl["claims"].get(pool.canonical(policy, name) or name)
     if not me:
-        print("出错：%s 不在认领表里。" % name)
+        print("Error: %s is not in the claims table." % name)
         return 1
     seq = policy["agents"][me["role"]]["sequence"]
     rows = pool.session_view(root, policy, pl)
     free = [r["name"] for r in rows if r["status"] in ("idle", "idle_bg") and not r["focus"] and r["name"] != me["name"]
             and pool.kind_allowed(policy, "assign", me["role"], r["role"])]
-    print("能委托的空闲会话：%s" % ("、".join(free) or "无"))
+    print("Idle sessions to assign to: %s" % (", ".join(free) or "none"))
     if offline:
-        print("（离线，没查账本里待开工的工作项）")
+        print("(offline: the work items that wait to be started were not looked up in the ledger)")
         return 0
     try:
         items = queue_rows(root, policy, me, seq)
     except ledger_core.LedgerError as e:
-        print("账本没读到：%s" % str(e)[:120])
+        print("The ledger was not read: %s" % str(e)[:pool.ERROR_SHOWN])
         return 1
     for row in items:
         print("- %s #%s %s" % (row.get("work_item_status"), row.get("work_item_id"), row.get("name", "")))
     if not items:
-        print("没有等你委托的工作项。没事就一句话结束本轮。")
-    elif free:
-        print("有等你委托的事、又有空闲会话：委托出去。下发的需求，承接的 +0 先交方案，你确认了它才动手；跨序列需求是请对方 +1 接单。")
+        print("No work item waits for you to assign it. When there is nothing else, end the turn with one sentence.")
+    elif not free:
+        print("No session is idle. One that has just delivered to you is free all the same: assign it, and the message waits until its turn is over. Otherwise leave the work items at “To start”.")
+    else:
+        print("There is something for you to assign, and an idle session: assign it. For a request, the task session that takes it on hands in a plan first and starts only when you have agreed to it; for a cross-team request, ask the coordinator of the other team to take it on.")
     return 0
 
 
@@ -485,73 +455,83 @@ RECOVER_BEFORE = ("busy", "uncertain", "waiting_researcher")
 def recover_receipts(root):
     """(the authors' steps, the registrations the scribe finishes with --resume, the deliveries whose field is still
     empty) left halfway, from the receipts in .solo-lab/packages/sent/ alone. Only a registration (<ID>.json and its like, not
-    ledger_core.OTHER_RECEIPTS) is the scribe's. A 简版决策 is no work item: what is left of it is its author's, and
-    nothing once its 决策包 is uploaded (that upload's own line) or registered. A link
-    field's document (attach-) is not listed: the scribe's --set <字段>=@<文件> stops with the command to run, and
-    neither is a document under 经验库 (lesson-, 1.1.11): docs.py lesson writes those itself, nobody registers them.
-    A process document (page-) left halfway is the step of whoever ran it."""
+    ledger_core.OTHER_RECEIPTS) is the scribe's. A quick decision is no work item: what is left of it is its author's, and
+    nothing once its decision package is uploaded (that upload's own line) or registered. A link
+    field's document (attach-) is not listed: the scribe's --set <field>=@<file> stops with the command to run, and
+    neither is a document under the lessons library (lesson-, 1.1.11): docs.py lesson writes those itself, nobody registers them.
+    A process document (page-) left halfway is the step of whoever ran it. A delivery (reply-) that a later version has
+    overtaken is nobody's step any more."""
     recs = [(os.path.basename(p), pool.load_json(p, {}) or {}) for p in pool.files_in(os.path.join(root, project_paths.HOME, "packages", "sent"), "*.json")]
     recs = [(base, rec) for base, rec in recs if isinstance(rec, dict)]
     known = {rec.get("draft") for base, rec in recs if not base.startswith(ledger_core.OTHER_RECEIPTS)}   # registered or halfway
     uploaded = {rec.get("draft") for base, rec in recs if base.startswith("upload-")}
+    taken = {}                                         # {request: the last version of a delivery the scribe took}
+    for base, rec in recs:
+        if base.startswith("reply-") and rec.get("status") == "registered":
+            taken[str(rec.get("parent"))] = max(taken.get(str(rec.get("parent")), 0), rec.get("version") or 1)
     authors, unfinished, replies = [], [], []
     for base, rec in recs:
         draft, by, status = rec.get("draft"), rec.get("by") or "?", rec.get("status")
         if base.startswith("upload-"):                 # the author's step of a registration
             if status != "uploaded":
-                authors.append("%s（文档没传完，作者 %s 重跑 docs.py upload <草稿>）" % (draft, by))
+                authors.append("%s (the upload is not complete: its author %s runs docs.py upload <draft> again)" % (draft, by))
             elif draft not in known:
-                authors.append("%s（文档已上传，还没登记：作者 %s 把登记请求再发一次）" % (draft, by))
+                authors.append("%s (uploaded, not registered yet: its author %s sends the registration request once more)" % (draft, by))
         elif base.startswith("brief-"):
             package = rec.get("package")
             if status not in ("uploaded", "decided"):
-                authors.append("%s（简版决策没传完，作者 %s 重跑 docs.py brief <草稿>）" % (draft, by))
+                authors.append("%s (the upload of the quick decision is not complete: its author %s runs docs.py brief <draft> again)" % (draft, by))
             elif package and package not in known and package not in uploaded:
-                authors.append("%s（简版决策升级用的决策包已生成、还没上传：作者 %s 重跑 docs.py brief <草稿> --package --apply，照它打印的步骤上传、登记）" % (
+                authors.append("%s (the decision package that this quick decision is promoted to is made, and not uploaded yet: its author %s runs docs.py brief <draft> --package --apply again, then uploads and registers by the steps it prints)" % (
                     draft, by))
-        elif base.startswith("page-"):                 # a process document (1.1.6): its text, then its line in 交接记录
+        elif base.startswith("page-"):                 # a process document (1.1.6): its text, then its line in Activity log
             if status != "uploaded" or rec.get("logged") != rec.get("version"):
-                authors.append("%s（过程文档没传完，%s 重跑 docs.py page %s <文件> --note '<写了什么>'）" % (draft, by, rec.get("parent")))
+                authors.append("%s (the upload of the working note is not complete: %s runs docs.py page %s <file> --note '<what it holds>' again)" % (draft, by, rec.get("parent")))
         elif base.startswith(("attach-", "lesson-")) or status in (None, "registered", "replied"):
             continue
         elif base.startswith("reply-"):
+            if (rec.get("version") or 1) < taken.get(str(rec.get("parent")), 0):
+                continue                               # a later one is in: reply takes no earlier one after it
             if status == "created":                    # the document itself is not finished: the author's step
-                authors.append("%s（交付包没传完，作者 %s 重跑 docs.py upload <草稿>）" % (draft, by))
+                authors.append("%s (the upload of the delivery is not complete: its author %s runs docs.py upload <draft> again)" % (draft, by))
             else:
-                replies.append("%s（答复 #%s，%s）" % (draft, rec.get("parent"), status))
+                replies.append("%s (answers #%s, %s)" % (draft, rec.get("parent"), status))
         else:
-            unfinished.append("%s（#%s，%s）" % (draft, rec.get("work_item_id"), status))
+            unfinished.append("%s (#%s, %s)" % (draft, rec.get("work_item_id"), status))
     return authors, unfinished, replies
 
 
 def recover_cmd(root, policy):
     pl, ok = pool.load(root)
     if not ok:
-        print("出错：读不出 .claude/state/pool.json")
+        print("Error: .claude/state/pool.json cannot be read")
         return 1
     rows = pool.session_view(root, policy, pl)
-    entry = policy["agents"][policy["entry_role"]].get("fixed_session") or "PMO-p1"
+    entry = policy["agents"][policy["entry_role"]].get("fixed_session") or "PMO-coordinator"
     # 1.1.0: the entry runs this and hands the list to the router, which sends what it says
     hub = (policy["agents"].get(policy.get("router_role")) or {}).get("fixed_session") or entry
-    word = (policy.get("msg") or {}).get("resume", "继续")
-    print("恢复清单（入口把它交给路由 %s，下面的消息由路由发）：" % hub if hub != entry else "恢复清单：")
+    word = policy["msg"]["resume"]
+    print("What to take up again (the entry gives this to the router %s, which sends the messages below):" % hub if hub != entry else "What to take up again:")
     uploads, unfinished, replies = recover_receipts(root)
     if uploads:
-        print("- 作者那一步没做完的草稿（路由转给作者）：%s" % "；".join(uploads))
+        print("- Drafts whose authors have not done their step (the router passes it on to them): %s" % "; ".join(uploads))
     if unfinished:
-        print("- 书记员先补完写到一半的登记，逐条运行 workitem.py register <草稿> --resume：%s" % "；".join(unfinished))
+        print("- First the scribe finishes the registrations that stopped halfway, one by one, with workitem.py register <draft> --resume: %s" % "; ".join(unfinished))
     if replies:
-        print("- 交付包已上传、“交付包”字段还没填：书记员逐条运行 workitem.py reply <草稿>（承接方把请求再发一次）：%s" % "；".join(replies))
+        print("- Deliveries that are uploaded and not in the field “Delivery doc” yet: the scribe runs workitem.py reply <draft> for each (the one that took the request on sends its request once more): %s" % "; ".join(replies))
     for r in rows:
+        if r["not_reattached"]:                        # the status on record is that of a process that is gone
+            print("- " + r["not_reattached"])
+            continue
         st, before = r["status"], r.get("prev_status") or ""
         if before == "idle_bg":
-            print("- %s：应用退出前有后台任务在跑，后台任务随应用退出停了。到侧栏点开它看一眼，需要的话重新启动。" % r["name"])
+            print("- %s: a background task was running before the app quit, and it stopped with the app. Open the session in the sidebar and look; start the task again when it is needed." % r["name"])
         elif before in RECOVER_BEFORE or before.startswith("failed"):
-            print("- %s：应用退出前%s。到侧栏点开它看一眼，需要的话重发上一条消息。" % (r["name"], status_cn(before)))
+            print("- %s: before the app quit it was “%s”. Open it in the sidebar and look; send the last message again when it is needed." % (r["name"], status_cn(before)))
         elif st in RECOVER_BEFORE or st.startswith("failed"):
-            print("- %s：%s。到侧栏点开它看一眼，需要的话按回车或重发上一条消息。" % (r["name"], status_cn(st)))
+            print("- %s: %s. Open it in the sidebar and look; press Enter or send the last message again when it is needed." % (r["name"], status_cn(st)))
         if r.get("quota"):
-            print("- %s：额度暂停过（%s），要按回车才继续的，到侧栏点开它。" % (r["name"], r["quota"]))
+            print("- %s: it was paused by its quota (%s). When it goes on only after Enter, open it in the sidebar." % (r["name"], r["quota"]))
     found = False
     items = pool.all_open_items(root, pl.get("owners"))
     for name in sorted(pl["claims"]):
@@ -559,14 +539,14 @@ def recover_cmd(root, policy):
         for item, to in sorted(sent.items()):
             found = True
             if name == hub:
-                print("- #%s：%s 委托给 %s，还没交付。发：【%s #%s】%s → %s：重启后接着做；做完了的，重发交付。" % (
+                print("- #%s: %s assigned it to %s, not delivered yet. Send: 【%s #%s】%s → %s: after the restart, go on with it; if it was done already, send the delivery again." % (
                     item, name, to, word, item, hub, to))
             else:
-                print("- #%s：%s 委托给 %s，还没交付。给 %s 发消息【%s #%s】%s → %s：重启后请给 %s 发【%s #%s】。" % (
-                    item, name, to, name, (policy.get("msg") or {}).get("notice", "通知"), item, hub, name, to, word, item))
+                print("- #%s: %s assigned it to %s, not delivered yet. Send %s the message 【%s #%s】%s → %s: after the restart, please send %s a 【%s #%s】." % (
+                    item, name, to, name, policy["msg"]["notice"], item, hub, name, to, word, item))
     if not found:
-        print("- 没有委托出去还没交付的工作项。")
-    print("- 长期任务随应用退出就停了，要研究员在终端里重新启动。")
+        print("- No work item is assigned and not delivered.")
+    print("- Long-running jobs stopped when the app quit; the researcher has to start them again in a terminal.")
     return 0
 
 
@@ -581,13 +561,16 @@ def watch_cmd(root, policy, once=False, every=30):
                                  else order.get(r["status"], 3), r["name"]))
         if not once:
             sys.stdout.write("\033[2J\033[H")
-        print("会话池 %s（每 %d 秒刷新，Ctrl-C 退出）" % (pool.stamp(), every))
+        print("Pool %s (refreshed every %d seconds, Ctrl-C to quit)" % (pool.stamp(), every))
         for r in rows:
             print("%-14s %-22s %s %s" % (r["name"], status_cn(r["status"]), " ".join("#" + i for i in r["work_items"]),
-                                         "研究员在用" if r["focus"] else ""))
+                                         "in use by the researcher" if r["focus"] else ""))
+        for r in rows:
+            if r["not_reattached"]:
+                print(r["not_reattached"])
         pending = open_refills(pl)
         if pending:
-            print("待补位：" + "；".join("%s×%s（%s）" % (p.get("role"), p.get("count", 1), str(p.get("at"))[5:16]) for p in pending))
+            print("To be refilled: " + "; ".join("%s ×%s (%s)" % (p.get("role"), p.get("count", 1), str(p.get("at"))[5:16]) for p in pending))
         if once:
             return 0
         sys.stdout.flush()
@@ -595,61 +578,71 @@ def watch_cmd(root, policy, once=False, every=30):
 
 
 def item_end(lg, item):
-    """What became of a work item: (state name, its name) when it is archived or terminated, ("已删除", "") when
+    """What became of a work item: (state name, its name) when it is archived or terminated, ("deleted", "") when
     the space no longer has it, None while it is open. A ledger that cannot be read is LedgerError: an item
     that is gone and a ledger that does not answer are told apart by what the space says (WorkItemNotFound)."""
     try:
         it = lg.item(item)
     except ledger_core.LedgerError as e:
         if ledger_core.deleted(e):
-            return "已删除", ""
+            return "deleted", ""
         raise
     if it is None:
-        raise ledger_core.LedgerError("读不到 #%s" % item)
+        raise ledger_core.LedgerError("#%s cannot be read" % item)
     return (it.get("state"), it.get("name") or "") if ledger_core.finished(lg, it.get("state"), it.get("type")) else None
 
 
-def refill_cmd(spec, root, role, count=1):
+def refill_cmd(spec, root, role, count=1, works_as=None):
     policy = pool.need_pool(root)
     if not policy:
         return 0
     if role not in policy["agents"]:
-        print("出错：没有角色 %s" % role)
+        print("Error: there is no role %s" % role)
         return 1
-    by = pool.sender_label(*pool.caller(root, policy))
+    me, _ = pool.caller(root, policy)
+    by, opens = pool.sender_label(*pool.caller(root, policy)), bool(me) and role in pool.opens(policy, me["role"])
+    if wrong_name(policy, role, works_as):
+        return 1
+    pl, _ = pool.load(root)
+    cap = (policy.get("pool") or {}).get("max_sessions")
+    if count > 0 and cap and len(pl["claims"]) + len(pl["permits"]) >= cap:
+        print("The pool has reached the total limit of the task file, max_sessions=%d, and takes no refill: first ask the researcher to archive the sessions that are not needed and to release them." % cap)
+        return 1
+    if count > 0 and opens and pool.role_limit(policy, role) <= len(pool.claims_of(pl, role)):
+        print("%s has %d sessions, which is the limit: the work waits until one of them is free." % (role, len(pool.claims_of(pl, role))))
+        return 1
     if count < 0:
-        print("出错：--count 写 0 是撤回这个角色的补位请求，写正数是再要几个会话")
+        print("Error: --count 0 takes back the refill requests of this role; a number above it asks for so many more sessions")
         return 1
     if count == 0:                                   # withdrawn: until a session of the role was opened, a request stayed
         with pool.locked(root) as pl:
             dropped = [r for r in pl["refills"] if r.get("role") == role]
             pl["refills"] = [r for r in pl["refills"] if r.get("role") != role]
         if not dropped:
-            print("没有 %s 的补位请求，没有东西可撤。" % role)
+            print("There is no refill request for %s, so there is nothing to take back." % role)
             return 0
         pool.log_event(root, {"event": "refill_withdrawn", "role": role, "by": by, "requests": len(dropped)})
-        print("已撤回 %s 的补位请求（%d 条）。入口的清单里不再列它。" % (role, len(dropped)))
+        print("The refill requests for %s are taken back (%d). They are not on the list of the entry any more." % (role, len(dropped)))
         return 0
     with pool.locked(root) as pl:
         pl["refills"].append({"role": role, "count": count, "by": by, "at": pool.stamp()})
     pool.log_event(root, {"event": "refill", "role": role, "count": count, "by": by})
-    entry = policy["agents"][policy["entry_role"]].get("fixed_session") or "PMO-p1"
+    entry = policy["agents"][policy["entry_role"]].get("fixed_session") or "PMO-coordinator"
     pool.append_inbox(root, entry, {"id": uuid.uuid4().hex[:12], "ts": pool.stamp(), "from": by, "read": False,
-                               "text": "补位请求：%s 再开 %d 个会话。研究员来谈时跟在决策清单后面列出，补位请求不算决策；%s的会话会提一张启动卡，"
-                                       "研究员在那个会话里点一下就开。列的时候照 pool.py show 写明卡片在哪个会话。" % (
-                                   role, count, opener(policy, role, "那个序列"))})
-    me, origin = pool.caller(root, policy)
-    opens = bool(me) and role in pool.opens(policy, me["role"])
+                               "text": "Refill request: %s, %d more sessions. When the researcher comes to talk, list it after the decisions; a refill request is no decision. The session of %s puts up a start card, "
+                                       "and the session opens when the researcher clicks it there. When you list it, say in which session the card is, as pool.py show has it." % (
+                                   role, count, opener(policy, role, "that team"))})
     if opens:
-        how = ("这个角色由你开：本轮接着提一张启动卡，照 `pool.py claim %s --as %s` 输出里“补位用”的那一行"
-               "（先 expect --card，再 start_session，initiation 写 own_initiative）。" % (me["role"], me["name"]))
+        how = "You open this role: go on in this turn. "
     else:
         pl, _ = pool.load(root)
         up = sorted(c["name"] for c in pl["claims"].values() if role in pool.opens(policy, c.get("role")))
-        how = "这个角色由%s开：%s" % (opener(policy, role), "给 %s 发一条【%s】，请它为这条补位请求提启动卡。" % (
-            "、".join(up), spec.term("msg", "notice")) if up else "那一级还没有会话，先请研究员开出来。")
-    print("已记补位请求：%s ×%d。要研究员在提卡片的那个会话里点一下才会开，不会自动开；入口向研究员列出时附那个会话。%s新会话认领后这条请求自动销掉。" % (
+        how = "This role is opened by %s: %s" % (opener(policy, role), "send %s a 【%s】 and ask it to put up a start card for this refill request. " % (
+            ", ".join(up), spec.term("msg", "notice")) if up else "no session of that level is there yet; ask the researcher to open one first. ")
+    print("The refill request is recorded: %s ×%d. It opens only when the researcher clicks in the session that puts up the card, not by itself; the entry names that session when it lists this for the researcher. %sOnce the new session has claimed its role, this request goes away by itself." % (
         role, count, how))
+    if opens:
+        print("\n" + (refill_text(root, policy, role, works_as) or "The opening list has no row for this role: run init --apply again."))
     return 0
 
 
@@ -659,11 +652,11 @@ def prune_cmd(root, apply=False):
     table is checked against the ledger. Nothing is written without --apply, and nothing when the ledger
     cannot be read; an item the space no longer has is over, not unread (until 1.0.10 one deleted item in the
     table stopped this command for good). Nothing but these entries is touched. Until 1.1.5 it also struck the
-    work items the researcher was asked to terminate or delete from his list: from 1.1.6 those are 研究员待办
+    work items the researcher was asked to terminate or delete from his list: from 1.1.6 those are researcher to-dos
     like any other, resolved with todo.py."""
     pl, ok = pool.load(root)
     if not ok:
-        print("出错：读不出 .claude/state/pool.json；请研究员先处理。")
+        print("Error: .claude/state/pool.json cannot be read; ask the researcher to put it right first.")
         return 1
     owners = pl.get("owners") or {}
     gone = []
@@ -671,24 +664,26 @@ def prune_cmd(root, apply=False):
         lg = ledger_core.Ledger(root, "preview")
         ends = {item: item_end(lg, item) for item in sorted(owners)}
     except (ledger_core.LedgerError, orgspec.OrgSpecError) as e:
-        print("出错：账本读不到，认领表没有动：%s" % str(e)[:300])
+        print("Error: the ledger cannot be read, and the claims table was not touched: %s" % str(e)[:pool.ERROR_SHOWN])
         return 1
     for item, name in sorted(owners.items()):
         if ends[item]:
             gone.append((item, name, ends[item][0], ends[item][1]))
     if not gone:
-        print("认领表里的 %d 条工作项都还没归档，也没终止，没有要移出的。" % len(owners))
+        print("None of the %d work items of the claims table is archived or terminated yet: there is nothing to take out." % len(owners))
         return 0
-    print("认领表里有 %d 条工作项，其中 %d 条已经归档、终止或删除：" % (len(owners), len(gone)))
+    print("The claims table has %d work items, and %d of them are archived, terminated or deleted already:" % (len(owners), len(gone)))
     for item, name, state, title in gone:
-        print("- #%s（%s）%s，认领表里记在 %s 名下" % (item, state, title, name))
+        print("- #%s (%s) %s, in the claims table under %s" % (item, state, title, name))
     if not apply:
-        print("这是预览，认领表没有动。加 --apply 才写。")
+        print("This is a preview, and the claims table was not touched. Add --apply to write it.")
         return 0
     with pool.locked(root) as held:
         done = [item for item, name, _, _ in gone if held.get("owners", {}).get(item) == name and held["owners"].pop(item)]
+        for item in done:
+            held["names"].pop(item, None)
     pool.log_event(root, {"event": "prune", "items": done})
-    print("已从认领表移出 %d 条。" % len(done))
+    print("%d are taken out of the claims table." % len(done))
     return 0
 
 
@@ -708,20 +703,21 @@ def pool_cmd(spec, root, args):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="pool.py", description="会话池：认领、预登记、释放、找空闲的会话、补位", allow_abbrev=False)
+    ap = argparse.ArgumentParser(prog="pool.py", description="The session pool: claim, pre-register, release, find an idle session, refill", allow_abbrev=False)
     ap.add_argument("--offline", action="store_true")
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("claim", allow_abbrev=False)
     p.add_argument("role")
     p.add_argument("--as", dest="name")
-    p.add_argument("--desk", help="环境里拿不到桌面会话 ID 时，从会话管理工具读出自己的 ID 传进来")
+    p.add_argument("--desk", help="the ID of this desktop session, read with the session tools, for when the environment does not have it")
     p.add_argument("--wait", type=int, default=CLAIM_WAIT)
     p = sub.add_parser("expect", allow_abbrev=False)
     p.add_argument("name")
     p.add_argument("--role", required=True)
     p.add_argument("--desk")
     p.add_argument("--session")
-    p.add_argument("--card", action="store_true", help="给启动卡将要开出的会话预登记：按会话名等它认领，不带桌面会话 ID")
+    p.add_argument("--card", action="store_true", help="pre-register the session that a start card will open: it is known by its session name when it claims, without a desktop session ID")
+    p.add_argument("--for", dest="works_as", metavar="NAME", help="the name the task session goes by, its team and the short name of the task: its title has it already")
     p = sub.add_parser("release", allow_abbrev=False)
     p.add_argument("name")
     p = sub.add_parser("show")
@@ -731,26 +727,29 @@ def main(argv=None):
     p.add_argument("--recover", action="store_true")
     p.add_argument("--watch", action="store_true")
     p.add_argument("--once", action="store_true")
-    p.add_argument("--prune", action="store_true", help="对照账本，把已归档和已终止的工作项移出认领表；不加 --apply 只预览")
-    p.add_argument("--apply", action="store_true", help="和 --prune 一起用：写入")
+    p.add_argument("--prune", action="store_true", help="hold the claims table against the ledger and take out the work items that are archived or terminated; only a preview without --apply")
+    p.add_argument("--apply", action="store_true", help="with --prune: write it")
     p = sub.add_parser("refill")
     p.add_argument("role")
-    p.add_argument("--count", type=int, default=1, help="再要几个会话；0 是撤回这个角色的补位请求")
+    p.add_argument("--count", type=int, default=1, help="how many more sessions; 0 takes back the refill requests of this role")
+    p.add_argument("--for", dest="works_as", metavar="NAME", help="the name of the task session, its team and the short name of the task: it is the title the session opens with")
     p = sub.add_parser("open")
     p.add_argument("--target", required=True)
-    p.add_argument("--manual", action="store_true", help="研究员的会话开不了会话时：打印手工开池的做法")
-    p.add_argument("--wait", type=int, metavar="SECONDS", help="等到清单里的会话都认领、首轮都结束，最多等这么多秒")
-    p.add_argument("--batch", type=int, metavar="N", help="和 --wait 一起用：只等第 N 批的会话认领、首轮结束；0 等探路的会话在项目里开起来")
-    p.add_argument("--writes", action="store_true", help="打印发给书记员的初始化写入；和 --wait 一起用：等书记员做完")
+    p.add_argument("--manual", action="store_true", help="for when the researcher's session cannot open sessions: print how to open the pool by hand")
+    p.add_argument("--wait", type=int, metavar="SECONDS", help="wait until the sessions of the list have claimed and their first turns are over, for at most so many seconds")
+    p.add_argument("--writes", action="store_true", help="print the writes at initialization to send to the scribe; with --wait: wait until the scribe has done them")
     p = sub.add_parser("trust", allow_abbrev=False)
     p.add_argument("--target", required=True)
+    either = p.add_mutually_exclusive_group()            # 0 is "printed" with the one, "trusted" with the other
+    either.add_argument("--session", metavar="SESSION_ID", help="the session opened for the trust: print what the researcher does in it")
+    either.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="wait up to this long until the trust is saved")
     p = sub.add_parser("failed", allow_abbrev=False)
     p.add_argument("--target", required=True)
-    p.add_argument("--add", metavar="SESSION_ID", help="记下一个开不起来的会话：开它时返回的会话 ID")
-    p.add_argument("--name", help="和 --add 一起用：开池清单里的会话名")
-    p.add_argument("--reason", help="和 --add 一起用：get_session 报的 errorCategory")
-    p.add_argument("--done", metavar="SESSION_ID", help="记成已归档：记下的会话 ID")
-    p.add_argument("--asked", action="store_true", help="记成问过研究员：记下的、没归档也没问过的会话都记上")
+    p.add_argument("--add", metavar="SESSION_ID", help="record a session that did not start: the session ID that came back when it was opened")
+    p.add_argument("--name", help="with --add: the session name in the opening list")
+    p.add_argument("--reason", help="with --add: the errorCategory that get_session reports")
+    p.add_argument("--done", metavar="SESSION_ID", help="record as archived: the ID of a recorded session")
+    p.add_argument("--asked", action="store_true", help="record that the researcher was asked: marks every recorded session that is not archived and not asked about")
     args = ap.parse_args(argv)
     if args.cmd in ("open", "trust", "failed"):
         # the list of sessions an initialisation opens comes from what setup_core.py knows about the project; it is in
@@ -759,7 +758,7 @@ def main(argv=None):
         try:
             import pool_open
         except ImportError:
-            print("出错：pool.py %s 从插件安装目录运行：python3.12 -I <插件目录>/scripts/pool.py %s --target <项目目录>" % (args.cmd, args.cmd))
+            print("Error: pool.py %s runs from the installation directory of the plugin: python3.12 -I <plugin directory>/scripts/pool.py %s --target <project directory>" % (args.cmd, args.cmd))
             return 2
         return {"open": pool_open.main, "trust": pool_open.trust_main, "failed": pool_open.failed_main}[args.cmd](args)
     spec = orgspec.OrgSpec()
@@ -767,13 +766,13 @@ def main(argv=None):
     if args.cmd == "claim":
         return claim_cmd(spec, root, args.role, args.name, args.desk, args.wait)
     if args.cmd == "expect":
-        return expect_cmd(spec, root, args.name, args.role, args.desk, args.session, args.card)
+        return expect_cmd(spec, root, args.name, args.role, args.desk, args.session, args.card, args.works_as)
     if args.cmd == "release":
         return release_cmd(spec, root, args.name)
     if args.cmd == "show":
         return pool_cmd(spec, root, args)
     if args.cmd == "refill":
-        return refill_cmd(spec, root, args.role, args.count)
+        return refill_cmd(spec, root, args.role, args.count, args.works_as)
     ap.print_help()
     return 2
 

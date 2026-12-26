@@ -1,36 +1,39 @@
 {
-  "_说明": "飞书模板和插件之间的约定：脚本按含义处理的槽位。每个槽位在一个空间里对应哪个类型、字段、角色和状态，记在项目的 .solo-lab/feishu/ids.json；有哪些流程、节点怎么排、每一步必填什么，只在飞书空间里，脚本运行时读。这里只用英文标识，中文名在 terms.zh.json；单选的 options 写术语表里的一组（group，可以用 ids 只取几项），或者几组的列表。槽位增减时 contract_version 加一。",
-  "contract_version": 4,
+  "_note": "The agreement between the Feishu template and the plugin: the slots that the scripts handle by meaning. Which type, field, role and state each slot is in a space is recorded in .solo-lab/feishu/ids.json of the project; which flows there are, how their nodes are ordered and what each step requires is only in the Feishu space, and the scripts read it at run time. Here only the English identifiers are used, and the names are in terms.en.json; options of a single choice names a group of the terms (group, with ids for only some of them), or a list of such groups. flow.relay lists the slots used by the flow whose division of work is recorded on the task (General): which field is the code spec, which two are the plan, which one is the delivery, which three roles go by the division of work (their who is roster), and which two of them cannot be the same team; agreed and beside are keys of SoloLab data: what the code spec has to say before several teams can start on it together, and which team prepares what while it is built; which flow is of this kind is told by which step requires the code spec. contract_version goes up by one whenever a slot is added or removed.",
+  "contract_version": 5,
   "template": {
-    "name": "Solo-Lab Template v6",
-    "version": "1.2.0",
-    "url": "https://project.feishu.cn/templates/detail/2b1c32d5f24a4ac28d25f481d71e2343"
+    "name": "Solo-Lab Template v9",
+    "version": "1.3.0",
+    "url": "https://project.feishu.cn/templates/detail/00e1cba5aa8d4870be14757611516cd9"
   },
   "types": {
-    "research_task": {
+    "project_task": {
       "main_line": true,
-      "fields": ["sender", "main_doc", "source_item", "success_criteria", "eval_set_version", "eval_protocol", "spec_doc", "spec_version", "noise_estimate", "total_budget", "freeze_signoff", "rollback_basis", "conclusion"],
-      "roles": ["product", "alg", "rnd", "infra", "issuer", "scribe"],
+      "fields": ["sender", "main_doc", "task_ref", "requirements_doc", "context_doc", "eval_protocol", "spec_doc", "total_budget",
+                 "experiment_plan", "freeze_signoff", "smoke_run_id", "run_ids", "conclusion", "conclusion_doc", "next_tasks",
+                 "code_spec", "code_plan", "code_tasks", "delivery_link", "code_review", "script_data"],
+      "roles": ["product", "alg", "rnd", "infra", "issuer", "maker", "reviewer", "publisher", "scribe"],
       "states": ["archived"]
     },
     "same_seq": {
-      "fields": ["sender", "main_doc", "source_item", "task_ref", "owner_session", "plan_link", "delivery_link", "due"],
+      "fields": ["sender", "main_doc", "task_ref", "plan_link", "delivery_link", "script_data"],
       "roles": ["issuer", "assignee", "scribe"],
       "states": ["queued", "doing", "verifying", "accepted", "archived"]
     },
     "cross_request": {
-      "fields": ["main_doc", "source_item", "task_ref", "from_sequence", "to_sequence", "delivery_link", "due"],
+      "fields": ["main_doc", "task_ref", "from_sequence", "to_sequence", "delivery_link", "script_data"],
       "roles": ["issuer", "assignee", "scribe"],
       "states": ["returned", "waiting", "doing", "verifying", "accepted", "archived"]
     },
     "decision": {
-      "fields": ["sender", "main_doc", "source_item", "task_ref", "urgency", "sign_result"],
+      "fields": ["sender", "main_doc", "task_ref", "decided_text", "decision_status", "script_data"],
       "roles": ["researcher", "scribe"],
       "states": ["pending", "decided", "archived"]
     },
     "todo": {
-      "_说明": "研究员待办：用空间自带的缺陷类型（系统标识 issue），状态流，没有节点，不经书记员。state_flow 写的是自带流转里的状态标识：解决时从待处理经 resolve_via 转到 resolved，系统的完成日期只在那里写；重开转到 reopen_to。停在 resolve_via 上的算已解决。",
+      "_note": "Researcher to-do: uses the issue type that comes with the space (system identifier issue), with a state flow and without nodes, not through the scribe. state_flow has the state identifiers of the built-in flow: resolving goes from unresolved by resolve_via to resolved, the only place where the completion date of the system is written; reopening goes to reopen_to. One that stopped at resolve_via counts as resolved. role_ids has the ids of the built-in roles.",
       "space_type": "issue",
+      "role_ids": {"researcher": "operator"},
       "state_flow": {"states": {"unresolved": "OPEN", "resolved": "CLOSED"}, "resolve_via": ["RESOLVED"], "reopen_to": "REOPENED"},
       "fields": ["sender", "main_doc", "source_item", "task_link"],
       "roles": ["researcher"],
@@ -43,43 +46,51 @@
     "source_item": {"type": "text"},
     "task_link": {"type": "link"},
     "task_ref": {"type": "text"},
-    "due": {"type": "date"},
-    "owner_session": {"type": "text"},
     "plan_link": {"type": "link"},
     "delivery_link": {"type": "link"},
     "from_sequence": {"type": "select", "options": {"group": "seq"}},
     "to_sequence": {"type": "select", "options": {"group": "seq"}},
-    "urgency": {"type": "select"},
-    "sign_result": {"type": "select", "options": {"group": "sign"}},
-    "success_criteria": {"type": "text"},
-    "eval_set_version": {"type": "text"},
     "eval_protocol": {"type": "link"},
     "spec_doc": {"type": "link"},
-    "spec_version": {"type": "text"},
-    "noise_estimate": {"type": "text"},
     "total_budget": {"type": "number"},
     "freeze_signoff": {"type": "text", "signature": true},
-    "rollback_basis": {"type": "link"},
-    "conclusion": {"type": "select"}
+    "conclusion": {"type": "select"},
+    "requirements_doc": {"type": "link"},
+    "context_doc": {"type": "link"},
+    "experiment_plan": {"type": "link"},
+    "smoke_run_id": {"type": "text"},
+    "run_ids": {"type": "text"},
+    "conclusion_doc": {"type": "link"},
+    "next_tasks": {"type": "text"},
+    "code_spec": {"type": "link"},
+    "code_plan": {"type": "link"},
+    "code_tasks": {"type": "link"},
+    "code_review": {"type": "link"},
+    "decided_text": {"type": "multi_text"},
+    "decision_status": {"type": "select", "options": {"group": "decision_status"}},
+    "script_data": {"type": "multi_text"}
   },
   "roles": {
     "product": {"who": "sequence"},
     "alg": {"who": "sequence"},
     "rnd": {"who": "sequence"},
     "infra": {"who": "sequence"},
-    "issuer": {"who": "field", "field": {"research_task": "sender", "same_seq": "sender", "cross_request": "from_sequence"}},
-    "assignee": {"who": "field", "field": {"same_seq": "owner_session", "cross_request": "to_sequence"}},
+    "issuer": {"who": "field", "field": {"project_task": "sender", "same_seq": "sender", "cross_request": "from_sequence"}},
+    "assignee": {"who": "field", "field": {"same_seq": "sender", "cross_request": "to_sequence"}, "by_task": ["same_seq"]},
+    "maker": {"who": "roster"},
+    "reviewer": {"who": "roster"},
+    "publisher": {"who": "roster"},
     "researcher": {"who": "researcher"},
     "scribe": {"who": "scribe"}
   },
   "flow": {
     "archive_node": {"key": "archive", "role": "scribe", "state": "archived"},
-    "sign_gate": {"type": "decision", "states": ["decided", "archived"], "result": "sign_result", "approved": "approved", "task": "task_ref"},
     "freeze": {"sealed_by": "freeze_signoff", "checked_before": "conclusion",
-               "fields": ["success_criteria", "eval_set_version", "eval_protocol", "spec_doc", "spec_version", "noise_estimate", "total_budget"]},
-    "rollback": {"basis": "rollback_basis"},
+               "fields": ["spec_doc", "eval_protocol", "total_budget"]},
     "plan_gate": {"type": "same_seq", "field": "plan_link", "role": "issuer"},
-    "rollback_needs_decision": ["research_task"],
+    "relay": {"spec": "code_spec", "plan": ["code_plan", "code_tasks"], "outcome": "delivery_link",
+              "roster": ["maker", "reviewer", "publisher"], "apart": ["maker", "reviewer"],
+              "agreed": ["input_output", "how_it_runs", "passing"], "beside": {"acceptance": "quality", "environment": "infra"}},
     "closed": ["accepted", "archived", "resolved"]
   }
 }

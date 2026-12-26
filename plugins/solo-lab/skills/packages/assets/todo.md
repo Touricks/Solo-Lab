@@ -1,38 +1,38 @@
-# 研究员待办的背景文档（各会话 → 研究员）
+# Background document of a researcher to-do (any session → the researcher)
 
-只要研究员动一下手、没有选项要他挑的事，记成研究员待办。背景文档不用手写：运行下面这条命令，脚本照本页的结构生成草稿、传到知识库的“研究员待办”节点下，建好飞书项目里的工作项和一条指给研究员的飞书任务，再通知入口。
+What the researcher only has to do by hand, with no options to pick from, is recorded as a researcher to-do. The background document is not written by hand: run the command below, and the script makes the draft with the structure on this page, puts it under the node “Researcher to-dos” of the knowledge base, makes the work item in Feishu Project and a Feishu task for the researcher, and then tells the entry.
 
 ```bash
-python3.12 -I .claude/solo-lab/bin/todo.py add --text '<要他做什么>' --why '<为什么>' --done-when '<做完怎么算数>' [--for <所属工作项 ID>] [--body <补充背景.md>]
+python3.12 -I .claude/solo-lab/bin/todo.py add --text '<what they are to do>' --why '<why>' --done-when '<how to tell that it is done>' [--for <ID of the work item it belongs to>] [--body <more background.md>]
 ```
 
-要他挑或点头的事不记在这里：写简版决策（`brief.md`）或决策包（`decision.md`）。
+What they have to pick or nod to is not recorded here: write a quick decision (`brief.md`) or a decision package (`decision.md`).
 
-## 文档的结构
+## Structure of the document
 
 ```markdown
-# 研究员待办：<要他做什么，一句话>
+# Researcher to-do: <what they are to do, in one sentence>
 
-- 提出方：<运行命令的会话名>
-- 所属工作项：#<工作项 ID>（没有写“无”）
+- From: <name of the session that runs the command>
+- Related work item: #<work item ID> (“None” if there is none)
 
-## 要你做什么
-<--text。命令写完整：在哪个目录、哪个窗口。>
+## What you need to do
+<--text. Write commands out in full: in which directory, in which window.>
 
-## 为什么
-<--why。不做会卡住什么；背景链接：交接记录、过程文档、决策。>
+## Why
+<--why. What is stuck without it; links to the background: the Activity log, working notes, decisions.>
 
-## 做完怎么算数
-<--done-when。怎么核对。>
+## Done when
+<--done-when. How to check it.>
 
-## 补充背景
-<--body 的文件内容；没有就没有这一节。>
+## More background
+<What the --body file has in it; without one this section is left out.>
 ```
 
-## 填写规则
+## How to fill it in
 
-- `--text` 写研究员不翻别的材料就能照着做的话：哪台机器、哪个目录、哪条命令。
-- `--why` 写不做会卡住什么，卡到什么时候。
-- `--done-when` 写一个能核对的结果，比如“集群上 `echo $WANDB_API_KEY` 有输出”。研究员报了完成以后，提出的会话照它核对。
-- 被拦的命令要他批这类急事，先在对话里请他做，同时运行这条命令记下，记不挡他动手。
-- 研究员在飞书任务里打勾，或者在入口说一声，都算解决。入口或提出的会话运行 `todo.py done <编号或工作项 ID> --note '<他的原话或核对到的结果>'`；核对下来没做成，提出的会话运行 `todo.py reopen <编号或工作项 ID> --note '<差什么>'`。
+- `--text` is something the researcher can act on without opening anything else: which machine, which directory, which command.
+- `--why` says what is stuck without it, and until when.
+- `--done-when` is a result that can be checked, such as “`echo $WANDB_API_KEY` prints something on the cluster”. Once the researcher reports it done, the session that asked checks against it.
+- Something urgent, such as a command that was stopped and needs their approval: ask them in the conversation first, and run this command at the same time to record it. Recording it does not keep them from doing it.
+- Whether the researcher ticks it in Feishu tasks or tells the entry, it is settled. The entry or the session that asked runs `todo.py done <number or work item ID> --note '<their words, or what the check showed>'`; when the check shows that it was not done, the session that asked runs `todo.py reopen <number or work item ID> --note '<what is missing>'`.

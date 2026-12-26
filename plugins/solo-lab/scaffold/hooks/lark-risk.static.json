@@ -1,6 +1,6 @@
 {
   "lark_cli_version": "1.0.98",
-  "source": "lark-cli --help（技能包自带的静态表，部署时本机版本不同会重新生成）",
+  "source": "lark-cli --help (the static table that comes with the plugin; it is made anew at the setup when the version on the machine differs)",
   "commands": {
     "api": "write",
     "application +slash-command-create": "write",

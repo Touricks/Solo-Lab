@@ -1,12 +1,12 @@
 # .solo-lab/feishu/
 
-任务账本在飞书项目，任务包在飞书文档。这个目录放两边的 ID 和本地记录。
+The task ledger is in Feishu Project, the packages in Feishu documents. This directory holds the IDs of both sides and the local records.
 
-| 文件 | 由谁写 | 用途 |
+| File | Written by | What it is for |
 | --- | --- | --- |
-| `ids.json` | `space.py feishu --apply` | project_key，约定里各槽位绑定到的类型、字段、角色和状态，知识库空间和节点的 token；键用约定文件里的英文标识 |
-| `space.json`、`space.md` | `space.py feishu --live --apply`、`space.py snapshot --apply` | 空间的结构：每种工作项类型的字段、角色、状态、新建时的必填字段，每个流程的节点、验收方和必填项；空间配置一改就重读 |
-| `binding.md` | `space.py feishu`；绑定以后 `space.py snapshot --apply` 也重写 | 约定里的每个槽位对到空间里的哪个对象，缺什么，还要建哪些知识库节点 |
-| `write-log.jsonl` | `workitem.py`、`docs.py`、hook `audit.py` | 每条飞书写操作的时间、会话、命令、结果和返回的 ID |
+| `ids.json` | `space.py feishu --apply` | the project_key, the types, fields, roles and states that the slots of the contract are bound to, and the tokens of the knowledge space and its nodes; the keys are the English identifiers of the contract file |
+| `space.json`, `space.md` | `space.py feishu --live --apply`, `space.py snapshot --apply` | the structure of the space: the fields, roles, states and the fields required for a new item of each type of work item, and the steps of each flow with who accepts them and what they require; read again whenever the configuration of the space changes |
+| `binding.md` | `space.py feishu`; once bound, `space.py snapshot --apply` rewrites it too | which object of the space each slot of the contract is bound to, what is missing, and which nodes of the knowledge base are still to be made |
+| `write-log.jsonl` | `workitem.py`, `docs.py`, the hook `audit.py` | the time, session, command, result and returned ID of every write to Feishu |
 
-空间：{{space_line}}
+Space: {{space_line}}

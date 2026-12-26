@@ -1,60 +1,76 @@
-# 聚焦会话
+# Focus sessions
 
-深度讨论如果让入口和路由转述，每一轮都要走“研究员 → 入口 → 路由 → 专业 +1 → 返回”，又慢又会丢细节。所以研究员可以直接点开某个 +1 的会话交代事情，也可以和研究任务当前这一步验收方的 +1 深谈。这就是那个 +1 自己的会话，研究员在侧栏点开它。
+When the entry and the router pass on every word of a deep discussion, each round goes “researcher → entry → router → the coordinator → back”, which is slow and loses details. So the researcher may open the session of a coordinator and tell it directly what to do, or talk things through with the coordinator that accepts the present step of a project task. It is the session of that coordinator itself, which the researcher opens in the sidebar.
 
-当前这一步的验收方是谁，用 `ledger.py next <研究任务 ID>` 看；没归档的研究任务用 `ledger.py query tasks` 列出，两个流程的对照在 `.solo-lab/org/phases.md`。
+Who accepts the present step: see `ledger.py next <project task ID>`. The project tasks that are not archived are listed by `ledger.py query tasks`; the two flows side by side are in `.solo-lab/org/phases.md`.
 
-## 开、谈、收
+## Open, talk, close
 
-| 步骤 | 路由做什么 | 研究员做什么 | 聚焦会话做什么 |
+| Step | What the router does | What the researcher does | What the focus session does |
 | --- | --- | --- | --- |
-| 开 | 收到它的 `notify.py send` 留言 | 点开它的会话直接说 | 自己运行 `notify.py focus open --topic '...'`，用 `notify.py send` 告诉路由；这一轮的回复末尾就带上状态提醒 |
-| 谈 | 照规范不委托这个 +1；新信息用 `notify.py send` 留言 | 直接讨论 | 读账本和状态包接上进度；可以直接问研究员；可以委托本序列的 +0。每次回复研究员，末尾带一行状态提醒 |
-| 收 | 收到它的【通知 #ID】后照 R6 通知受影响的会话，改状态包；它忘了关的，运行 `notify.py focus close <会话名>`；hook 提示它的标记已解除、收件箱里还有没读的，给它发【通知】请它处理 | 确认决策包里的“决定”一节写对了 | 谈定的事写成决策包（渠道：研究员主动发起，“决定”一节当场写全），自己上传，请书记员登记、确认“决定”这一步，再用【通知 #ID】告诉路由；做完，或者研究员说“谈完了”“结束”时运行 `notify.py focus close`，回复里说明状态已解除，接着处理收件箱里压着的留言 |
+| Open | Finds a line about it in its inbox, which `focus open` left | Opens the session and speaks | Runs `notify.py focus open --topic '...'`, with `--work-item <ID>` when it is about one. The command tells the router, and of a task session its coordinator as well; the session sends nothing itself. The reply of this turn already ends with the line on the state |
+| Talk | By the rules does not assign this coordinator any work; leaves new information with `notify.py send` | Discusses it directly | Reads the ledger and the status block to catch up; may ask the researcher directly; may assign work to the task sessions of its team. Ends each reply to the researcher with the line on the state |
+| Close | When its 【Notice #ID】 comes, notifies the sessions concerned by R6 and changes the status block. When it forgot to close, runs `notify.py focus close <session name>`. When the hook says that its mark is lifted and that messages in its inbox are unread, sends it a 【Notice】 to see to them | Makes sure that the decision text in the decision package is right | Writes what was settled as a decision package (channel: Started by the researcher, with the decision text written in full on the spot), uploads it itself, asks the scribe to register it and to confirm the step “Decide”, then tells the router with 【Notice #ID】. When it is done, or the researcher says “we are done” or the like, runs `notify.py focus close`, says in the reply that the mark is lifted, and goes on with the messages that waited in the inbox |
 
-## 每次回复都告诉研究员这个状态
+## Tell the researcher the state in each reply
 
-标记在的时候，别的会话发给这个 +1 的任务只进它的收件箱，不会叫起它。研究员看不到这个标记：他得到回复以后转去别的会话推进，后面的流转就停在这个 +1 的收件箱里。所以带着标记的会话，每次回复研究员的直接输入，都在末尾带一行状态提醒。
+While the mark is on, tasks that other sessions send this coordinator go only into its inbox and do not wake it. The researcher cannot see the mark: once they have the reply they go on in another session, and what should follow stops in the inbox of this coordinator. So a session with the mark ends each reply to something the researcher typed with one line on the state.
 
-- 这一行由脚本出，会话不自己写：回复之前运行 `python3.12 -I .claude/solo-lab/bin/notify.py focus note`，把它打印的那一行原样放在回复的最后。hook 在研究员输入的每一轮都会提示这件事；别的会话叫起的轮次不带。
-- 这一行说四件事：现在是“研究员在用”；别的会话发来的任务只进收件箱、不会叫起本会话，收件箱里现在压着几条；空闲满 30 分钟自动解除，按现在算是几点几分，研究员到别的会话说话时它正空着也会解除；要马上解除，说“谈完了”。没有压着的留言时不带括号里那句。
+- The script makes the line, the session does not write it itself: before you reply, run `python3.12 -I .claude/solo-lab/bin/notify.py focus note` and put the line it prints at the very end of the reply, in the language of the researcher, with nothing left out. The hook reminds you in each turn in which the researcher types. A turn that another session woke has no such line.
+- The line says four things. The session is now “in use by the researcher”. Tasks from other sessions go only into the inbox and do not wake it, and how many wait there now. It ends by itself after 30 idle minutes, with the time that would be from now, and it also ends when the researcher speaks in another session while this one is idle. To end it at once, say “we are done”. When no messages wait, the part in brackets is left out.
 
   ```text
-  本会话现在是“研究员在用”：别的会话发来的任务只进收件箱，不会叫起我（现在压着 2 条）。我空闲满 30 分钟这个状态自动解除，按现在算是 15:57；你到别的会话说话时我正空着，也会解除。要马上解除，说“谈完了”。
+  This session is in use by the researcher: tasks that other sessions send go only into its inbox and do not wake me (2 messages are waiting). This ends by itself once I have been idle for 30 minutes, which would be at 15:57; it also ends when you speak in another session while I am idle. To end it now, say “we are done”.
   ```
 
-- 研究员说“谈完了”或“结束”：运行 `notify.py focus close`。它打印要告诉研究员的话（状态已解除，别的会话可以叫起本会话了），并把收件箱里还压着的留言列出来：这一轮接着处理，之后的回复不再带状态提醒。
-- 没有标记的会话运行 `notify.py focus note`，打印的是“…没有“研究员在用”的标记，回复里不用带状态提醒。”，照它办。
-- 研究员回到已经被解除标记的会话接着谈：hook 提示它“标记已经解除…先重新运行 notify.py focus open”，重新打开以后状态提醒照旧带。
+- The researcher says “we are done” or the like: run `notify.py focus close`. It prints what to tell the researcher (the mark is lifted, other sessions can wake this one again) and lists the messages that still wait in the inbox: go on with them in this turn. Replies after that have no line on the state any more.
+- A session without the mark that runs `notify.py focus note` gets "… is not marked “in use by the researcher”; no reminder of the status goes into the reply." Do as it says.
+- The researcher comes back to a session whose mark was lifted and goes on talking: the hook says "The mark “in use by the researcher” is lifted …" and has it run notify.py focus open again first; once it is open again, the replies end with the line as before.
 
-## 标记什么时候解除，解除以后谁叫起它
+## When the mark is lifted, and who wakes the session then
 
-标记的意思是“研究员还在这个会话里”。除了会话自己运行 `notify.py focus close`，还有两种情况会解除：
+The mark means “the researcher is still in this session”. Besides the session running `notify.py focus close` itself, there are two cases in which it is lifted:
 
-- 这个会话空闲满 30 分钟。
-- 研究员到别的会话说话，而它正空着：他人已经不在这里了。它还在忙研究员交代的事时不解除。
+- The session has been idle for 30 minutes.
+- The researcher speaks in another session while this one is idle: they are not here any more. While it is still busy with what the researcher asked for, it stays.
 
-谁来发现：任何一个池会话开始新一轮时，hook 都会查别的会话的标记该不该解除，不用等带标记的会话自己的下一轮。`pool.py show` 照旧也会清掉空闲满 30 分钟的。
+Who finds out: whenever any session of the pool begins a turn, the hook checks whether the marks of the other sessions are to be lifted. It need not wait for the next turn of the marked session. `pool.py show` clears those that were idle for 30 minutes as well.
 
-解除的时候它的收件箱里还有没读的留言，没人叫起它就一直压着，所以 hook 把它记进“待叫起”名单，`pool.py show` 里列成“待叫起：…”：
+When messages in its inbox are still unread as the mark is lifted, they wait until somebody wakes the session. So the hook puts it on the list of those to be woken, which `pool.py show` prints as "- To be woken: …":
 
-- 路由的下一轮，hook 提示路由给它发一条【通知】，请它处理收件箱里的留言。
-- 解除发生在入口或某个 +1 的轮次里时（研究员正在那里说话），hook 让那个会话在这一轮给路由发一条【通知】，请路由叫起它。
-- 留言不用重发：它被叫起的那一轮，hook 把收件箱里没读的都加进上下文。
+- In the next turn of the router the hook has the router send it a 【Notice】 and ask it to see to the messages in its inbox.
+- When the mark is lifted in a turn of the entry or of a coordinator (the researcher is speaking there), the hook has that session send the router a 【Notice】 in this turn and ask the router to wake it.
+- The messages need not be sent again: in the turn in which it is woken, the hook adds all that is unread in its inbox to the context.
 
-## 为什么要让路由知道
+## Why the router has to know
 
-- 路由要知道这个 +1 正被研究员占用，否则会把研究员的话再转给它，两处同时改同一件事。它运行 `notify.py focus open` 以后，`pool.py show` 显示“研究员在用”；`route.py classify` 的输出也会标出来，路由就把相关信息留言给它，不另发消息。
-- 路由收到留言后，把手上和这个序列有关的新信息用 `notify.py send` 留给它，它才不会重复别人做过的事。
-- 入口不用另外通知：它回答研究员时读状态包和 `pool.py show`，上面都有。
+- The router has to know that the researcher is using this coordinator, or it passes the words of the researcher on to it once more, and the same thing is changed in two places at a time. Once it has run `notify.py focus open`, `pool.py show` says "in use by the researcher"; the output of `route.py classify` marks it as well, and the router then leaves it what it needs to know and sends no other message.
+- When the router gets the line, it leaves the session, with `notify.py send`, the new information it has about that team, so that it does not do again what others have done.
+- The entry need not be told: it answers the researcher by the status blocks and `pool.py show`, and both have it.
 
-## 在聚焦会话里签字或决定回退
+## Hand something over to another session
 
-研究员常在聚焦会话里当场签字，比如正式实验流程第 5 步的假设和阈值，或者决定把研究任务退回某一步。这类决定同样写成决策包（渠道：研究员主动发起），包头写“所属研究任务”；退回的，“回退”一节写明退到哪一步、为什么、哪几步不重做。这个 +1 请书记员确认“决定”这一步时，“签字结果”一并填上，登记请求写“由 研究员 提出”，带原话，写明是在本会话里说的。它接着请书记员确认节点或回滚时，填这条决策的工作项 ID。
+The researcher tells you something that is the work of another line. `CLAUDE.md` lists which session does what.
 
-## 异常
+1. Say whose it is. When they say to stay, or name a skill, do it here.
+2. Write what was said from the template `.claude/solo-lab/templates/handoff.md`: their words, what is settled, what is open.
+3. Run the command below. It puts a line into the inbox of that session and one into the inbox of the router, and prints the link of the session. When no session has claimed that role it writes nothing and says so: tell the researcher that the session has to be opened first, and by which session.
 
-- 聚焦会话里冒出别的序列的事：聚焦会话不直接委托别的序列，写成跨序列的需求包，自己上传，交路由查重、登记。
-- 研究员同时找了两个 +1：可以，只要是不同序列的。
-- 研究员谈完直接关了窗口，没让 +1 写决策包：入口下次会话开始时，先问研究员这次谈定了什么，把原话交给路由，路由请那个 +1 补写决策包（渠道：研究员主动发起）。
-- 聚焦会话的 +1 需要研究员拍板、研究员当场没定：写成渠道为决策队列的决策包，自己上传、登记，用【需拍板 #ID】交给路由，进决策队列。
+   ```bash
+   python3.12 -I .claude/solo-lab/bin/notify.py handoff <role or session name> --topic '<what it is about>' --file <the handoff file> [--work-item <ID>]
+   ```
+
+4. Give the researcher the link: they open that session and send one message, and nothing has to be said again. When they say that it should do it and that they will not go there, also send it a 【Notice】 with the path of the file, which asks it to begin.
+
+The session that takes it over reads the file before it answers. `notify.py focus list` keeps the handoffs of the last 7 days, so that the entry can say who has a thing in hand.
+
+## Signing in a focus session
+
+The researcher often signs in the session they are talking to, the thresholds of a formal experiment for example. Write that into a decision package as well, with `"channel": "researcher"`, `signs`, the project task in `source_task` and their words in `decided_text`, and say that they said it here. The scribe registers it and confirms “Decide”; the approval is on the project task then, and the step can be confirmed.
+
+## Exceptions
+
+- Something of another line comes up in the talk. When the researcher wants to talk it over or have it made, hand it over, as in the section above. When you need it from that team for your own work, it is a cross-team request: write the package, upload it and give it to the router.
+- The researcher talks with two coordinators at the same time: that is fine as long as they are of different teams.
+- The researcher closes the window right after talking and did not have the coordinator write a decision package: at the next start of its session the entry first asks the researcher what was settled, and hands their words to the router, which asks that coordinator to write the decision package afterwards (channel: Started by the researcher).
+- The coordinator of a focus session needs something decided and the researcher does not settle it on the spot: write it as a decision package whose channel is Decision queue, upload it and have it registered, and give it to the router with 【Decision needed #ID】; it goes into the decision queue.

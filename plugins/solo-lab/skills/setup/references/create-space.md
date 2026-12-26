@@ -1,75 +1,70 @@
-# 用模板创建项目空间
+# Making the project space from the template
 
-初始化第 4 步用。`space.py feishu --target <项目目录> --live` 报“没有叫“<空间名>”的飞书项目空间”时才创建；按名字查到一个就沿用，查到两个以上停下。
+For step 4 of the initialisation. Make it only when `space.py feishu --target <project directory> --live` reports "There is no Feishu project space called “…”, and nothing was bound. Make one from the template: …; then run this command again."; when the name finds one, use that one; when it finds two or more, stop.
 
-脚本不建项目空间：meegle 命令行管空间的只有 `project search` 这一条查找命令。所以这一步是界面操作，初始化里的界面操作也只有这一处。
+The script does not make a project space: the only meegle command about spaces is the search command `project search`. So this step is done in the interface, and it is the only one of the initialisation that is.
 
-这一步在第 3 步写入 hook 以后、开池之前：下面凡是停下来等研究员回话的（请他扫码、自己建好说一声、遇到没见过的对话框问他、同名空间请他挑），回复里都加上技能“写完不停”一段里那句信任框的提醒。
+This step comes after the researcher was asked in step 3 to trust the directory and before the pool opens, and they may not have clicked yet: whenever you stop below for an answer of the researcher (to scan a code, to say that they made the space themselves, to ask about a dialog you do not know, to pick one of several spaces of the same name), put the sentence that reminds of the trust dialog into your reply; it is in “Do not stop after writing” of the skill.
 
-## 模板从哪来
+## Where the template comes from
 
-报错里带着链接和做法：“用模板建一个：打开模板 <链接>，点“使用模板”，空间名填“<空间名>”，“实例数据”勾选“视图”，其余用默认值；建好以后重跑这条命令。”
+The error has the link and how to go about it: "open the template …, choose to use it, name the space “…”, keep the views ticked under the instance data, and leave the rest as the page has it"
 
-链接取任务文件的 `feishu.template_url`。没写就用约定文件里的参考模板链接，也就是插件 `orgspec/contract.json` 的 `template.url`。链接只记在约定文件这一处，技能和文档里不重复写。
+The link is `feishu.template_url` of the task file. When that is not there, it is the link of the reference template in the contract file, `template.url` in `orgspec/contract.json` of the plugin. The link is recorded only in this one place, the contract file; the skills and documents do not repeat it.
 
-## 用哪个工具
+## Which tool to use
 
-按顺序取第一个能用的：
+Take the first of these that works:
 
-1. Claude 自带浏览器。
-2. Chrome 扩展。
-3. 飞书桌面端加电脑控制。电脑控制点不了浏览器窗口，所以两种网页工具排在它前面。
-4. 都用不了：把链接和空间名交给研究员，请他自己打开链接创建，建好说一声。
+1. The browser that comes with Claude.
+2. The Chrome extension.
+3. The Feishu desktop client with computer use. Computer use cannot click in browser windows, so the two web tools come before it.
+4. None of them works: give the researcher the link and the name of the space, and ask them to open the link and make the space themselves, and to say so when it is made.
 
-浏览器里还没登录飞书项目时，页面会要求登录。请研究员在那个浏览器里扫码一次，会话不输入账号和密码。
+When the browser is not logged in to Feishu Project, the page asks for a login. Ask the researcher to scan the code once in that browser; the session types no account and no password.
 
-## 步骤
+## Steps
 
-1. 打开模板链接。
-2. 点“使用模板”。
-3. 空间名填任务文件的 `feishu.meegle_space`，默认等于项目名。
-4. “实例数据”勾选“视图”，页面上有“空间置顶”或“导航”的选项也勾上：模板里的“待定决策”视图和它在空间置顶里的位置这样才会带到新空间。其余选项用页面给的默认值。
-5. 确认创建，等页面进入新空间。
+1. Open the link of the template.
+2. Click the button to use the template; the dialog to create a space comes up.
+3. Fill in `feishu.meegle_space` of the task file as the space name; by default it is the project name. The page fills in the space domain itself; do not change it.
+4. Under the instance data the views are ticked by default, and they stay ticked: only so does the view “Decisions to make” of the template come into the new space, with its place among the pinned items. The work item instances are empty and need not be ticked. For the rest use the defaults of the page.
+5. Click the button to create the space, and wait until the page says that the space was created, which takes about three minutes. Do not close the page meanwhile.
 
-“使用模板”之后页面上的字样和步数，以实际页面为准：这一段还没有在真实的初始化里走过。
+While you do this, keep to the following:
 
-操作时守这几条：
+- Do only this one thing, using the template. Do not change the template or the configuration of the new space, and do not make other views: views come over only with the template.
+- Only make, never delete. A space made with the wrong name stays, and you tell the researcher; only they in person can delete a space.
+- When an upgrade notice, a payment dialog, a permission request or a dialog you do not know comes up, stop and ask the researcher.
+- Make a space of a name only once. Search for the space once more before you click to use the template, and when it is there already do not make it again.
+- Look at the page again before each click; do not reuse the position of the last one.
 
-- 只做“使用模板”这一件事。不改模板，不改新空间的配置，不另建视图：视图只随模板带过来。
-- 只建不删。建错了名字的空间留着，告诉研究员，删空间只能他本人做。
-- 遇到升级提示、付费弹窗、权限申请或没见过的对话框，停下来问研究员。
-- 同一个名字只建一次。点“使用模板”之前再查一次空间，查到已经有了就不再建。
-- 每次点击之前重新看一眼页面，不沿用上一次的位置。
+The time of this step goes into `project_space`. Waiting for the researcher to scan a login code or to allow something in the browser is recorded apart, as `prompts`.
 
-这一步的时间记在 `project_space` 里。研究员扫码登录、点浏览器许可的等待另记 `prompts`。
+## How to check it once it is made
 
-## 建好以后怎么核对
-
-重跑预览：
+Run the preview again:
 
 ```bash
-python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <项目目录> --live
+python3.12 -I "$PLUGIN/scripts/space.py" feishu --target <project directory> --live
 ```
 
-| 输出 | 意思 | 怎么办 |
+| Output | Meaning | What to do |
 | --- | --- | --- |
-| “约定核对（contract_version 4）：通过” | 空间建好了，符合约定 | 接着做第 5 步 |
-| 还是“没有叫“<空间名>”的飞书项目空间” | 没建成，或者实际的名字不一样 | 到页面上看新空间的名字。名字不同的，把 `.solo-lab/task.json` 复制到项目目录以外，`feishu.meegle_space` 改成实际的名字或 simple_name，运行 `init --task <改好的文件> --apply` 再预览 |
-| “按“<空间名>”找到 N 个飞书项目空间，要正好一个。候选：…” | 同名空间不止一个 | 停下，把候选列给研究员。他选定后照上一行的办法把 simple_name 或 project_key 写进 `feishu.meegle_space`，运行 `init --task <改好的文件> --apply` 再预览 |
-| “约定核对（…）：N 个问题，见 .solo-lab/feishu/binding.md 的“要处理的问题”” | 建出来的空间和约定对不上 | 停下，把“要处理的问题”表交给研究员，由他转给模板维护者。不在网页上补 |
+| "Contract check (contract_version …): …" "passed" (the version is 5) | The space is made and meets the contract | Go on with step 5 |
+| Still "There is no Feishu project space called “…”, and nothing was bound. Make one from the template: …; then run this command again." | It was not made, or its name is another one | Look on the page what the new space is called. When the name differs, copy `.solo-lab/task.json` to a place outside the project directory, change `feishu.meegle_space` to the real name or the simple_name, run `init --task <changed file> --apply`, and preview again |
+| "“…” finds … Feishu project spaces, and it has to be exactly one" | More than one space has this name | Stop and list the candidates for the researcher. Once they have picked one, write its simple_name or project_key into `feishu.meegle_space` as in the row above, run `init --task <changed file> --apply`, and preview again |
+| "Contract check (contract_version …): …" "… problems, see “Problems to solve” in .solo-lab/feishu/binding.md" | The space that was made does not match the contract | Stop and give the table “Problems to solve” to the researcher, who passes it on to the template maintainer. Do not add what is missing on the web page |
 
-第 5 步绑定它时，`.solo-lab/feishu/ids.json` 记下这是初始化新建的空间（`meegle.created_by_init`），第 8 步的检查据此报飞书项目“能写”。只认上次没找到的那个名字：建出来的名字不同、改了任务文件的，不记，检查报一句提醒。
+When step 5 binds it, `.solo-lab/feishu/ids.json` records that the initialisation made this space (`meegle.created_by_init`), and by that the check of step 8 reports "Feishu project space: writable, …". This holds only for the very name that was not found the time before: when the space was made with another name and the task file was changed, it is not recorded, and the check prints a reminder.
 
-预览打印的 `.solo-lab/feishu/binding.md` 里，“绑定结果”表该是五个类型都绑上：研究任务、同序列需求、跨序列需求、决策、研究员待办。研究员待办用的是空间自带的缺陷类型，走状态流，没有节点可读。“提醒”一节有五条“…的流程“…”还没有工作项，流程图读不到；登记第一条以后重读”：新空间里没有工作项，这是正常的。
+In `.solo-lab/feishu/binding.md`, which the preview prints, the table “Binding” should have all five types bound: Project task, Same-team request, Cross-team request, Decision, Researcher to-do. A researcher to-do uses the defect type that is built into the space; it goes through a state flow and has no nodes to read. The section “Reminders” has six times "… has no work item yet, so its steps cannot be read; read the space again once the first one is registered": a new space has no work items, so this is as it should be.
 
-## 没验证过的
+## Not verified
 
-| 假设 | 不成立时 |
+| Assumption | When it does not hold |
 | --- | --- |
-| 界面操作能完成“使用模板” | 换下一种工具；都不行，请研究员自己打开链接创建 |
-| 用模板建出来的空间通过约定核对 | 停下报出缺项，模板维护者修好模板以后重建空间 |
-| 用模板建出来的空间，类型、角色和节点的标识和模板相同 | 绑定每次按这个空间现读，先认标识，再认名字。标识不同时按名字绑定，名字也对不上才要指认 |
-| 勾选“视图”以后，“待定决策”视图和空间置顶跟着带到新空间 | 新空间里没有这个视图也不影响插件：入口照旧用 `ledger.py query queue` 列决策。研究员要这个视图的，由模板维护者照插件仓库里 `docs/飞书项目模板/` 的搭建手册第 6 节在空间里补 |
-| 别的企业的账号打开模板链接也能创建出同样的空间 | 那个企业照插件仓库里 `docs/飞书项目模板/` 的搭建手册自建模板，任务文件的 `feishu.template_url` 指向它 |
+| In a space made from the template the identifiers of types, roles and nodes are the same as in the template | Each binding reads this space as it is now, and goes by identifiers first and by names second. When the identifiers differ it binds by name, and only when the names do not match either is a mapping needed |
+| An account of another company can open the template link and make the same space from it | That company builds its own template by the building manual in the plugin repository (the directory of the Feishu project template under `docs/`), and `feishu.template_url` of the task file points to it |
 
-搭建和修改模板归模板维护者，手册在插件仓库的 `docs/飞书项目模板/`，不随插件安装。
+Building and changing the template is for the template maintainer. The manual is in the plugin repository, in the directory of the Feishu project template under `docs/`, and is not installed with the plugin.

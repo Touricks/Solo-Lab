@@ -1,741 +1,307 @@
-# 填好的任务包示例
+# Filled-in packages
 
-研究任务是一个代码优化器：给定推荐模型的训练代码库，在资源成本受限、评测协议不变的前提下，自动搜索代码改动，提高离线 AUC。示例里的数字和编号都是示意；会话名按插件的命名约定写，+0 的会话名带它的工作项 ID。
+Four packages of one project task, #2000: a code optimizer. It is given the training code of a recommendation model and searches for changes that raise the offline AUC, within a budget and with the eval protocol as it is. The names, the numbers and the IDs are made up.
 
-## 产品 +1 → 产品 +0：需求包（下发）
+Each package is two files of one name, shown here one after the other: `<draft>.json`, the data file, then `<draft>.md`, the text. The text has no title and none of the lines that the document opens with: the script writes both from the data file. What each key takes, and which sections go with which relation, stands in the template in `assets/`.
 
-```markdown
-# 需求包：代码优化器的需求文档
+## Request package: Product-coordinator to Product task session
 
-- 包类型：需求包
-- 版本：第 1 版（2026-10-19）
-- 关系：下发
-- 发出方：产品 +1（Product-p1）
-- 接收方：产品 +0
-- 关联工作项：#2001
-- 需要接收方做的事：先交方案，确认以后执行
-- 回复期限：2026-11-02（同类需求最近 4 条用了 9 到 14 天）
-- 上下文范围：可以按事实依据继续检索
-- 业务产物写入范围：.solo-lab/spec/product-requirements.md
-- 过程材料写入范围：.solo-lab/packages/drafts/product/、runs/product/evidence/
+`to` is the team of `from`, so this is an assigned request. It settles the goals, the acceptance criteria and what the task session may decide alone. How it is done is left to the task session, which answers with a plan: the example at the end of `assets/plan.md` is the plan for this request.
 
-## 认知层
-推荐团队调模型靠手工尝试，一周只能试 6 个左右的改动。这个阶段要弄清代码优化器值不值得做、做成了算什么，产出一份可以签字的需求文档；算法序列会据此起草规格。
+In a request to another team, `to` names that team. “Authority and limits” and “Standards of this team” are dropped, “Approach” says “The receiver decides.”, and “Confirm before starting” says yes.
 
-## 目标
-1. 起草 代码优化器的需求文档。
-
-## 验收标准
-- 覆盖目标用户、现状基线、成功判据、停止条件和试点方案。
-- 现状基线有实验日志或访谈记录支撑。
-- 每条成功判据都能在四周试点内检验。
-
-## 方法
-由接收方写成方案。
-
-## 授权与边界
-- 可以自行决定：调研对象和访谈顺序。
-- 不能碰：不对外承诺功能。
-- 必须上报：判据和研究问题不一致；访谈对象拒绝配合。
-
-## 本序列标准
-需求文档模板 v1（链接）。
-
-## 资源和期限
-- 资源上限：研究员访谈两次，每次一小时。
-- 期限：2026-11-02。
-- 资源由谁出：产品序列。
-
-## 继承的决策
-- 研究问题定为“推荐团队手工调模型的效率”（来源：决策 #1990）。
-
-## 输入材料
-选题组合（链接）。
-
-## 交付要求
-- 交付时间或触发条件：2026-11-02 前。
-- 交付包必须包含：需求文档草案、现状基线及其证据、尚未解决的问题。
-- 证据要求：每份调研材料写明来源和收集方式。
-- 接单确认：不要。
-
-## 事实依据
-选题组合（链接）；决策 #1990。
-
+```json
+{
+  "kind": "request",
+  "title": "Requirements doc for the code optimizer",
+  "from": "Product-coordinator",
+  "to": "product",
+  "source_task": 2000,
+  "raised_by": null
+}
 ```
 
-## 产品 +0 → 产品 +1：交付包（下发）
+```markdown
+## In short
+The recommendation team tunes its model by hand and tries about 6 changes a week. Find out whether a code optimizer is worth building and what would count as success, and write it down as the requirements doc of #2000. The Algorithm team writes the experiment spec from it, so it comes first.
 
-和上面的需求包对照：需求包是一份约定，写做什么、做到什么程度、哪些事能自己定；交付包是一份状态，写结论、判断的变化和要 +1 决定的事。
+## Goals
+1. Draft the requirements doc for the code optimizer.
+
+## Acceptance criteria
+1. It covers the users, the state today, what counts as success, when to stop, and the pilot.
+2. The state today is backed by experiment logs or interview notes.
+3. Everything that counts as success can be checked within a pilot of four weeks.
+
+## Approach
+The receiver writes a plan.
+
+## Authority and limits
+- May decide alone: whom to interview, and in which order
+- Must not touch: promises to the recommendation team about what will be built
+- Must report: fewer than two engineers agree to an interview; a criterion of success that does not follow from the question of #2000
+
+## Standards of this team
+The sections of the draft in `.solo-lab/spec/requirements.md`.
+
+## Resources and deadline
+- Limit: three interviews of one hour each
+- Deadline: None
+- Provided by: the Product team
+
+## Decisions that apply
+- The question is how well the recommendation team can tune its model by hand (decision #1990).
+
+## Inputs
+- [The topics that were considered](https://example.feishu.cn/wiki/wikExampleTopics)
+
+## Delivery
+- When: 2026-11-02; the last four requests of this kind took 9 to 14 days
+- The delivery doc contains: the draft of the requirements doc, the state today with its evidence, the questions that are still open
+- Evidence: where each piece of material comes from and how it was collected
+- Results go to: `.solo-lab/spec/requirements.md`
+- Working files go to: `.solo-lab/packages/drafts/product/` and `runs/product/evidence/`
+- Confirm before starting: no
+
+## References
+- Project task #2000
+- Decision #1990
+```
+
+## Delivery doc: Product task session to Product-coordinator
+
+The answer to the request above. The request says what is to be done and what the task session may decide; the delivery says how it stands, what changed in the judgement and what the coordinator has to decide. `answers` is the ID that the request got when it was registered. What was decided within authority stands in `made` alone: the script writes the table.
+
+A delivery to another team drops “Conclusion and mechanism”, “Beyond my authority”, “Changes to the plan”, “Feedback on the standards” and “Where things stand”, and has “Deviations and limits” instead.
+
+```json
+{
+  "kind": "delivery",
+  "from": "Product-cost-report",
+  "answers": 2001,
+  "made": [
+    {
+      "what": "The second interview was moved up to the first week",
+      "why": "The numbers from the logs had to be confirmed before anything was built on them",
+      "undo_cost": {"usd": 0, "hours": 0}
+    },
+    {
+      "what": "The second interview was held with two engineers who review changes, not with one who writes them",
+      "why": "The first interview showed that the reviewers decide what is merged",
+      "undo_cost": {"usd": 0, "hours": 0}
+    }
+  ]
+}
+```
 
 ```markdown
-# 交付包：代码优化器的需求文档
+## In short
+Done: the draft of the requirements doc is complete and all three acceptance criteria are met. One criterion of success is new, “the change passes a code review”. The coordinator has to decide whether it goes into the request to the Algorithm team.
 
-- 包类型：交付包
-- 版本：第 1 版（2026-11-02）
-- 关系：下发
-- 发出方：产品 +0（Product-p0-2001）
-- 接收方：产品 +1
-- 关联工作项：#2001
-- 需要接收方做的事：决定接着做什么
-- 回复期限：2026-11-05
-- 上下文范围：可以按事实依据继续检索
-
-## 认知层
-需求文档草案已完成，建议提交签字。和下发时相比，判据多了一条“改动能通过代码评审”，需要 +1 决定是否写进给算法 +1 的跨序列需求包。
-
-## 逐条验收对照
-| 验收标准 | 结果 | 证据 |
+## Acceptance criteria, one by one
+| Acceptance criterion | Result | Evidence (run ID, link) |
 | --- | --- | --- |
-| 覆盖目标用户、现状基线、成功判据、停止条件和试点方案 | 满足 | 需求文档草案 v0.3 |
-| 现状基线有实验日志或访谈记录支撑 | 满足 | 2026 年 7 月至 9 月的实验日志；两次访谈记录 |
-| 每条成功判据都能在四周试点内检验 | 满足 | 需求文档草案 v0.3 的试点方案 |
+| 1. Covers the users, the state today, what counts as success, when to stop, and the pilot | Met | [Requirements doc, draft 3](https://example.feishu.cn/wiki/wikExampleRequirements) |
+| 2. The state today is backed by logs or interview notes | Met | Experiment logs of July to September 2026; notes of two interviews |
+| 3. Everything that counts as success can be checked within four weeks | Met | Requirements doc, draft 3, “Pilot” |
 
-## 证据和来源
-调研材料共 14 份，每份写明来源和收集方式（链接）。现状基线取自 2026 年 7 月至 9 月的实验日志，没有引用分数。
+## Evidence and sources
+14 pieces of material, each with where it comes from and how it was collected: [list](https://example.feishu.cn/wiki/wikExampleMaterial). The state today comes from the experiment logs of July to September 2026. No scores are cited.
 
-## 结论与机制
-- 结论：推荐团队每周手工尝试约 6 个改动，单个改动耗时半天，上个季度离线 AUC 累计提升约 0.003。
-- 为什么成立：来自三个月的实验日志和两次访谈。
-- 适用边界：只覆盖离线 AUC，不含线上指标。
+## Conclusion and mechanism
+- Conclusion: the team tries about 6 changes a week by hand, each takes half a day, and together they raised the offline AUC by about 0.003 in the last quarter
+- Why it holds: three months of logs, and both interviews name the same numbers
+- Where it holds: the offline AUC alone, no online metric
 
-## 判断的变化
-原以为工程师最在意速度；访谈后发现，他们更在意改动能不能看懂，看不懂的改动不会合入。
+## What changed in the judgement
+Engineers seemed to care most about speed. The interviews show that they care more about whether they understand a change: one they do not understand is not merged.
 
-## 授权内已做的决定
-| 决定 | 理由 | 撤销成本 |
-| --- | --- | --- |
-| 把第二次访谈提前到第一周 | 尽早确认基线 | 约 0 美元、0 小时 |
-| 访谈对象换成负责评审的两位工程师 | 第一次访谈发现合入由评审人决定 | 约 0 美元、1 小时 |
+## Beyond my authority
+Does “the change passes a code review” go into the request to the Algorithm team?
+- Yes: the experiment spec asks for a note with every change. One more step for each change
+- No: the pilot shows it. The engineers may then turn down what the optimizer finds
+- Recommended: yes
 
-## 超出授权的待决事项
-“改动能通过代码评审”是否写进给算法 +1 的跨序列需求包。
-- 选项一：写进。规格要求每个快照附改动说明。代价是每个快照多一步生成说明。
-- 选项二：不写，只在试点时观察。风险是试点时工程师不合入。
-- 建议：选项一。
+## Changes to the plan
+- Two interviews instead of three: the second covered the review as well, and the questions for the third had nothing new.
 
-## 和方案的出入
-- 访谈从三次减到两次：第二次访谈已经问到了评审流程，第三次的提纲没有新问题。
+## If it could not be done
+None.
 
-## 做不到时
-无。
+## Feedback on the standards
+The requirements doc has no section on what it takes for a change to be merged. One should be added.
 
-## 对本序列标准的反馈
-需求文档模板没有“合入条件”一栏，建议加上。
+## Resources
+- Used: two interviews of one hour
+- Still needed: None
 
-## 资源
-- 已用：访谈两次。
-- 预计还需：无。
+## Where things stand
+- Now: the draft is complete, and every piece of material names its source.
+- Recent changes: this week “the change passes a code review” was added after the second interview. Last week the numbers for the state today were counted from the logs.
+- Risks: the recommendation team may change its eval set. The state today then has to be measured again.
 
-## 状态包
-### 简介
-为代码优化器起草需求文档。
-### 当前状态
-草案完成；调研材料的来源已逐份标注。
-### 近期变化
-- 本周：第二次访谈后，加入“改动能通过代码评审”。
-- 上周：完成现状基线的日志统计。
-### 风险
-推荐团队可能调整评测集，届时基线要重测。
-
-## 事实依据
-需求文档草案 v0.3（链接）；调研材料（链接）。
-
+## References
+- [Requirements doc, draft 3](https://example.feishu.cn/wiki/wikExampleRequirements)
+- [Material](https://example.feishu.cn/wiki/wikExampleMaterial)
 ```
 
-## 产品 +1 → 算法 +1：需求包（跨序列）
+## Decision package with options: Infra-coordinator to the researcher
 
-和上面下发关系的需求包对照：跨序列时只交代对方要满足的约束，方法写“由接收方决定”，不指定对方内部的授权与边界，也不带产品序列内部的调研计划和状态；包头仍约定本次产物和过程材料的位置。
+Several ways make sense, so `options` lists them, and each says what it does that cannot be undone. The decision is irreversible, so `default` is `"wait"`: the registration decides nothing. The researcher has nothing to do by hand with any of the options, so `executor` is a session and `researcher_action` is `null`. Two earlier decisions bear on it: `ledger.py settled --task 2000 --cards 2060,2110 --into <draft>.json` wrote them into `cites` and `cites_from`.
 
-```markdown
-# 需求包：产品 → 算法：规格要满足的用户判据
+Until the researcher decides, every session of the pool sees what is in `frozen` in each turn. Once they pick option A, the scribe confirms the step “Decide” with `--option A` and tells Infra-coordinator, which starts Docker, builds the images and then asks for the archive.
 
-- 包类型：需求包
-- 版本：第 1 版（2026-11-03）
-- 关系：跨序列
-- 发出方：产品 +1（Product-p1）
-- 接收方：算法 +1
-- 关联工作项：#2030（跨序列需求）
-- 需要接收方做的事：决定是否承接
-- 回复期限：2026-11-06 前确认接单（跨序列需求最近 3 条接单都在两天内）
-- 上下文范围：可以按事实依据继续检索
-- 业务产物写入范围：.solo-lab/spec/experiment.md
-- 过程材料写入范围：.solo-lab/packages/drafts/alg/、runs/alg/spec-evidence/
-
-## 认知层
-需求文档已签字。请算法 +1 起草规格时落实三条用户判据，其中“改动能通过代码评审”会改变快照的产出格式。
-
-## 目标
-1. 目标指标要能检验“留出集 AUC 提升不低于 0.003”。
-2. 每个快照附改动说明，写清改了什么、预期为什么有效。
-3. 写明停止条件：四周内达不到判据，就停止扩大投入。
-
-## 验收标准
-- 产品 +1 对照需求文档逐条核对规格。
-- 改动说明在试点时由推荐团队的工程师评审。
-
-## 方法
-由接收方决定。
-
-## 资源和期限
-- 资源上限：无。
-- 期限：规格 2026-11-17 前签字。
-- 资源由谁出：算法序列的预算。
-
-## 继承的决策
-- 阈值 0.003 和停止条件不能改（来源：需求文档 v1，决策 #2020 已签字）。
-
-## 输入材料
-需求文档 v1，已给出。
-
-## 交付要求
-- 交付时间或触发条件：2026-11-06 前确认接单；规格签字后交付。
-- 交付包必须包含：规格里落实三条目标的条款，逐条对应。
-- 证据要求：无。
-- 接单确认：要。
-
-## 事实依据
-需求文档 v1；决策 #2020。
-
+```json
+{
+  "kind": "decision",
+  "title": "Where the code that the optimizer writes runs: in Docker, in a sandbox or on the cluster",
+  "from": "Infra-coordinator",
+  "source_task": 2000,
+  "raised_by": null,
+  "channel": "queue",
+  "urgency": "today",
+  "wanted_by": "2026-11-09",
+  "reversible": false,
+  "criteria": [1, 2, 3, 4],
+  "undo_cost": {"usd": 0, "hours": 12},
+  "default": "wait",
+  "executor": "Infra-coordinator",
+  "researcher_action": null,
+  "options": [
+    {
+      "key": "A",
+      "name": "Docker on gpu-01",
+      "approach": "Start Docker Desktop and run each candidate in a container that has its own working directory and nothing else",
+      "cost": "The first start installs a component with admin rights",
+      "risk": "Memory is short: two candidates at a time at most",
+      "irreversible": {
+        "privileged_app": "Start Docker Desktop",
+        "paid_run_conditions": "The official run uses the containers too"
+      }
+    },
+    {
+      "key": "B",
+      "name": "Sandbox on gpu-01",
+      "approach": "Limit with sandbox-exec what a candidate can read and write, under the account we have",
+      "cost": "About a day to write the rules and test them one by one",
+      "risk": "One rule too few, and a candidate can read the eval set",
+      "irreversible": {"paid_run_conditions": "The official run uses the sandbox too"}
+    },
+    {
+      "key": "C",
+      "name": "The campus cluster",
+      "approach": "Pack each candidate as a job, send it with scp and submit it over ssh",
+      "cost": "About 10 minutes to transfer each job",
+      "risk": "The jobs count against the researcher's quota, and the access ends on 2026-12-31",
+      "irreversible": {
+        "send_out": "The training code and the jobs go to the cluster by scp and ssh",
+        "paid_run_conditions": "The official run uses the cluster too"
+      }
+    }
+  ],
+  "frozen": [
+    "Privileged app: start Docker Desktop",
+    "`docker build`",
+    "Send code or jobs to the cluster",
+    "Set up the experiment platform for one of the three ways"
+  ],
+  "supersedes": [],
+  "affected": [2000, 2101],
+  "signs": [],
+  "cites": [2060, 2110],
+  "cites_from": {"task": 2000, "sequence": null, "keyword": null},
+  "decided_text": null
+}
 ```
 
-## 算法 +1 接单：跨序列需求的“接单”这一步
-
-跨序列关系的接单不写交付包。算法 +1 把下面三项写进登记请求发给书记员，书记员确认跨序列需求 #2030 的“接单”这一步时填进去；确认以后算法 +1 把这三项直接告诉产品 +1。第 3 条有冲突：承接范围里写明暂不接受和理由，工作项照常进入“执行中”，冲突另用决策包交研究员定（见最后一份决策包）。
-
 ```markdown
-- 需求复述：
-  1. 目标指标取留出集 AUC，固定 3 个随机种子取平均，阈值 0.003。
-  2. 每个快照附改动说明，作为规格里“来自需求文档的约束”一条。
-  3. 四周内达不到判据就停止扩大投入。
-- 承接范围：接受第 1、2 条。第 3 条暂不接受：产品指试点开始后四周，算法的预算从搜索开始计算，两者相差约一周；建议从搜索开始计算，试点期另设两周观察。
-- 截止时间：2026-11-17。
+## In short
+The researcher has to decide where the code that the optimizer writes runs: in Docker on gpu-01, in a sandbox on gpu-01, or on the campus cluster.
+
+## Background
+Project task #2000 is at “Design experiment”. A model writes the candidates, so they must run where they can read neither the eval set nor any credentials. The number of candidates that run at a time, and with it the budget, depends on where that is. gpu-01 has 16 GiB of memory; Docker Desktop is installed there and was never started. A smoke run takes 20 candidates of about 6 minutes each.
+
+## Options not listed
+- A system account of its own for the candidates: decision #2110 allows no new accounts on gpu-01.
+
+## Where the constraints come from
+- No new system accounts on gpu-01: the researcher decided it in #2110.
+- “No Docker, no cluster” stood in an earlier charter, #1995. The coordinator of Algorithm had supposed it, and the researcher never confirmed it. It does not count here.
+
+## Recommendation
+Option A. A container keeps the candidates apart most reliably, and with two at a time the smoke run is done in an hour. It needs no new account, so #2110 stands. It spends nothing at the model service, so the daily cap in #2060 is not touched.
+
+## Work already done for one option
+A task session of Infrastructure wrote two Dockerfiles for option A, about 3 hours. No image was built.
+
+## If nothing is decided
+The experiment spec cannot name its environment, and #2000 stays at “Design experiment” from 2026-11-09 on.
+
+## References
+- [Memory and disk of gpu-01](https://example.feishu.cn/wiki/wikExampleMachine)
+- [Rules of the campus cluster](https://example.feishu.cn/wiki/wikExampleCluster)
+- Project task #1995
 ```
 
-## 工程 +1 → 质量 +1：需求包（跨序列，请质量出正式分）
+## Decision package that asks for an approval: Alg-coordinator to the researcher
 
-正式分只由质量序列在冻结的 Eval Set 上跑出。正式实验流程走到第 9 步“正式运行”时，工程 +1 发跨序列的需求包请质量序列打分；实验方自己跑的开发分只写进输入材料。
+The researcher approves the documents or does not, so `options` is `[]`, and `signs` says what they approve. It went into the queue once #2000 had come to the step “Sign off”. When they approve, the scribe confirms that step by this decision. When they do not, it stays at “To decide”: Alg-coordinator changes what they asked for and runs `docs.py revise` on the same two files.
 
-```markdown
-# 需求包：工程 → 质量：第 2 轮搜索结果的正式分
-
-- 包类型：需求包
-- 版本：第 1 版（2026-11-24）
-- 关系：跨序列
-- 发出方：工程 +1（RnD-p1）
-- 接收方：质量 +1
-- 关联工作项：#2105（跨序列需求）
-- 所属研究任务：#2000
-- 需要接收方做的事：决定是否承接
-- 回复期限：2026-11-26 前确认接单（跨序列需求最近 3 条接单都在一天内）
-- 上下文范围：可以按事实依据继续检索
-- 业务产物写入范围：只读
-- 过程材料写入范围：.solo-lab/packages/drafts/quality/
-
-## 认知层
-正式实验 #2000 走到第 9 步“正式运行”。工程序列第 2 轮搜索试了 12 个变体，开发集上最好的是节点 #142。请质量序列在冻结的正式集上给它出正式分；算法序列拿这个分数对照签过字的阈值写结论。
-
-## 目标
-1. 在评测集 v1 的正式集上重评节点 #142，固定 5 个随机种子取平均。
-2. 交付每次打分的运行 ID 和打分记录。
-
-## 验收标准
-1. 正式分是 5 个种子的平均，每个种子有运行 ID。
-2. 打分用评测协议 v1 的脚本，脚本和正式集的版本写在打分记录里。
-
-## 方法
-由接收方决定。
-
-## 资源和期限
-- 资源上限：10 GPU 小时。
-- 期限：接单后 2026-11-28 前交打分记录。
-- 资源由谁出：研究任务 #2000 的总预算。
-
-## 继承的决策
-- 规格 v2 和评测集 v1 已在第 5 步签字冻结（决策 #2040）。
-- 正式集每一轮只跑一次：这一轮只评节点 #142。
-
-## 输入材料
-- 节点 #142 的快照和配置（链接），接单当天给到。
-- 第 2 轮 12 个变体的开发分和运行 ID（链接），包括失败的 3 个。
-
-## 交付要求
-- 交付时间或触发条件：打分完成后。
-- 交付包必须包含：正式分、5 次打分的运行 ID、打分记录。
-- 证据要求：打分记录写明评测集和脚本的版本。
-- 接单确认：要。
-
-## 事实依据
-研究任务 #2000；规格 v2；评测协议 v1；第 2 轮运行记录（链接）。
-
+```json
+{
+  "kind": "decision",
+  "title": "Sign off the experiment spec, the eval protocol and the budget of the code optimizer",
+  "from": "Alg-coordinator",
+  "source_task": 2000,
+  "raised_by": null,
+  "channel": "queue",
+  "urgency": "today",
+  "wanted_by": "2026-11-18",
+  "reversible": false,
+  "criteria": [1, 4],
+  "undo_cost": {"usd": 120, "hours": 60},
+  "default": "wait",
+  "executor": "Alg-coordinator",
+  "researcher_action": null,
+  "options": [],
+  "frozen": [
+    "Spending: any run that calls a paid model or uses up the budget of #2000"
+  ],
+  "supersedes": [],
+  "affected": [2000],
+  "signs": ["sign_off"],
+  "cites": [2120],
+  "cites_from": {"task": 2000, "sequence": null, "keyword": null},
+  "decided_text": null
+}
 ```
 
-## 算法 +1 → 研究员：决策包（决策队列）
-
-选“移进评测协议”要研究员亲手把切分脚本加进 `protected_paths`，所以包头“执行方”写“研究员”，要他做的写在“研究员要做的事”；他选了“不移，只加检查”，书记员确认“决定”时加 `--executor Alg-p1`。“回退”一节和“待签版本”只在选了“移进评测协议”时用上：两份新版本和回退一起批（批一次），回滚、换上新版本以后书记员快进，“冻结签字”填 #2120，不另写签字的决策包。
-
 ```markdown
-# 决策包：要不要把时间切分移进评测协议
+## In short
+The researcher has to approve version 2 of the experiment spec, version 1 of the eval protocol with eval set v1, and a total budget of 400 GPU hours for project task #2000.
 
-- 包类型：决策包
-- 版本：第 1 版（2026-11-27）
-- 渠道：决策队列
-- 紧急程度：今天
-- 所属研究任务：#2000
-- 发出方：算法 +1（Alg-p1）
-- 接收方：研究员
-- 关联工作项：#2120（决策）
-- 来源工作项：#2110
-- 取代的决策：无
-- 需要接收方做的事：拍板
-- 执行方：研究员
-- 研究员要做的事：选“移进评测协议”的，把切分脚本 `repo/data/split.py` 加进 `protected_paths`：把 `.solo-lab/task.json` 复制到项目目录以外改好，运行 `init --task <改好的文件> --apply`
-- 可逆性：不可逆（判据 4）
-- 撤销成本：约 120 美元、10 小时（照评测协议 v1 重跑第 2 轮的正式分）
-- 默认动作：等研究员
-- 回复期限：2026-11-29
-- 上下文范围：只读本包；需要细节时按事实依据查
+## Background
+The experiment asks whether the code optimizer raises the AUC on the held-out set by at least 0.003, what the recommendation team reached by hand in a quarter. The baseline ran three times, with a standard deviation of 0.0004, so the threshold is more than seven times the noise. The coordinator of Quality checked the threshold and asked for five seeds instead of three; the experiment spec has five now. Generated code runs in Docker on gpu-01, as decided in #2120.
 
-## 认知层
-质量序列发现时间切分在可改范围内，提升有一部分来自数据泄漏。要请研究员决定，是否把时间切分移进评测协议，并发布评测协议 v2 和规格 v3。
+## Options not listed
+None.
 
-## 背景
-质量序列在冻结的正式集上出的正式分是提升约 0.0015（跨序列需求 #2105），实验方报的开发分是 0.004。差距来自时间切分边界被往后挪了一天：时间切分属于评测协议，却在可改范围内。
+## Where the constraints come from
+- 400 GPU hours: the estimate in the charter of #2000, which the researcher gave on 2026-10-19.
+- The official set is run once a round: the eval protocol, section 3. The Quality team wrote it, and the researcher has not confirmed it before.
 
-## 已有的决定和结论
-范围：研究任务 #2000；定下来的决定和有结论的研究任务共 2 条（2026-11-27 查）。清单只用来看有哪些，依据看卡片和原文。
+## Recommendation
+Approve. The threshold is clear of the noise, and the budget covers three rounds of search and one official run of each. The environment is the one the researcher chose in #2120.
 
-- #2060  决策  已执行  2026-11-22  决策包（Infra-p1）：实验平台调用模型服务的每日花费上限  →  每天 50 美元，超了自动停
-- #2040  决策  已执行  2026-11-05  决策包（Alg-p1）：假设和阈值签字  →  批准：假设、阈值、评测协议 v1、规格 v2、总预算 400 GPU 小时
+## Work already done for one option
+The three runs of the baseline, 12 GPU hours. No candidate was run.
 
-### #2040 决策包（Alg-p1）：假设和阈值签字（已执行；2026-11-05 研究员定）
+## If nothing is decided
+Nothing is built and nothing is run. #2000 stays at “Sign off”.
 
-要定的事：请研究员签字，冻结假设、阈值、评测协议 v1、规格 v2 和总预算。
-
-背景：需求文档和评测集 v1 已经定稿。基线重复 3 次，标准差 0.0004；阈值定在提升 0.002 以上，是标准差的 5 倍。正式集每一轮只跑一次，开发集不限。
-
-决定：批准：假设、阈值、评测协议 v1、规格 v2、总预算 400 GPU 小时
-
-选项：定的是“批准”；没选的有“退回”。
-原文：https://example.feishu.cn/wiki/wikExample2040
-
-## 选项
-| 选项 | 做法 | 代价 | 风险 | 不可逆的动作 |
-| --- | --- | --- | --- | --- |
-| 移进评测协议 | 发布评测协议 v2 和规格 v3，切分脚本加进只读路径 | 已有 260 个快照的结果要按 v3 重评，约 120 GPU 小时 | 预算剩余 20 GPU 小时，要追加 | 无 |
-| 不移，只加检查 | 规格 v2 不变，质量序列每次复评时检查切分边界 | 几乎不花算力 | 检查漏一次，结论就会被高估 | 无 |
-
-## 没有列入的选项
-回到第 4 步“方案完善”重建评测集：评测集 v1 本身没有问题，泄漏出在切分脚本能改，重建只会多花时间。
-
-## 约束的出处
-“正式集每一轮只跑一次”出自评测协议 v1，第 5 步签字时研究员确认过（决策 #2040）。“已有快照都按新规格重评”是算法 +1 的判断，研究员没有确认过。
-
-## 建议
-移进评测协议。约束放进运行环境，比靠人每次检查可靠。重评要追加的预算另写一份决策包。
-
-## 已发生的偏向性工作
-质量 +1 已经起草评测协议 v2，约 2 小时；还没有按规格 v3 重评任何快照。
-
-## 冻结的动作
-- 按规格 v3 草案的切分重评已有的快照
-
-## 不决定的后果
-之后的结论都可能被同样的泄漏高估，产品序列无法据此决定试点。
-
-## 待签版本
-规格 v3 草案（链接）；评测协议 v2 草案（链接，质量 +1 起草）。规格和评测协议在第 5 步签字时已经冻结，这两版和回退一起批：批准后书记员照“回退”一节把研究任务 #2000 退到“方案完善”，换上这两版，规格版本填 v3，再快进，“冻结签字”填这条决策，重新冻结。评测集不变，仍是 v1。
-
-## 回退
-- 退到：方案完善
-- 为什么：时间切分要移进评测协议，规格从 v2 换成 v3、评测协议从 v1 换成 v2，这两样在第 5 步签字时冻结了
-- 不重做的步骤：无
-
-## 决定
-- 决定内容：
-- 理由：
-- 在哪里定的：
-- 受影响的工作项：
-
-## 事实依据
-跨序列需求 #2105 的交付包（正式分和打分记录）；跨序列需求 #2110；规格 v3 草案；评测协议 v2 草案。
-
-```
-
-## 产品 +1 → 研究员：决策包（研究员主动发起）
-
-研究员在产品 +1 的会话里谈定了停止条件的计时起点。产品 +1 写成决策包，自己上传，请书记员登记、接着确认“决定”这一步，再告诉路由。执行方是产品 +1 自己：书记员把决定内容发给它，它照决定改完需求文档里的停止条件，马上请书记员归档。
-
-```markdown
-# 决策包：停止条件从搜索开始计时
-
-- 包类型：决策包
-- 版本：第 1 版（2026-11-03）
-- 渠道：研究员主动发起
-- 紧急程度：可延后
-- 发出方：产品 +1（Product-p1）
-- 接收方：研究员
-- 关联工作项：#2125（决策）
-- 来源工作项：#2030
-- 需要接收方做的事：确认记录无误
-- 执行方：Product-p1
-- 研究员要做的事：无
-- 可逆性：可逆
-- 默认动作：无
-- 回复期限：无
-- 上下文范围：只读本包；需要细节时按事实依据查
-
-## 认知层
-已经定了：停止条件的“四周”从搜索开始计时，试点期另设两周观察。
-
-## 背景
-算法 +1 接单时指出，产品写的“四周”指试点开始后，算法的预算从搜索开始计算，两者相差约一周。
-
-## 已有的决定和结论
-无（范围：名称或内容里有“停止条件”的；2026-11-03 查，还没有定下来的决定和有结论的研究任务）
-
-## 选项
-| 选项 | 做法 | 代价 | 风险 | 不可逆的动作 |
-| --- | --- | --- | --- | --- |
-| 从搜索开始计时 | 四周从搜索开始，试点期另设两周 | 试点观察期变短 | 两周可能看不出工程师是否主动使用 | 无 |
-| 从试点开始计时 | 四周从试点开始 | 算法预算要多覆盖约一周 | 超出已签的 300 GPU 小时 | 无 |
-
-## 没有列入的选项
-无。
-
-## 约束的出处
-300 GPU 小时是第 5 步签字时研究员批准的总预算（决策 #2040）。
-
-## 建议
-从搜索开始计时。
-
-## 已发生的偏向性工作
-无。
-
-## 冻结的动作
-无。
-
-## 不决定的后果
-无。
-
-## 待签版本
-无。
-
-## 回退
-无。
-
-## 决定
-- 决定内容：停止条件的“四周”从搜索开始计时，试点期另设两周观察。
-- 理由：已签的 GPU 预算按搜索期算，改成从试点开始会超预算。
-- 在哪里定的：Product-p1 的会话，2026-11-03
-- 受影响的工作项：#2030（跨序列需求，接单可以继续）、#2001（需求文档要同步改停止条件）
-
-## 事实依据
-跨序列需求 #2030 的承接范围；需求文档 v1。
-
-```
-
-## 基础设施 +1 → 研究员：决策包（定了以后要研究员亲手做的事）
-
-搭实验平台要一个模型服务的 API key。账号和付费方式都在研究员名下，基础设施 +1 不替他建 key，也不碰付费设置：每天花多少由研究员定，建 key、设上限、把 key 填进平台要研究员亲手做，选哪个上限都一样：包头“执行方”写“研究员”，要他做的写在“研究员要做的事”。（只有一部分选项要研究员亲手做的包，包头也写“研究员”；研究员选了不用他动手的选项，书记员确认“决定”时加 `--executor Infra-p1`，把执行方改成会话。）登记以后，基础设施 +1 交路由时写明研究任务 #2000 的部署卡在这条决策上，路由记进 #2000 的状态包。研究员选了每天 30 美元，书记员当即确认“决定”这一步，决定内容写“每天上限 30 美元”，决策到“待执行”，`query queue` 照样列着它。“冻结的动作”里的“花钱”，hook 不拦，靠各会话照规则办。研究员弄好以后在入口会话说一声，入口把他的原话交给路由，路由请书记员归档 #2130。书记员先在评论里记下“研究员建好 API key，每天上限设成 30 美元，key 填进了 gpu-01 上实验平台的配置”，附上他的原话，再归档。归档以后，基础设施 +1 接着部署，路由改状态包。
-
-```markdown
-# 决策包：实验平台调用模型服务的每日花费上限
-
-- 包类型：决策包
-- 版本：第 1 版（2026-11-20）
-- 渠道：决策队列
-- 紧急程度：今天
-- 所属研究任务：#2000
-- 发出方：基础设施 +1（Infra-p1）
-- 接收方：研究员
-- 关联工作项：#2130（决策）
-- 需要接收方做的事：拍板
-- 执行方：研究员
-- 研究员要做的事：用自己的账号在模型服务的控制台建一个 API key，照定下的金额设好每天的花费上限，再把 key 填进 gpu-01 上实验平台的配置
-- 可逆性：不可逆（判据 1）
-- 撤销成本：约 100 美元、0 小时（上限设错的那一天最多多花 100 美元）
-- 默认动作：等研究员
-- 回复期限：无
-- 上下文范围：只读本包；需要细节时按事实依据查
-
-## 认知层
-研究任务 #2000 第 7 步“代码评审与部署”要搭好实验平台，第 8 步要跑一次冒烟。平台调用模型服务要一个 API key，现在还没有。要请研究员决定每天的花费上限：30 美元还是 100 美元。选哪个，都要研究员亲手建 key、设上限、把 key 填进平台。
-
-## 背景
-冒烟跑 20 个候选，约花 8 美元。第 9 步“正式运行”每轮约 60 美元。账号和付费方式都在研究员名下，上限只能在控制台里设。
-
-## 已有的决定和结论
-无（范围：名称或内容里有“花费上限”的；2026-11-20 查，还没有定下来的决定和有结论的研究任务）
-
-## 选项
-| 选项 | 做法 | 代价 | 风险 | 不可逆的动作 |
-| --- | --- | --- | --- | --- |
-| 每天 30 美元 | 控制台里把每天的上限设成 30 美元 | 正式运行一轮要分两天跑完 | 无 | 花钱：模型服务每天最多 30 美元 |
-| 每天 100 美元 | 控制台里把每天的上限设成 100 美元 | 一天最多花 100 美元 | 某一轮跑飞了，当天就花满 100 美元 | 花钱：模型服务每天最多 100 美元 |
-
-## 没有列入的选项
-不设上限：一轮跑飞就可能把账号余额花光，基础设施不建议。
-
-## 约束的出处
-冒烟约 8 美元、正式运行每轮约 60 美元，是基础设施 +1 按模型服务的价目表估的，研究员没有确认过。
-
-## 建议
-每天 30 美元。冒烟只要约 8 美元；正式运行开跑前再看要不要调高，到时另写一份决策包。
-
-## 已发生的偏向性工作
-无。
-
-## 冻结的动作
-- 花钱：调用模型服务的付费接口
-
-## 不决定的后果
-平台调不了模型服务，冒烟跑不起来，研究任务 #2000 停在第 7 步。
-
-## 待签版本
-无。
-
-## 回退
-无。
-
-## 决定
-- 决定内容：
-- 理由：
-- 在哪里定的：
-- 受影响的工作项：
-
-## 事实依据
-冒烟运行 smoke-0001 的启动报错（缺 API key）；模型服务的价目表。
-
-```
-
-## 基础设施 +1 → 研究员：决策包（不可逆：选项要做的不可逆的动作和冻结的动作）
-
-研究任务 #2000 第 7 步“代码评审与部署”要搭实验平台，候选代码要在隔离环境里跑。三种隔离方式里，本机 Docker 要启动 Docker Desktop，是不可逆事项清单里的“特权应用”；CAMPUS-HPC 要把作业送到集群，是“对外发送”。选项表的“不可逆的动作”一列照实写，所以这条决策写不可逆，默认动作写“等研究员”，一直等研究员定。登记以后，“冻结的动作”进本地决策状态，所有池会话每轮看到一行冻结提示：研究员定下以前，谁都不启动 Docker、不构建镜像；hook 不拦这些命令，靠各会话照规则办。研究员选了本机 Docker，书记员确认“决定”时加 `--option '本机 Docker'`（选项名带空格要加引号），把选的选项记进回执和评论，并通知执行方 Infra-p1；它照决定启动 Docker、构建镜像，办完请书记员归档。
-
-```markdown
-# 决策包：实验平台用什么隔离候选代码
-
-- 包类型：决策包
-- 版本：第 1 版（2026-11-21）
-- 渠道：决策队列
-- 紧急程度：今天
-- 所属研究任务：#2000
-- 发出方：基础设施 +1（Infra-p1）
-- 接收方：研究员
-- 关联工作项：#2140（决策）
-- 需要接收方做的事：拍板
-- 执行方：Infra-p1
-- 研究员要做的事：无
-- 可逆性：不可逆（判据 2、3）
-- 默认动作：等研究员
-- 回复期限：2026-11-22
-- 上下文范围：只读本包；需要细节时按事实依据查
-
-## 认知层
-研究任务 #2000 第 7 步“代码评审与部署”要搭实验平台。候选代码由模型生成，要在隔离环境里跑，防它读写评测集和凭据。要请研究员决定隔离方式：本机 Docker 容器、同账号沙箱，还是送到 CAMPUS-HPC 集群上跑。
-
-## 背景
-gpu-01 内存 16 GiB，Docker Desktop 装好了，还没有启动过。研究员有 CAMPUS-HPC 的访问权限，到 12 月 31 日。冒烟要跑 20 个候选，每个约 6 分钟。
-
-## 已有的决定和结论
-无（范围：基础设施序列；2026-11-21 查，还没有定下来的决定和有结论的研究任务）
-
-## 选项
-| 选项 | 做法 | 代价 | 风险 | 不可逆的动作 |
-| --- | --- | --- | --- | --- |
-| 本机 Docker | 启动 Docker Desktop，候选代码在容器里跑，只挂载工作目录 | 第一次启动要装特权组件 | 内存紧，最多并行 2 个候选 | 特权应用：Docker |
-| 同账号沙箱 | 用 sandbox-exec 限定候选代码能读写的路径 | 沙箱规则要逐条调 | 规则漏一条，候选代码就能读到评测集 | 无 |
-| CAMPUS-HPC | 作业打包后用 scp 送到集群，用 ssh 提交 | 每次传输约 10 分钟 | 作业占研究员的集群额度 | 对外发送：scp、ssh 到 CAMPUS-HPC |
-
-## 没有列入的选项
-另建一个系统账号跑候选代码：要用 sysadminctl 新建账号，研究员说过不在 gpu-01 上加账号。
-
-## 约束的出处
-“不上 Docker，不上 CAMPUS-HPC”原来写在算法 +1 的探索任务单里，是算法 +1 自己定的，研究员没有确认过，这里不再当约束。“gpu-01 不加系统账号”是研究员 11-15 在入口会话里说的，还没有写成决策。
-
-## 建议
-本机 Docker。隔离最可靠，冒烟两天内跑得完；内存不够时再另写决策包谈 CAMPUS-HPC。
-
-## 已发生的偏向性工作
-基础设施 +0 照本机 Docker 写好了两个镜像的 Dockerfile，约 3 小时，还没有构建。
-
-## 冻结的动作
-- 特权应用：Docker
-- `docker build`
-- 照某个选项改实验平台的计量和内存闸
-
-## 不决定的后果
-实验平台搭不起来，研究任务 #2000 停在第 7 步。
-
-## 待签版本
-无。
-
-## 回退
-无。
-
-## 决定
-- 决定内容：
-- 理由：
-- 在哪里定的：
-- 受影响的工作项：
-
-## 事实依据
-gpu-01 的资源清单；CAMPUS-HPC 的账号说明；算法 +1 的探索任务单 #1995。
-
-```
-
-## 工程 +1 → 研究员：决策包（可逆：登记即执行）
-
-工程和质量对运行记录的目录结构谈不拢，工程 +1 写成决策包请研究员定。两个选项都不碰不可逆事项清单，目录以后还能改，所以可逆；评测协议要求按轮次找，建议站得住，不是要研究员在两个说得通的方向里挑，所以包头“默认动作”写“按轮次分目录”。书记员登记时接着确认“决定”，决定内容写成“登记即执行：按轮次分目录：runs/rnd/<轮次>/<变体>/”，不建飞书任务；执行方 RnD-p1 照这个选项办完，请书记员归档。入口在路由转来的那一轮告诉研究员已经执行了哪个选项、撤销成本约 1 小时，想推翻说一声。他说要按变体分：路由请书记员把它回滚到“待决定”，再按“按变体分目录”确认“决定”，RnD-p1 照新选项重新整理目录。
-
-```markdown
-# 决策包：运行记录按轮次还是按变体分目录
-
-- 包类型：决策包
-- 版本：第 1 版（2026-11-26）
-- 渠道：决策队列
-- 紧急程度：本周
-- 所属研究任务：#2000
-- 发出方：工程 +1（RnD-p1）
-- 接收方：研究员
-- 关联工作项：#2150（决策）
-- 需要接收方做的事：拍板
-- 执行方：RnD-p1
-- 研究员要做的事：无
-- 可逆性：可逆
-- 撤销成本：约 0 美元、1 小时（把已有的运行记录换一种目录重新整理）
-- 默认动作：按轮次分目录
-- 回复期限：无
-- 上下文范围：只读本包；需要细节时按事实依据查
-
-## 认知层
-工程和质量对运行记录的目录结构谈不拢：工程要按轮次分目录，质量要按变体分目录。要请研究员定一种，两个序列照着写运行记录。
-
-## 背景
-运行记录现在都堆在 runs/rnd/ 下，没有分目录。第 2 轮有 12 个变体，第 3 轮下周开跑。质量序列复评时要找同一个变体在各轮的记录；工程序列续跑时要找同一轮的全部变体。
-
-## 已有的决定和结论
-无（范围：名称或内容里有“运行记录”的；2026-11-26 查，还没有定下来的决定和有结论的研究任务）
-
-## 选项
-| 选项 | 做法 | 代价 | 风险 | 不可逆的动作 |
-| --- | --- | --- | --- | --- |
-| 按轮次分目录 | runs/rnd/<轮次>/<变体>/ | 质量复评时要跨目录找同一个变体 | 无 | 无 |
-| 按变体分目录 | runs/rnd/<变体>/<轮次>/ | 工程续跑时要跨目录找同一轮 | 续跑脚本要改 | 无 |
-
-## 没有列入的选项
-两种目录都建、用软链接互指：两份目录要一起维护，工程和质量都不同意。
-
-## 约束的出处
-“打分记录要能按轮次找到”出自评测协议 v1 第 3 节，第 5 步签字时研究员确认过（决策 #2040）。
-
-## 建议
-按轮次分目录：评测协议要求按轮次找，续跑脚本也不用改；质量复评时用一个查找脚本跨目录找同一个变体。
-
-## 已发生的偏向性工作
-工程 +0 已经按轮次整理好第 2 轮的 12 个变体，约 1 小时。
-
-## 冻结的动作
-- `python3 tools/relayout_runs.py`
-- 把已有的运行记录挪到新的目录结构下
-
-## 不决定的后果
-第 3 轮的运行记录会接着堆在 runs/rnd/ 下，以后要再整理一次。
-
-## 待签版本
-无。
-
-## 回退
-无。
-
-## 决定
-- 决定内容：
-- 理由：
-- 在哪里定的：
-- 受影响的工作项：
-
-## 事实依据
-评测协议 v1 第 3 节；第 2 轮运行记录（链接）。
-
-```
-
-## 算法 +1 → 研究员：决策包（研究任务回退，正式运行不重做）
-
-研究任务 #2000 走到“报告撰写”时，质量 +1 发现评测协议 v1 第 3 节有一句写错了，打分脚本照的是对的那一种。评测协议签字时冻结了，换成 v2 要回退：算法 +1 写决策包，“回退”一节写明退到“方案完善”、为什么，再一步一行列出不重做的步骤；正式运行不重做，那一行写明原来那次运行的运行 ID 和它用的改动之前的版本。评测协议 v2 附在“待签版本”里和回退一起批（批一次）。研究员批准以后，书记员运行 `workitem.py rollback 2000 --to 方案完善 --reason '评测协议换成 v2' --decision 2160`：一条命令退到“方案完善”，“回退依据”写上这条决策的主文档链接，只清空“冻结签字”和快进点“报告撰写”那一步的必填字段，代码编写到正式运行原来填的都留着，研究任务上多一条评论写退到哪一步、哪几步不重做、快进点。算法 +1 请书记员把“评测协议”换成 v2，再请它运行 `workitem.py forward 2000 --by Alg-p1`：确认“方案完善”，“冻结签字”填 #2160，代码编写到正式运行照原来填的逐步确认，任务回到“报告撰写”。
-
-```markdown
-# 决策包：评测协议换成 v2，正式运行不重跑
-
-- 包类型：决策包
-- 版本：第 1 版（2026-12-17）
-- 渠道：决策队列
-- 紧急程度：今天
-- 所属研究任务：#2000
-- 发出方：算法 +1（Alg-p1）
-- 接收方：研究员
-- 关联工作项：#2160（决策）
-- 来源工作项：无
-- 取代的决策：无
-- 需要接收方做的事：拍板
-- 执行方：Alg-p1
-- 研究员要做的事：无
-- 可逆性：不可逆（判据 4）
-- 默认动作：等研究员
-- 回复期限：2026-12-18
-- 上下文范围：只读本包；需要细节时按事实依据查
-
-## 认知层
-请研究员批准把研究任务 #2000 退到“方案完善”，换上评测协议 v2，再重新冻结；代码、部署、冒烟和正式运行都不重做。
-
-## 背景
-质量 +1 写报告的依据时发现，评测协议 v1 第 3 节把“同分按提交先后排”写成了“同分按分数排”，打分脚本照的是前一种。评测协议签字时冻结了，改一句也要回退。v2 只改这一句，打分脚本、评测集和规格都不变，第 3 轮正式运行的分数照样算数。
-
-## 已有的决定和结论
-无（范围：名称或内容里有“评测协议 v2”的；2026-12-17 查，还没有定下来的决定和有结论的研究任务）
-
-## 选项
-| 选项 | 做法 | 代价 | 风险 | 不可逆的动作 |
-| --- | --- | --- | --- | --- |
-| 回退换 v2 | 退到“方案完善”换上评测协议 v2，重新冻结；“回退”一节列的步骤不重做 | 约半天，不花算力 | 无 | 付费运行的条件：评测协议换成 v2 |
-| 不换 | 报告里注明 v1 第 3 节那一句写错了，照 v1 写结论 | 无 | 读报告的人照 v1 的字面理解同分怎么排 | 无 |
-
-## 没有列入的选项
-另开一条研究任务照 v2 重跑：v2 不改打分，重跑约 120 美元、10 小时，换不来新信息。
-
-## 约束的出处
-“评测协议签字以后改一句也要回退”出自组织规则，研究员 2026-12-17 定。
-
-## 建议
-回退换 v2。打分没变，正式运行和它之前的三步都不用重做，重新冻结以后从“报告撰写”接着做。
-
-## 已发生的偏向性工作
-质量 +1 已经写好评测协议 v2，约半小时。
-
-## 冻结的动作
-- 确认研究任务 #2000 的“报告撰写”
-
-## 不决定的后果
-报告照 v1 的字面写，读的人会以为同分按分数排。
-
-## 待签版本
-评测协议 v2（链接，质量 +1 起草）：只改第 3 节一句，签的是研究任务 #2000 第 5 步“签字冻结”的重新冻结，和回退一起批。批准后书记员照“回退”一节把研究任务 #2000 退到“方案完善”，换上 v2，再快进：走到“签字冻结”时把这条决策填进“冻结签字”，不另写签字的决策包。成功标准、评测集版本、规格（v2）和总预算不变。
-
-## 回退
-- 退到：方案完善
-- 为什么：评测协议要从 v1 换成 v2，它在第 5 步签字时冻结了
-- 不重做的步骤：
-  - 代码编写
-  - 代码评审与部署
-  - 测试与回归验证
-  - 正式运行：运行 ID run-0005,run-0006；改动之前的评测集版本 evalset-v1、评测协议 v1、规格版本 v2
-
-## 决定
-- 决定内容：
-- 理由：
-- 在哪里定的：
-- 受影响的工作项：
-
-## 事实依据
-评测协议 v1 第 3 节和 v2 的对照；打分脚本 `repo/eval/score.py`；第 3 轮正式运行记录（链接）。
-
+## References
+- [Experiment spec, version 2](https://example.feishu.cn/wiki/wikExampleSpec)
+- [Eval protocol, version 1](https://example.feishu.cn/wiki/wikExampleProtocol)
+- Runs base-0001, base-0002 and base-0003
+- Project task #2000
 ```

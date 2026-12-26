@@ -1,89 +1,91 @@
-# 路由决策表
+# The routing table
 
-这张表由路由（项目管理 +0）用：入口把研究员的话记成文件（原话加转述）交来，各序列把包和进展交来，路由逐条往下判，命中就停；判断不了就问入口，不猜。路由的质量更多取决于输入是否规范：包名带作者的会话名、工作项有来源字段，这两条约束比路由提示词写得多巧更重要。
+The router (PMO task session) goes by this table. The entry gives it the words of the researcher in a file, the sessions send it packages and progress. Go down row by row and stop at the first that fits. What you cannot place, ask the entry about; do not guess. The table is what `orgspec.py show routing` prints.
 
-| 行 | 收到什么 | 判据 | 动作 | 谁来判 |
-| --- | --- | --- | --- | --- |
-| R1 | 带工作项 ID 或会话名的信息 | ID 存在，工作项未关闭 | 把原话转给负责会话接着做，只加抬头；该序列的 +1 正被研究员直接用着的，留言给它。要在工作项上留痕的，请书记员加评论 | 脚本 |
-| R2 | 没带 ID 的补充信息 | 按工作项名称、字段和状态包只匹配到一项进行中的工作 | 同 R1，并在转发时写明匹配依据 | 路由 |
-| R3 | 没带 ID 的补充信息 | 匹配到多项，或一项也没有 | 路由问入口一次，入口问研究员；不猜 | 脚本或路由 |
-| R4 | 新任务 | 无 | 告诉入口；研究员拍板后，路由转给对应序列的 +1，由它开研究任务或发需求包 | 路由 |
-| R5 | 需要人拍板的事 | 无 | 要拍板的那个 +1 写成决策包，自己上传，请书记员建决策工作项：默认动作写了选项的登记时就照它执行，其余停在“待决定”；路由都转告入口 | 路由；交来的决策包由脚本识别 |
-| R6 | 研究员当面定下的事 | 决策包的渠道是“研究员主动发起”，“决定”一节写了决定内容 | 决策包由谈的那个 +1 自己上传，请书记员建决策工作项、填决定内容、确认“决定”这一步，再告诉路由；路由通知受影响工作项的负责会话 | 脚本 |
-| R7 | 各序列交来的包 | 按包类型和关系 | 跨序列的需求包由路由查重、请书记员登记；决策包登记后转告入口；别的照包的流向，不经路由 | 脚本 |
-
-## 脚本怎么判
-
-`route.py classify --text`：
-
-- 找工作项 ID（`#` 后面的数字，或九到十二位的长数字）和会话名（如 `Alg-p0-02`、`Alg-p0-2101`；+0 的工作名里带工作项 ID）。
-- 有 ID 的，读账本：存在且未关闭，命中 R1，输出负责会话，和这个序列是否开着聚焦会话；不存在或已关闭，输出 R3。已验收、归档、已终止的工作项算已关闭。
-- 只有会话名的，命中 R1，输出这个会话的角色。
-- 都没有的，输出 `needs_router`，候选是 R2 到 R5。脚本不按关键词猜“新任务”或“要拍板”，这些交给模型判断。
-
-`route.py classify --draft`：先跑包检查，通不过就退回作者；然后按包类型和关系判 R5、R6、R7，输出步骤，和文档传好以后该谁接手（`next_hop`）。发出方是入口的包、承接方是项目管理 +1 的跨序列需求包，输出的是经路由的步骤，见下面的表。入口写的和交给入口的跨序列交付包也经路由：决策表里没有这一行，`row` 为空，照输出的 `steps` 做。
-
-会话名大小写都认（`alg-p1-02` 就是 `Alg-p1-02`）。+0 的会话名分两种：后面是三位以上数字的（`Alg-p0-2101`）是工作名，带着工作项 ID，脚本按工作项判；会话池里的池位名是两位序号（`Alg-p0-01`），只当会话名。R1 的输出还带 `pool`：负责会话的桌面会话 ID、忙闲，以及研究员是不是正在用它。
-
-## 交来的包怎么转
-
-| 交来的包 | 行 | 下一跳 | 步骤 |
+| No. | What comes in | How to tell | What to do |
 | --- | --- | --- | --- |
-| 跨序列的需求包 | R7 | 路由 | 发起方 +1 自己上传（`docs.py upload`），把草稿路径交给路由。路由对照账本查重复和冲突，请书记员登记（“提出”这一步随登记确认，工作项停在“待接单”），把工作项 ID 回给发起方，由它写回文档（`docs.py relink`）、直接委托承接方 +1。承接方是项目管理 +1 的，发起方不发委托，登记以后由路由转给入口，入口的答复经路由转回 |
-| 入口自己写的包：给运营 +1 的需求包，组织规则变更的决策包 | R7、R5 或 R6 | 路由 | 入口自己上传，把草稿路径交给路由，不找书记员。路由请书记员登记（需求包先查重复和冲突），拿到工作项 ID 后回给入口：渠道是决策队列的决策包用【需拍板 #ID】，别的用【通知 #ID】，入口用 `docs.py relink` 写回文档。需求包登记以后由路由给承接方 +1 发【委托 #ID】，入口不发委托，承接方的答复和交付都回到路由。渠道是研究员主动发起的决策包，路由请书记员登记后接着确认“决定”这一步。执行方是入口的决策，入口照决定办完，请路由安排归档，不直接找书记员 |
-| 跨序列的交付包 | 无 | 无 | 不经过入口和路由：承接方自己上传交付包，请书记员填“交付包”字段、确认“执行”这一步，工作项到“待验收”，再直接交付给发起方 +1。入口写的和交给入口的例外，见下一行 |
-| 入口写的、交给入口的跨序列交付包 | 无 | 路由 | 入口写的（它承接的需求）：入口自己上传，把草稿路径用【通知 #ID】交给路由，不找书记员；路由请书记员运行 `workitem.py reply` 填“交付包”字段、确认“执行”这一步（登记请求写“由 <入口的会话名> 提出”），再用【通知 #ID】把交付转给发起方 +1。交给入口的（入口发起的需求）：承接方自己上传，请书记员填“交付包”字段、确认“执行”这一步，拿到【登记回执】后给路由发【交付 #ID】，路由用【通知 #ID】转给入口，承接方不直接发给入口 |
-| 决策包，渠道是决策队列 | R5 | 路由 | 作者自己上传，请书记员登记，默认动作写了选项的登记即执行（登记时接着确认“决定”，执行方照办），其余停在“待决定”；再用【需拍板 #ID】告诉路由，路由转告入口；转到入口的那一轮在状态里提一次，写上执行方和要研究员亲手做的事（“插队”的可以在收尾里问研究员一次），登记即执行的写执行了哪个选项、撤销成本和怎么推翻，不问研究员；研究员主动来谈时连同其余等研究员的决策列出，登记即执行的不列。研究员定了就确认“决定”，到“待执行”，书记员通知执行方；执行方是研究员的，研究员说做完了才归档；执行方是会话的，它照决定执行完马上请书记员归档。研究员要推翻登记即执行的，路由请书记员回滚到“待决定”，再按他选的确认“决定” |
-| 决策包，渠道是研究员主动发起 | R6 | 路由 | 谈的那个 +1 自己上传，请书记员登记，接着确认“决定”这一步，填决定内容，书记员通知执行方；它再告诉路由，路由通知受影响的会话 |
-| 下发关系的包 | 无 | 无 | 序列内的包不经过入口和路由，退回作者。下发的需求由 +1 交给 +0，承接的 +0 先交方案，+1 确认以后才执行 |
+| R1 | Information with a work item ID or a session name | The ID exists and the work item is not closed | Pass the words as they are to the session responsible, which goes on with them, adding only a heading; when the coordinator of that team is in use by the researcher, leave it a message. When a trace is needed on the work item, ask the scribe to add a comment to it |
+| R2 | Additional information without an ID | The name of exactly one work item under way says the same thing. When the names do not settle it, the status blocks do | As in R1, and state in the message on what basis it was matched |
+| R3 | Additional information without an ID | Several work items match, or none does | The router asks the entry once, and the entry asks the researcher; no guessing |
+| R4 | A new task | None | Pass it to Product-coordinator, or to the coordinator the researcher named. That coordinator talks it over with the researcher, sorts it and opens the task. Do not ask the entry whose it is. A weekly report or other material for outside goes to Comms-coordinator, who opens a general task for it |
+| R5 | Something a person has to settle | None | The coordinator that needs it settled writes a Decision package, uploads it itself and asks the scribe to create the decision work item: one whose default action names an option is carried out by it as it is registered, and the others stay at “To decide”; the router tells the entry of all of them |
+| R6 | What the researcher settled face to face | The channel of the Decision package is “Started by the researcher”, and it has the decision text | The coordinator that talked uploads the Decision package itself, asks the scribe to create the decision work item, fill in the decision text and confirm the node “Decide”, and then tells the router; the router notifies the sessions responsible for the affected work items |
+| R7 | A package a team hands in | By the kind of package and the relation | For a cross-team Request package the router searches for duplicates and asks the scribe to register it; a Decision package is passed on to the entry once it is registered; everything else goes the way of its package, not through the router |
 
-跨序列需求接下来怎么走：
+The script `route.py classify` places R1, R6 and R7, the decision packages of R5, and of R3 the work items that do not exist or are closed. The rest is for you to judge.
 
-- 接单：承接方 +1 自己给书记员发登记请求（确认节点：#<ID>，由 <承接方 +1 的会话名> 提出），写上需求复述、承接范围和截止时间，书记员确认“接单”这一步时填进去，工作项到“执行中”；承接方再把这三项直接告诉发起方。交付包由承接方自己上传，再请书记员填“交付包”字段。承接范围可以写得比请求窄。
-- 不接：承接方请书记员回滚到“提出”并写原因，工作项回到发出方手里，状态是“已退回”。发出方改完需求包，再请书记员确认“提出”，就是新一轮。
-- 验收：发起方 +1 验收通过，请书记员确认“验收”这一步；不通过，请书记员回滚到“执行”并写原因，交付包字段会清空，承接方改好后重新交。
-- 请质量序列出正式分、请运营序列出材料，走的都是这条路。
-- 这些往来都在两个 +1 之间，入口和路由不转手。书记员在跨序列需求上每写一次，回执另发一份给路由；路由维护 `.solo-lab/packages/drafts/pmo/跨序列协调记录.md`，往来里出现改范围、改标准、改冻结项的内容，两边说法对不上，或者过了期限没有动静，才报给入口。入口要看进展，跑 `python3.12 -I .claude/solo-lab/bin/route.py cross`（不带参数列出最近有往来的各条，带工作项 ID 列出这一条的全部往来）。
-- 承接方是项目管理 +1 的（比如运营要新的账本查询）：登记后由路由用【通知 #ID】转给入口，入口的答复也经路由转回，发起方不直接给入口发委托。入口不找书记员，接单和退回的登记请求由路由替它发（写“由 <入口的会话名> 提出”）；书记员确认或退回以后，输出里印着路由发给发起方的【通知】，路由照原文发。入口的交付包也交给路由，由路由请书记员填字段、转给发起方，见上面的表。
+## How the script judges
 
-## 会话池里的两句话
+`route.py classify --text`:
 
-这几件事不进路由决策表，照下面办：
+- It looks for a work item ID (the digits after `#`, or a long number of nine to twelve digits) and for a session name (such as `Alg-coordinator`), and for the name of a task session, such as `Alg-google-auth`, which stands for the work item it was given for.
+- With an ID it reads the ledger. When the work item exists and is not closed, it is R1, and the output names the session responsible and says whether a focus session of that team is open. When it does not exist or is closed, it is R3. “Delivery accepted”, “Archived” and terminated work items count as closed.
+- With only a session name it is R1, and the output has the role of that session.
+- With neither it prints `needs_router`, and the candidates are R2 to R5. The script does not guess from words whether something is a new task or has to be decided: that is for you to judge.
 
-- 研究员说“补位”或“再开一个 …”：这一轮可以开会话。新会话在侧栏里嵌在开它的会话下面：路由和书记员由入口开，其余序列的 +0 由那个序列的 +1 开；+0 不开会话。研究员要在开它的那个会话里说；开好马上 `pool.py expect` 预登记。研究员没这么说时记补位请求（`pool.py refill`），开这个角色的会话提一张启动卡，研究员点一下才开；研究员来谈时，入口把它跟在决策清单后面列出，补位请求不算决策。
-- 研究员说“恢复”（重启或睡眠以后）：入口运行 `pool.py show --recover`，把清单交给路由，路由照清单发消息；清单里写着登记写到一半的，路由请书记员用 `workitem.py register <草稿> --resume` 补完；文档没传完的，请作者重跑 `docs.py upload`，传了还没登记的，请作者把登记请求再发一次；简版决策照清单里的命令请作者补。
-- 研究员在网页上终止了一批工作项以后（比如研究任务改了思路，下面的需求包不做了）：入口运行 `pool.py show --prune`，它对照账本列出认领表里已经归档或终止的工作项；核对清单后加 `--apply` 移出。账本读不到时它不写。归档的工作项书记员归档时已经移出，不用另跑。
-- 补位请求不要了：`pool.py refill <角色> --count 0` 撤回这个角色的补位请求，入口的清单里不再列它。
-- “研究员在用”的标记解除了、那个会话的收件箱里还有没读的留言：标记在它空闲满 30 分钟，或者研究员到别的会话说话而它正空着时解除，任何一个池会话开始新一轮时 hook 都会查。`pool.py show` 里“待叫起：…”一行列着这样的会话。hook 在路由的下一轮提示它，路由给那个会话发一条【通知】，请它处理收件箱里的留言，留言不用重发；入口或某个 +1 收到这句提示时，给路由发一条【通知】，请路由叫起它。
-- 补位请求怎么办成：某个会话运行 `pool.py refill <角色>` 以后，开这个角色的会话（+0 归本序列 +1 开）在同一轮提一张启动卡。`pool.py show` 的“补位请求”一行写着启动卡在哪个会话里；向研究员列补位请求时给那个会话的链接，他点进去点一下卡片，会话就开出来。写着“还没有提启动卡”的，给开这个角色的会话发【通知】请它提。
-- 研究员待办：会话请研究员动一下手、又没有选项要挑的事，由提出的会话用 `todo.py add` 建成飞书项目里的工作项，配一条指给他的飞书任务，不经路由和书记员。`ledger.py query queue` 在决策队列后面列出等他做的，研究员来谈时入口跟在决策清单后面列出，不算决策。他说做完了或不用做了，入口运行 `todo.py done <编号或工作项 ID> --note '<他的原话>'`：脚本把原话记成评论、两边一起标完成，并给提出的会话留言。他只在飞书任务里打了勾的，入口运行 `todo.py sync` 对账。`pool.py show` 里只剩还没写上飞书的几条。
-- 等研究员在网页上终止或删除的工作项（建错的、不做了的，书记员归档不了），也是一条普通的研究员待办：所属工作项写它的 ID，事项写“在网页上终止 #<ID>”。他终止完，在飞书任务里打勾或者说一声，照上一条了结；认领表里它的条目用下面的 `pool.py show --prune` 清。
-- 研究员批注：交给研究员定的决策包和研究任务单，给的是主文档的飞书链接。他说批完了，入口运行 `lark-cli drive +list-comments --url <主文档链接> --solved-status all --as user`，把每条批注连同它挂的原文（返回里的 `quote`）写成文件，交路由转给作者；作者改好下一版，自己用 `docs.py revise` 原位修订。批注只是讨论的一种方式，不跟踪哪条处理了没有。
+`route.py classify --draft`: checks the two files of the draft first, and one that does not pass goes back to its author. Then it judges R5, R6 or R7 by the kind of package and the relation, and prints the steps and who takes over once the document is up (`next_hop`). For a package whose sender is the entry, and for a cross-team request package that PMO-coordinator is to take on, it prints the steps through the router, see the table below. The cross-team deliveries that the entry wrote or that are for the entry go through the router too: the routing table has no such row, `row` is empty, follow the `steps` in the output.
 
-## 导师的话和对外材料不进路由决策表
+Session names are taken in upper or lower case (`alg-02` is `Alg-02`). A task session is called after its task (`Alg-google-auth`), and the script judges by the work item that name was given for; its seat (`Alg-01`) is taken as a session only. The output of R1 also has `pool`: the desktop session ID of the session responsible, whether it is busy or idle, and whether the researcher is using it right now.
 
-- 导师的话：入口照研究员的话那样记成文件交来，第一行写“说话人：导师”，不登记成工作项。项目里开了运营 +1 的，路由先不分流，给运营 +1 发【委托】（不带工作项 ID，写明“导师意见对照”和文件路径）；运营把对照挂在最相关的那条研究任务下面，用【交付】交回链接，路由把原话和对照的链接照 R1 转给对照里列的相关工作项的负责会话，再用【通知】告诉入口。空间里还没有研究任务的，对照先存在本地，路由看到研究任务的登记回执时提醒运营挂上去。没开运营 +1 的，不写对照，照 R1 到 R3 把原话转给相关的 +1。做法见 `../SKILL.md` 的“导师的话”一节。
-- 要对外材料：研究员说“出本周周报”这类话，入口写给运营 +1 的跨序列需求包、自己上传，交路由登记和转交。不设定时任务，研究员说了才写。
+## Where a package goes
 
-## 路由怎么按状态包匹配
+| Package | Row | Next hop | Steps |
+| --- | --- | --- | --- |
+| A cross-team request package | R7 | The router | The coordinator that raises it uploads it itself (`docs.py upload`) and gives the router the path of the draft. The router looks through the ledger for duplicates and conflicts, asks the scribe to register it (the step “Raise” is confirmed with the registration, and the work item stands at “To pick up”), and gives the work item ID back to the one that raised it, which writes it back into the document (`docs.py relink`) and assigns it directly to the coordinator that is to take it on. When PMO-coordinator is to take it on, the one that raised it assigns nothing; the router passes it to the entry after the registration, and the answer of the entry comes back through the router |
+| A package the entry wrote itself: the decision package for a change of the rules of the organisation | R5 or R6 | The router | The entry uploads it itself and gives the router the path of the draft; it does not go to the scribe. The router asks the scribe to register it and once it has the work item ID gives it back to the entry: with 【Decision needed #ID】 for a decision package whose channel is Decision queue, with 【Notice #ID】 for any other. The entry writes it back into the document with `docs.py relink`. For a decision package whose channel is Started by the researcher, the router asks the scribe to confirm the step “Decide” right after the registration. A decision the entry carries out: the entry does what was decided and asks the router to have it archived, and does not go to the scribe directly |
+| A cross-team delivery | None | None | It does not go through the entry and the router: the one that took the request on uploads the delivery itself, asks the scribe to fill in the field “Delivery doc” and to confirm the step “Do the work”, which brings the work item to “To accept”, then delivers it directly to the coordinator that raised the request. For the exception, what the entry wrote or what is for the entry, see the next row |
+| A cross-team delivery that the entry wrote or that is for the entry | None | The router | Written by the entry (for a request it took on): the entry uploads it itself and gives the router the path of the draft with 【Notice #ID】; it does not go to the scribe. The router asks the scribe to run `workitem.py reply`, which fills in the field “Delivery doc” and confirms the step “Do the work” (the registration request says “by <session name of the entry>”), then passes the delivery on to the coordinator that raised the request with 【Notice #ID】. For the entry (for a request it raised): the one that took it on uploads it itself, asks the scribe to fill in the field “Delivery doc” and to confirm the step “Do the work”, and once it has the 【Registration receipt】 sends the router a 【Delivery #ID】, which the router passes on to the entry with 【Notice #ID】; the one that took it on does not send it to the entry directly |
+| A decision package whose channel is Decision queue | R5 | The router | The author uploads it itself and asks the scribe to register it. One whose default action names an option is carried out as it is registered (“Decide” is confirmed right after the registration, and whoever is to carry it out does so); the others stand at “To decide”. Then the author tells the router with 【Decision needed #ID】, and the router tells the entry. In the turn in which it reaches the entry, the entry mentions it once in the status, with who carries it out and what the researcher has to do by hand (for “Jump the queue” it may ask the researcher once at the end of the turn). For one that was carried out as it was registered it says which option, the cost to undo and how to overturn it, and does not ask the researcher. When the researcher comes themselves, it is listed with the other decisions that wait for them; one carried out as it was registered is not. Once the researcher has decided, “Decide” is confirmed, it goes to “To carry out”, and the scribe notifies whoever carries it out. When the researcher carries it out, it is archived only when they say that it is done; when a session does, it carries it out and has the scribe archive it at once. When the researcher wants to overturn one that was carried out as it was registered, the router asks the scribe to overturn it (`overturn`), it goes back to “To decide”, and “Decide” is confirmed again with what they picked |
+| A decision package whose channel is Started by the researcher | R6 | The router | The coordinator they talked with uploads it itself, asks the scribe to register it, then to confirm the step “Decide” and fill in the decision text, and the scribe notifies whoever carries it out; then it tells the router, and the router notifies the sessions concerned |
+| A package of the relation Assigned | None | None | A package inside a team does not go through the entry and the router: send it back to the author. An assigned request goes from the coordinator to the task session. The task session that takes it on hands in a plan first, and carries it out only once the coordinator has agreed |
 
-1. `ledger.py query open`（必要时加 `--sequence`，或查 `cross`、`tasks`）列出进行中的工作项和它们的名称。
-2. 对候选逐个 `ledger.py get <ID>` 看字段（发出方、负责会话、来源工作项、所属研究任务等），`ledger.py status <ID>` 读主文档的状态包。
-3. 原话里提到的会话、角色、工作项、决策、文档、数据集、版本或节点，和某一项的名称、字段或状态包对得上的，记为匹配。
-4. 只匹配到一项：R2，依据写清对上的是哪一条。匹配到多项或一项也没有：R3，问入口一次，写原话的前 30 个字和拿不准的地方。不要因为“最像”就选一个。
+How a cross-team request goes on from there:
 
-## 例子
+- Taking it on: the coordinator that takes it on sends the scribe a registration request itself (Confirm the step: #<ID>, by <session name of the coordinator that takes it on>), with one line when it takes the request on under a condition, takes only part of it, or found something wrong in it, and without a word otherwise. The work item goes to “In progress”. Then it tells the one that raised it directly and copies the line into that message. It uploads the delivery itself, then asks the scribe to fill in the field “Delivery doc”.
+- Not taking it on: it asks the scribe to roll it back to “Raise”, with the reason. The work item is back with its sender, in the state “Returned”. When the sender has changed the request package it asks the scribe to confirm “Raise” again, and that is a new round.
+- Accepting: when the delivery passes, the coordinator that raised the request asks the scribe to confirm the step “Accept delivery”. When it does not, it asks the scribe to roll it back to “Do the work”, with the reason; the field of the delivery is emptied, and the one that took the request on corrects the delivery and hands it in again.
+- Asking the Quality team for official scores and the Comms team for material goes this way too.
+- All of this is between the two coordinators and does not pass through the hands of the entry or the router. Each time the scribe writes on a cross-team request, the router gets a copy of the receipt. The router keeps `.solo-lab/packages/drafts/pmo/cross-team-record.md`, and tells the entry only when the exchange touches the scope, the criteria or a frozen item, when the two accounts do not agree, or when the deadline has passed and nothing moves. To see how they stand, the entry runs `python3.12 -I .claude/solo-lab/bin/route.py cross` (without an argument it lists those with a recent exchange, with a work item ID the whole exchange of that one).
+- When PMO-coordinator is the one to take it on (Comms wants a new query of the ledger, for example), the router passes it to the entry with 【Notice #ID】 after the registration, and the answer of the entry comes back through the router as well; the one that raised it does not assign it to the entry directly. The entry does not go to the scribe: the router sends the registration requests for taking on and for rolling back in its place (“by <session name of the entry>”). Once the scribe has confirmed it or rolled it back, the output has the 【Notice】 from the router to the one that raised it, and the router sends that word for word. A delivery of the entry goes to the router as well, which asks the scribe to fill in the field and passes it on to the one that raised the request, see the table above.
 
-这些例子也是路由测试集的种子：每条写明应当命中哪一行。真实运行时，把研究员的原话和实际路由结果追加进 `.solo-lab/org/routing-log.md`，误路由的单独标出，用来量路由准确率。
+## Things about the session pool
 
-| 研究员的原话 | 应当命中 | 理由 |
+These are not in the routing table. Do them as it says here:
+
+- The researcher says “refill” or “open another …”: sessions may be opened in this turn. In the sidebar a new session sits under the one that opened it. The router and the scribe are opened by the entry, the task sessions of any other team by the coordinator of that team; a task session opens no sessions. The researcher has to say it in the session that does the opening; pre-register with `pool.py expect` at once after opening. When the researcher did not say so, record a refill request (`pool.py refill`): the session that opens this role puts up a start card, and the session opens only when the researcher clicks it. When the researcher comes, the entry lists it after the decisions; a refill request does not count as a decision.
+- The researcher says “recover”, after a restart or after the machine slept: the entry runs `pool.py show --recover` and gives the list to the router, and the router sends the messages by the list. For a registration that the list says stopped halfway, the router asks the scribe to complete it with `workitem.py register <draft> --resume`. For a document whose upload did not finish, ask its author to run `docs.py upload` again; for one that is up but not registered, ask its author to send the registration request once more; for a quick decision, ask its author to complete it with the command in the list.
+- After the researcher terminated a number of work items on the web page (the project task went another way, for example, and the request packages under it are dropped): the entry runs `pool.py show --prune`, which holds the claims table against the ledger and lists the work items in it that are archived or terminated. Check the list, then add `--apply` to take them out. When the ledger cannot be read it writes nothing. Archived work items were taken out when the scribe archived them and need no extra run.
+- A refill request is not wanted any more: `pool.py refill <role> --count 0` takes back the refill request for this role, and the list of the entry has it no longer.
+- The mark “in use by the researcher” is lifted and messages in the inbox of that session are still unread: it is lifted once the session has been idle for 30 minutes, or when the researcher speaks in another session while it is idle, and the hook checks this whenever any session of the pool begins a turn. `pool.py show` lists such sessions in the lines "- To be woken: …". In the next turn of the router the hook says so, and the router sends that session a 【Notice】 and asks it to see to the messages in its inbox, which need not be sent again. When the entry or a coordinator gets this reminder, it sends the router a 【Notice】 and asks it to wake that session.
+- How a refill request is carried through: once a session has run `pool.py refill <role>`, the session that opens this role (a task session is opened by the coordinator of its team) puts up a start card in the same turn. The line "- Refill request: …" of `pool.py show` says in which session the start card is. When you list refill requests for the researcher, give the link of that session: they go there, click the card, and the session opens. For one that says "; no start card is up yet", send the session that opens this role a 【Notice】 and ask it to put one up.
+- A researcher to-do: what a session asks the researcher to do by hand, with no options to pick from, that session makes a work item in Feishu Project with `todo.py add`, with a Feishu task for them, not through the router and the scribe. `ledger.py query queue` lists those that wait for them below the decision queue. When the researcher comes, the entry lists them after the decisions; they do not count as decisions. When they say that it is done or not needed any more, the entry runs `todo.py done <number or work item ID> --note '<their words>'`: the script records the words as a comment, marks both sides complete, and leaves a message for the session that brought it up. When they only ticked it in Feishu tasks, the entry runs `todo.py sync` to bring the two together. In `pool.py show` there are only the few that are not on Feishu yet.
+- A work item that waits for the researcher to terminate or delete it on the web page (made by mistake, or its work was dropped; the scribe cannot archive it) is an ordinary researcher to-do as well: the work item it belongs to is that ID, and the matter says “terminate #<ID> on the web page”. Once they have terminated it, they tick it in Feishu tasks or say so, and it is settled as the item above says. Its entry in the claims table is cleared with `pool.py show --prune`, see above.
+- Comments of the researcher: a decision package or a charter for the researcher to settle is given to them as the Feishu link of the main document. When they say that they are done commenting, the entry runs `lark-cli drive +list-comments --url <link of the main document> --solved-status all --as user`, writes each comment with the text it hangs on (`quote` in what comes back) into a file, and gives it to the router for the author. The author makes the next version and revises it in place itself with `docs.py revise`. Commenting is only one way to talk about it, and nobody keeps track of which comment was dealt with.
+
+## The advisor's words and material for outside are not in the routing table
+
+- The advisor's words: the entry hands them in as a file, as it does with the words of the researcher, with “Speaker: advisor” on the first line, and they are not registered as a work item. In a project with Comms-coordinator the router does not sort them yet but sends Comms-coordinator an 【Advisor cross-reference】 (without a work item ID, with the path of the file). Comms puts the cross-reference into “Working notes” of the project task it bears on most and hands back the link with 【Delivery】. The router passes the words and the link of the cross-reference on, as in R1, to the sessions responsible for the related work items that the cross-reference lists, then tells the entry with 【Notice】. While the space has no project task, the cross-reference stays on this machine first, and the router reminds Comms to hang it there when it sees the registration receipt of a project task. Without Comms-coordinator no cross-reference is written, and the words go to the coordinators concerned by R1 to R3. How it is done is in the section “The advisor's words” of `../SKILL.md`.
+- Material for outside: when the researcher says “write this week's report” or the like in the entry, the entry hands it over to Comms-coordinator with `notify.py handoff`, and Comms-coordinator opens a general task for it. When it comes to you by R4, pass it to Comms-coordinator. Nothing runs on a schedule.
+
+## How the router places words without an ID
+
+1. `ledger.py query open` lists the work items under way with their names (add `--sequence`, or ask for `cross` or `tasks`). The restatement of the entry says which ones it is about.
+2. The name of exactly one says the same thing as the words: R2. Say which one you matched.
+3. The names do not settle it: run `ledger.py status <ID>` for each candidate. It prints the name and the link, then the status block. A session, a decision, a document, a dataset, a version or a step that the words name and that stands there counts as a match.
+4. More than one is left, or none: R3. Ask the entry once, with the first 30 characters of the words and what you are not sure of. Never pick the one that is closest.
+
+## Examples
+
+These examples are also the seed of the test set for routing: each says which row it should match.
+
+| What the researcher says | Should match | Reason |
 | --- | --- | --- |
-| “#2101 的访谈记录我补到文档里了” | R1 | 带工作项 ID，未关闭 |
-| “Alg-p1-02 那边的消融跑完了吗” | R1 | 带会话名 |
-| “规格 v2 里的种子数改成 5 个” | R2 或 R3 | 没带 ID；规格 v2 只出现在一项进行中的工作的名称、字段或状态包里才是 R2 |
-| “再开一个方向：试试用 LLM 生成特征” | R4 | 新任务；研究员拍板后交对应序列的 +1，要开研究任务的由它写研究任务单 |
-| “要不要追加 100 GPU 小时” | R5 | 超预算，研究员拍板 |
-| 聚焦会话里定下的“停止条件从搜索开始计时” | R6 | 渠道是研究员主动发起；那个 +1 自己上传、登记、确认“决定”，再告诉路由 |
-| 算法 +1 交来的跨序列需求包 | R7 | 路由查重、请书记员登记，登记以后算法 +1 直接委托承接方 +1 |
-| “导师说下周想看和人工基线的对比” | 不进表，先写导师意见对照 | 导师关于研究内容的话都这样办，只补一句信息的也一样：入口记成文件（说话人：导师）交路由，运营 +1 写导师意见对照，路由连同原话转给相关的 +1 |
-| “出本周周报” | 不进表，写需求包 | 对外材料：入口写给运营 +1 的跨序列需求包，交路由登记和转交 |
+| “I have put the interview notes of #2101 into the document” | R1 | It has a work item ID, which is not closed |
+| “Is Alg-02 through with the ablation” | R1 | It has a session name |
+| “Make it 5 seeds in spec v2” | R2 or R3 | No ID. R2 only when one work item under way has spec v2 in its name, or in its status block when the names do not settle it |
+| “Open another direction: try generating features with an LLM” | R4 | A new direction: it goes to Product-coordinator, who talks it over with the researcher and opens the task |
+| “Shall we add 100 GPU hours” | R5 | Over the budget, the researcher decides |
+| “The stop condition counts from the start of the search”, settled in a focus session | R6 | The channel is Started by the researcher; that coordinator uploads it, registers it and has “Decide” confirmed itself, then tells the router |
+| A cross-team request package that Alg-coordinator hands in | R7 | The router looks for duplicates and asks the scribe to register it; after the registration Alg-coordinator assigns it directly to the coordinator that takes it on |
+| “The advisor wants to see the comparison with the manual baseline next week” | Not in the table, an Advisor cross-reference comes first | All that the advisor says about the research goes this way, one sentence of information too: the entry writes it into a file (Speaker: advisor) for the router, Comms-coordinator writes the Advisor cross-reference, and the router passes it on with the words to the coordinators concerned |
+| “Write this week's report” | R4 | Material for outside: Comms-coordinator opens a general task for it. In the entry it is a handoff and does not come to the router |

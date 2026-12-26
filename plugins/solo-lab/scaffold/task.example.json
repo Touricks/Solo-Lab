@@ -1,10 +1,8 @@
 {
-  "_说明": "每个角色是研究员看得见的一个桌面会话（会话池）。pool 一节：p0 是每个序列开池时开几个 +0 会话，later 里的序列开池时只开 +1，不写就是运营、产品和算法：它们第一次要派活时，研究员在那个序列 +1 的会话里说一句“补位”；max_sessions 是会话总数的上限；还可以写 label，它是会话标题的前缀和侧栏分区的名字，不写就用飞书项目空间的名字。feishu 一节只有 meegle_space 必填，wiki_space 不写就用项目名，template_url 不写就用插件约定里的参考模板。",
-  "name": "示例项目",
-  "description": "面向代码的约束优化器",
+  "_note": "Each role is a desktop session the researcher can see (the session pool). It opens with the coordinator of each team, the router and the scribe; a task session is opened later, for the task that needs one. In pool, max_sessions is the limit on all sessions together. label may be written too: it is the prefix of the session titles and the name of the section in the sidebar, and when it is left out the name of the Feishu Project space is used. In feishu only meegle_space is required; without wiki_space the name of the project is used, and without template_url the reference template named in the contract of the plugin.",
+  "name": "Example project",
+  "description": "a constrained optimiser for code",
   "pool": {
-    "p0": 1,
-    "later": ["comms", "product", "alg"],
     "max_sessions": 30
   },
   "editable_paths": [
@@ -15,12 +13,11 @@
     "data/eval/**"
   ],
   "feishu": {
-    "meegle_space": "<你的飞书项目空间名>",
-    "wiki_space": "<你的知识空间名>"
+    "meegle_space": "<name of your Feishu Project space>",
+    "wiki_space": "<name of your knowledge space>"
   },
   "models": {
-    "p1": "opus",
-    "p0": "opus",
-    "pmo-p1": "fable"
+    "coordinator": "opus",
+    "task": "opus"
   }
 }

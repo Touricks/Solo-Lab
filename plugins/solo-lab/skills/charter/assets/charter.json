@@ -1,0 +1,11 @@
+{
+  "kind": "task",
+  "title": "Does retrieval of similar fixes raise the acceptance rate of the code optimizer?",
+  "short": "fix-retrieval",
+  "from": "Product-coordinator",
+  "flow": "formal",
+  "source_task": null,
+  "roster": null,
+  "skips": null,
+  "code_repo": null
+}

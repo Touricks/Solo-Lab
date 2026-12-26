@@ -1,90 +1,76 @@
-# 研究任务单模板
+# Charter template
 
-研究任务单是“研究任务”工作项的主文档，一条研究任务回答一个问题。写它的 +1 用 `docs.py upload <草稿路径>` 把全文传到知识库的“研究任务”节点下，脚本补上“状态包”和“交接记录”两节；书记员再用 `workitem.py register <草稿路径>` 照标题和开头几行建工作项。
+A charter is the main document of a Project task in the flow Formal experiment. One project task answers one question. The coordinator that writes it uploads it, and the scribe makes the project task of it.
 
-标题和开头几行是登记脚本的约定，行名和写法照模板，不改名、不挪到正文后面。
+## How to write it
 
-## 模板
+Write two files of one name in `.solo-lab/packages/drafts/<team>/`: `<draft>.md`, the text, from the template below, and `<draft>.json` beside it, what the scripts need, from the example `charter.json`. Leave out the title, the lines at the top and the sections “Status block” and “Activity log”: the script writes them.
+
+To check the two files, run `python3.12 -I .claude/solo-lab/bin/docs.py upload <draft>.md`. Without `--apply` it writes nothing. It names all that is wrong in the two files, or shows what the document will open with. With `--apply` it uploads them, and the output ends with what comes next.
+
+| Key | What to write | When there is none |
+| --- | --- | --- |
+| `kind` | `"task"` | required |
+| `title` | The name of the task, in a few words that tell it from every other one. Sessions find the task by it | required |
+| `short` | What the sessions of the task are called by, in the sidebar and on Feishu: `Quality-<short>`, `Infra-<short>`. 8 Chinese characters or 16 letters at most, no spaces | required |
+| `from` | Your session, `"Product-coordinator"` for example: the coordinator that writes this charter. The steps that are the sender's to accept are then accepted by the coordinator of your team. When the researcher proposed the task it is still you; say under “What is known” that they proposed it | required |
+| `flow` | `"formal"`. It cannot be changed after the registration | required |
+| `source_task` | The ID of the project task this one goes on from, a number | `null` |
+| `roster` | Only a task of the flow General says who does each step | `null` |
+| `skips` | Only a task of the flow General skips steps | `null` |
+| `code_repo` | Only a task of the flow General names its repository here | `null` |
+
+Leave `work_item` and `version` alone once the scripts have written them. To change a charter that is registered, change the two files and run `docs.py revise <ID> <draft>.md --note '<what changed>' --apply`. The link of the document stays the same.
+
+## Template
 
 ```markdown
-# 研究任务单：<任务名>
+## Goal
+<One paragraph: the question this task answers, why now, and who uses the answer. Name the data, the eval sets, the baselines and the versions of the code.>
 
-- 流程：正式实验
-- 发出方：<序列> +1（<会话名>）
-- 关联工作项：待建
+## Success criteria
+<What counts as success, as numbers or as conditions that can be checked, written before there is any result.>
 
-## 目标
-<一段话：这条任务要回答什么问题，为什么现在做，结果给谁用。点名涉及的数据、评测集、基线和代码版本。>
+## What is measured, and by what
+- Measured: <the method, the model or the configuration in the experiment spec>
+- Measured with: <the eval set and its version>
+- How we know the measure is right: <what the eval protocol says about scoring, the split and leaks>
 
-## 成功标准
-<做成了算什么，写成数字或可检查的条件，在出结果之前写下。>
+## Scope
+- Included:
+- Not included:
+- Stop when: <the point from which on nothing more is put into it>
 
-## 对照表
-- 被测对象：<测的是什么：规格里的哪个方法、模型或配置>
-- 尺子：<拿什么量：评测集和它的版本>
-- 判尺子的办法：<怎么判这把尺子量得准：评测协议里的打分、切分和防泄漏的规定>
+## Resources
+- First estimate of the budget: <a number and its unit, 200 GPU hours for example>
+- Result expected by: <run `python3.12 -I .claude/solo-lab/bin/ledger.py took project_task` first: it shows how long the project tasks of this project took. A deadline from outside goes under “Risks and open questions”; do not count back from it>
+- When it runs over: <who calls a halt; more budget is for the researcher to decide>
+- Execution environment: <“the researcher has yet to confirm it”, or what was decided and the ID of the decision, “Docker on this machine (decision #2140)” for example>
+- Computing: <the same: yet to be confirmed, or the ID of the decision>
 
-## 范围
-- 包含：
-- 不做：
-- 停止条件：<到什么程度就不再追加投入>
+## What is known
+<Where the code, the data, the scoring scripts and the published numbers are that the researcher knows of, and what was tried before. Only the place and a few words on each.>
 
-## 资源上限
-- 总预算初值：<数字和单位，比如 200 GPU 小时>
-- 期限：<预计哪天有结果。先运行 `python3.12 -I .claude/solo-lab/bin/ledger.py took 研究任务` 看本项目以前的研究任务实际用了多久；外部硬期限写进“风险和未决事项”，不拿它倒推>
-- 超出时：<谁叫停；追加预算要研究员决定>
-- 执行环境：<待研究员确认；或者写定下它的决策 ID，比如“本机 Docker（决策 #2140）”>
-- 计算资源：<待研究员确认；或者写定下它的决策 ID>
+## Lessons checked
+<Run `python3.12 -I .claude/solo-lab/bin/docs.py lesson show` for the lessons of your team, then `docs.py lesson show --index` for those of the others. One line for each that applies: its number, whether you go by it, and why not if you do not. None if none applies.>
 
-## 已知的上下文
-<研究员已经知道的代码库、数据、评测脚本和公开数字在哪里，以前试过什么。只写位置和一句说明。>
-
-## 经验库核对
-<先运行 `python3.12 -I .claude/solo-lab/bin/docs.py lesson show` 读本序列的经验库，再用 `docs.py lesson show --index` 找别的序列的。每条相关的经验写一行：编号、照默认期望做还是偏离、偏离的理由；没有相关的写“无”>
-
-## 风险和未决事项
-<可能让这条任务做不成的事；研究员还没定的事写“待定”，注明谁在什么时候定。>
+## Risks and open questions
+<What could make this task fail. What the researcher has not decided yet: “open”, with who settles it and when.>
 ```
 
-## 标题和开头几行
+Keep every section, and write None where there is nothing to say. Where the researcher has no answer yet, write “open” and do not fill in one for them.
 
-| 行 | 写法 | 脚本拿它做什么 |
-| --- | --- | --- |
-| 标题 | `# 研究任务单：<任务名>` | 冒号后面的任务名成为工作项名称；主文档标题是“工作项 <工作项 ID>｜研究任务单：<任务名>” |
-| 流程 | `正式实验` 或 `探索`，只写一个。模板里先写着 `正式实验`，走探索流程的改成 `探索` | 新建工作项时选流程；空间里没有这个流程名，登记会停下 |
-| 发出方 | `<序列> +1（<会话名>）`，比如 `产品 +1（Product-p1）`：写这份任务单的 +1。研究员提出的任务也写这个 +1，在“已知的上下文”里写明“研究员提出” | 序列名填“发出方”字段，会话名只记在本地回执里；流程里验收方是发出方的步骤，由这个序列的 +1 推进。写 `研究员` 的认不出序列，上传和登记都会拒收 |
-| 关联工作项 | 登记前写 `待建` | 登记后换成新建的工作项 ID；这一行写了别的内容，登记会停下 |
-| 来源工作项 | 可选。接着前一条任务开的，在“关联工作项”下面加一行 `- 来源工作项：#<前一条的工作项 ID>` | 填“来源工作项”字段，`ledger.py trace` 沿它往回查 |
+## Rules
 
-这几行都要写在第一个 `## ` 标题之前，每行以 `- ` 开头，行名后面用冒号。
+- Write the goal as one paragraph and name what people will mention later: the data, the version of the eval set, the baseline, the numbers of nodes. Then somebody who reads it can tell whether a message without a work item ID belongs to this task.
+- A formal experiment answers one question that one frozen evaluation can answer. When the goal turns out to hold two questions, write two charters, with the first task in the `source_task` of the second.
+- Write the success criteria before there is any result. They go into the experiment spec at the step “Design experiment”, where the thresholds and the noise estimate are added, and are frozen once the researcher has signed at the step “Sign off”. Here stand their form and the numbers the researcher has settled.
+- A baseline is not reproduced in a project task of its own. That is work for one agent: a task session does it and puts the score, the run ID and the version of the scoring script into its delivery doc. When the baseline was reproduced before, the step “Gather context” cites that delivery doc. When it was not, it is mostly handed out at that step, as a same-team request of this task. Write the success criteria relative to the baseline; its run ID and the version of the eval set go into the experiment spec.
+- The budget here is a first estimate. The total budget is settled and frozen at the step “Sign off”. The field “Total budget” takes a number alone, so its unit stands here and in the experiment spec.
+- The execution environment (this machine, Docker, a cluster) and the computing settle the conditions a paid run depends on. That is criterion 4 of the irreversible actions, and past the threshold it is irreversible. As long as nobody decided it, the coordinator that will use it writes a decision package. Do not narrow it for the researcher here, with “not on the cluster” for example.
+- “What is measured, and by what” ties the goal to three documents: what is measured to the experiment spec, what it is measured with to the eval set, and how we know that the measure is right to the eval protocol. They are mostly not written yet: write the question each has to answer.
+- “What is known” has only where things are that the researcher knows of. To go through the literature and earlier results is the work of the step “Gather context”.
 
-登记前逐行核对一遍：
+## Before you hand it in
 
-- 尖括号里的占位都换成了实际内容，标题里的任务名也是。
-- “流程”只写了一个，而且就是要走的那个：流程是新建工作项时选定的。
-- “发出方”以七个序列的名字之一开头、括号里是会话名；不写 `研究员`。
-
-## 正文怎么填
-
-- 正文各节用 `## ` 标题。“目标”一节必须有：上传时脚本拿它当状态包的简介，路由靠简介判断一条没带工作项 ID 的信息归不归这条任务。所以目标写成一段话，把会被人提到的名字写进去，比如数据集、评测集版本、基线、节点编号。
-- 其余各节没有内容写“无”，研究员答不上来的写“待定”，不替他编。
-- 一条正式实验只回答一个能被一次冻结的评测回答的问题。写目标时发现有两个问题，拆成两份研究任务单，后一条用“来源工作项”指向前一条。
-- 成功标准在出结果之前写下。正式实验流程第 4 步完成时要填“成功标准”字段，填的就是这一节；第 5 步研究员签字以后，它随签字冻结。具体的阈值和波动估计也在第 4 步写进规格，这里写判据的形式和研究员已经确定的数字。
-- 要比基线的，不为复现另开研究任务：复现是单 agent 的活，由 +0 做，分数、运行 ID 和评测脚本版本写在它的交付包里。以前复现过的，第 2 步“资料收集”引用那份交付包，没挂研究任务的也算；还没复现的，常见的是在这条任务的第 2 步下发，同序列需求挂在这条任务下。成功标准写成相对基线的形式，基线的运行 ID 和评测集版本第 4 步写进规格。
-- 资源上限是初值。正式实验流程的总预算在第 5 步签字时定下并冻结；探索流程的总预算在第一步就要填，是这次探索的上限。“总预算”字段只收数字，单位写在这里和规格里。
-- “执行环境”（本机、Docker、集群这类）和“计算资源”会定下付费运行所依赖的条件，属于不可逆事项的判据 4（撤销成本超过门槛的算不可逆）：写“待研究员确认”，或者写定下它的决策 ID。还没定的，由要用它的 +1 写决策包进决策队列，探索任务也一样；研究任务单里不替研究员限定，比如不写“不上集群”。登记时这两行写了具体内容却没有决策 ID，脚本会打印提示。
-- “对照表”三行把这条任务的目标对到规格、评测集和评测协议上：被测对象对应规格，尺子对应评测集，判尺子的办法对应评测协议。立项时这三样多半还没写成，写它们要回答的问题，研究员答不上来的写“待定”；第 4 步定稿规格时照它核对。正式实验缺这一节、少一行或者还留着尖括号的占位，上传、修订和登记都会被拦下。探索不用写。
-- 已知的上下文只记研究员已经知道的东西在哪里。整理文献和已有结果是正式实验流程第 2 步的事，由算法序列做。
-
-## 探索流程的写法
-
-探索流程用来找方向，不冻结、不签字、不出正式分，产出是值得验证的假设。用同一份模板，有四处不同：
-
-| 栏目 | 探索流程怎么写 |
-| --- | --- |
-| 流程 | `- 流程：探索` |
-| 目标 | 写想弄清什么。登记后第一步要填的“探索问题”取自这里 |
-| 成功标准 | 写“无：探索流程不设判据”。要下结论时另开一条正式实验，来源工作项指向这条探索 |
-| 对照表 | 不用写，整节删掉也行 |
-
-每一步必填什么以飞书空间为准，登记后用 `ledger.py next <工作项 ID>` 看。
+Hold it against the template: every section is there and none was added, each says what it has to in as few words as it can, and no hint in angle brackets is left.

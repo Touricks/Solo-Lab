@@ -1,131 +1,168 @@
-# 决策包模板（任一序列 +1 → 研究员）
+# Decision package template (the coordinator of any team to the researcher)
 
-研究员拍板的事都写成决策包，由写它的 +1 自己上传（`docs.py upload <草稿路径> --apply`），再由书记员建成决策工作项。决策定下以后要研究员亲手做的事，比如整理数据、挂 API、开 Docker，包头“执行方”写“研究员”，要他做的写在“研究员要做的事”一行。只要他动一下手、没有选项要挑的事（恢复集群连接、下载数据、连 VPN），不写决策包，用 `todo.py add` 记成研究员待办。只要他挑一下或点个头、做了能撤回的事也不写决策包，照 `brief.md` 写一份简版决策；他定了以后要留痕的，脚本会用它生成决策包。决策包有两个来源，用同一份模板：
+What the researcher has to decide, sign or approve goes into a decision package, one matter in each. The coordinator that writes it uploads it, and the scribe makes a Decision of it. Write one for whatever changes how other sessions work: another goal, other acceptance criteria, another spec, resources used, a new constraint. What changes only how your own session works needs none. Two things are written elsewhere:
 
-| 来源 | 谁写 | 工作项怎么建 | 包头的“渠道” |
-| --- | --- | --- | --- |
-| 决策队列 | 遇到超出授权的事的序列 +1 | 登记后停在“待决定”，作者用【需拍板 #ID】交给路由，路由转告入口，进决策队列；研究员定了以后，书记员确认“决定”这一步 | 决策队列 |
-| 研究员主动发起 | 研究员在某个 +1 的会话里当场定下事情时，参与对话的那个 +1 | 登记后接着确认“决定”这一步，再用【通知 #ID】告诉路由 | 研究员主动发起 |
+- They only have to pick one or to nod, and what follows can be undone: a quick decision (`brief.md`). A change of the scope, of the success criteria, of what is frozen or of the organization's rules stays a decision package.
+- They only have to do something by hand, with nothing to choose, for example connect to a cluster again, download data or sign in to a VPN: a researcher to-do (`todo.py add`).
 
-两条路确认“决定”这一步时，都要填决定内容。要记的是会改变其他会话做法的决定，比如改目标、改验收标准、改规格、动资源或者新增约束；只影响当前会话内部做法的，不用记。
+| Channel | When | After the registration |
+| --- | --- | --- |
+| Decision queue | You ran into something beyond your authority | It stays at “To decide”. Send the router 【Decision needed #ID】; the router tells the entry, and the entry the researcher |
+| Started by the researcher | The researcher decided it in your session, in a talk with you | The scribe confirms the step “Decide” with the researcher's words. Then tell the router with 【Notice #ID】 |
 
-每条决策走三步：待决定、待执行、归档（已执行）。研究员定了，书记员马上确认“决定”这一步，决策进入待执行；书记员同时通知执行方，各会话就知道选了哪个选项。包头“执行方”是会话的，书记员把决定内容发给它，它照决定执行完，马上请书记员归档，不在待执行里停留；执行方是研究员的，他在入口会话说做完了，入口把原话交给路由，路由请书记员归档。
+A decision goes from “To decide” to “To carry out” to “Archived”. Once it is decided, the scribe confirms the step “Decide” and tells the session that carries it out what was decided. That session does it and asks for the archive at once. When the researcher carries it out, they say in the entry session that it is done, and the router asks the scribe for the archive.
 
-决策待定期间，谁都不替研究员做这个决定：“冻结的动作”里写的动作，决策定下以前谁都不做；hook 不拦这些动作，靠各会话照规则办；选项中立的准备照常做。不可逆事项清单里的事，要等研究员定了、所选选项里列了它才做。用来签字的决策被退回不算定下，冻结的动作继续不做，到同一研究任务的签字决策批准为止。
+While it waits:
 
-研究任务有两处要用决策签字：正式实验流程第 5 步“签字冻结”签的假设和阈值，以及任何一次回退。回退的决策包另写“回退”一节：退到哪一步、为什么、哪几步不重做，书记员照它回滚，改完以后照它快进。用来签字的决策要写明“所属研究任务”，研究员定了以后，“签字结果”填批准或退回。书记员确认那一步或回滚之前，脚本核对这条决策已经决定、签字结果是批准、所属研究任务对得上，并且是在任务走到那一步之后决定的。两处各写一条，任务走到那一步以后再送：一条决策只过一次关。例外是批一次：回退的决策包附上改完的新版本，研究员批准，这条决策既是回退的依据，也是重新冻结的签字，快进走到签字冻结时书记员把它填进“冻结签字”，不另写签字的决策包。
+- Nobody decides it in the researcher's place, and nobody does what `frozen` lists. No hook stops these actions: every session keeps to it by itself.
+- Preparation that fits every option goes on: read code, write the parts that depend on no option, test against local stubs.
+- Whatever is on the list of irreversible actions (`.solo-lab/org/org.md`) is done only after the researcher decided on it: the option they picked names it, or, where they were only asked to approve, the documents they approved say what is done and up to what amount.
 
-包头的“关联工作项”一行原样写“待建”，后面不加别的字：它是这份包自己的工作项。书记员登记后脚本把工作项 ID 写回草稿，你再运行 `docs.py relink <工作项 ID> --apply` 写进文档。引出这份包的上游写在“来源工作项”一行。
+## How to write it
 
-## 模板
+Write two files of one name in `.solo-lab/packages/drafts/<team>/`: `<draft>.md`, the text, from the template below, and `<draft>.json` beside it, what the scripts need, from the example `decision.json`. Leave out the title, the lines at the top, the table of the options and the sections “Already settled”, “Status block” and “Activity log”: the script writes them.
+
+To check the two files, run `python3.12 -I .claude/solo-lab/bin/docs.py upload <draft>.md`. Without `--apply` it writes nothing. It names all that is wrong in the two files, or shows what the document will open with. With `--apply` it uploads them, and the output ends with what comes next.
+
+| Key | What to write | When there is none |
+| --- | --- | --- |
+| `kind` | `"decision"` | required |
+| `title` | What is to be decided, in a few words that tell this decision from every other one | required |
+| `from` | Your session, `"Alg-coordinator"` for example | required |
+| `source_task` | The ID of the project task it belongs to, a number | required |
+| `raised_by` | The ID of the work item this came out of, for example a request | `null` |
+| `channel` | `"queue"`, or `"researcher"` when they decided it in a talk with you | required |
+| `urgency` | Its place in the queue: `"jump"`, `"today"`, `"week"` or `"later"`. With `"jump"` the entry may ask the researcher as soon as it hears of it | `null`, in the channel `"researcher"` alone |
+| `wanted_by` | The day by which you would like to have it, `"2026-11-28"` for example. `ledger.py took decision` shows how long decisions took so far. Nothing happens when the day passes | `null` |
+| `reversible` | `true` or `false`, see “Can it be undone” | required |
+| `criteria` | The numbers of the criteria it meets, at least one when it is irreversible, see “Can it be undone” | `[]` |
+| `undo_cost` | What it costs to undo it or to do another option instead: `{"usd": 30, "hours": 0}`, the hours being machine time, or `"unsure"`. In the queue it is needed for whatever is reversible, and for what is irreversible by criterion 1 or 4 alone. A decision with `signs` needs none | `null` |
+| `default` | In the queue the letter of the option it goes by, or `"wait"`, see “Default action” | `null`, in the channel `"researcher"` alone |
+| `executor` | Who carries it out: `"researcher"` as soon as one of the options needs something done by their own hand; otherwise a session, mostly yours. It can be the coordinator of a team, the entry or the router. What a task session is to do, the coordinator hands on with a request | required |
+| `researcher_action` | What the researcher has to do by hand once it is decided, for example prepare data, connect an API or start Docker, and with which option | `null`, when a session carries it out |
+| `options` | The ways to do it, two or more in the queue, see “Options” | `[]`, when they are only asked to approve, or compared nothing in the talk |
+| `frozen` | What nobody does until it is decided, one entry each: a category of irreversible actions with a few words on what it is, or one sentence. Every session of the pool is shown these in each turn | `[]` |
+| `supersedes` | The IDs of the earlier decisions that no longer count once this one is decided, see “What was decided before” | `[]` |
+| `affected` | The IDs of all work items for which it changes something. The router tells their sessions by this list; whoever is missing does not hear of it | `[]` |
+| `signs` | What the researcher approves: `"sign_off"`, `"code_spec"` or both, see “Sign and approve” | `[]` |
+| `cites` | The IDs of the earlier decisions it is held against. `ledger.py settled` writes them, see “What was decided before” | `[]` |
+| `cites_from` | The range they were picked from, written by the same command | `null` |
+| `decided_text` | In the channel `"researcher"` what they decided, in their words | `null` |
+
+Leave `work_item` and `version` alone once the scripts have written them. To change a decision that is still at “To decide”, change the two files and run `docs.py revise <ID> <draft>.md --note '<what changed>' --apply`. The link of the document stays the same, and the output has the command for the scribe. Nobody tells the researcher of the change: the queue shows them the new version.
+
+## Template
 
 ```markdown
-# 决策包：<事项>
+## In short
+<One sentence: what the researcher has to decide, or what they have decided already.>
 
-- 包类型：决策包
-- 版本：第 1 版（<YYYY-MM-DD>）
-- 渠道：决策队列 / 研究员主动发起
-- 紧急程度：插队 / 今天 / 本周 / 可延后
-- 所属研究任务：#<研究任务的工作项 ID>（用来签字的必写；和哪条研究任务都无关的不写这一行）
-- 发出方：<序列> +1（会话名）
-- 接收方：研究员
-- 关联工作项：待建
-- 来源工作项：#<引出这条决策的那条工作项 ID，多半是一份需求包>（它的上游；没有上游的写“无”）
-- 取代的决策：<这条决策定下以后不再算数的旧决策，写工作项 ID，比如 #2003；没有写“无”>
-- 需要接收方做的事：拍板（决策队列）／确认记录无误（研究员主动发起）
-- 执行方：<研究员，或者执行这条决策的会话名：各序列的 +1、入口或路由，多半是发出方；只要有一个选项要研究员亲手做，就写“研究员”>
-- 研究员要做的事：<这条决策定下以后要研究员亲手做的事，比如整理数据、挂 API、维护沙箱、开 Docker、调设置；没有写“无”>
-- 可逆性：<可逆；或者不可逆，写判据号，比如“不可逆（判据 2）”>
-- 撤销成本：<约 X 美元、Y 小时：撤销这件事、或者照另一个选项重做要花的钱和机器时间；估不准写“估不准”。决策队列里可逆的，和只因判据 1 或 4 写不可逆的，必须写；别的可以不写>
-- 默认动作：<选项表第一列的一个名字，照它办；填写规则里列的五种写“等研究员”；研究员主动发起的写“无”>
-- 回复期限：<希望研究员哪天前定，写日期 YYYY-MM-DD 或“无”，只作参考。先运行 `python3.12 -I .claude/solo-lab/bin/ledger.py took 决策` 看研究员实际多久定>
-- 上下文范围：只读本包；需要细节时按事实依据查
+## Background
+<Three to five sentences, only what it takes to decide.>
 
-## 认知层
-<一句话：需要研究员决定什么；研究员主动发起的，写已经定了什么。>
+## Options not listed
+<The ways you know of and did not list, each with the reason. None if there are none.>
 
-## 背景
-<三到五句，只写做决定需要的信息，不超过 600 字。>
+## Where the constraints come from
+<For each constraint that limits the options: which document has it, who set it, and whether the researcher confirmed it. None if there are none.>
 
-## 已有的决定和结论
-<不手写：运行 `ledger.py settled`，由脚本把范围、清单和卡片写进来，做法见填写规则。>
+## Recommendation
+<Which option, and why.>
 
-## 选项
-| 选项 | 做法 | 代价 | 风险 | 不可逆的动作 |
-| --- | --- | --- | --- | --- |
+## Work already done for one option
+<What was done that favors one of the options, and what time, computing or money went into it. None if there is none.>
 
-## 没有列入的选项
-<已知但没列进选项表的做法，每个写不列的原因；没有写“无”。>
+## If nothing is decided
+<What happens then, and from when on.>
 
-## 约束的出处
-<限定选项的约束出自哪份文件、谁定的、研究员确认过没有；没有写“无”。>
+## How it was decided
+- Reason:
+- Where: <the session and the date>
 
-## 建议
-<推荐哪个选项，为什么。>
-
-## 已发生的偏向性工作
-<已经做了、偏向某个选项的工作和投入；没有写“无”。>
-
-## 冻结的动作
-<决策定下以前谁都不做的动作，一条一行：不可逆事项清单里的类别（可以带一句说明，比如“特权应用：启动 Docker Desktop”），或者一句话描述；没有写“无”。>
-
-## 不决定的后果
-
-## 待签版本
-<涉及签字时，写文档链接和版本号，签的是哪条研究任务的哪一步，以及签字后要更新的字段，比如研究任务的规格版本。>
-
-## 回退
-<不退回研究任务的写“无”。研究任务要退回已经确认的一步时，照填写规则写退到哪一步、为什么和不重做的步骤。>
-
-## 决定
-- 决定内容：
-- 理由：
-- 在哪里定的：<决策队列，或者聚焦会话的会话名和日期>
-- 受影响的工作项：<每个附工作项 ID>
-
-## 事实依据
-
+## References
+<Links and IDs only.>
 ```
 
-## 填写规则
+Keep every section, and write None where there is nothing to say. “How it was decided” is for the channel “Started by the researcher” alone: drop it in the queue, where the researcher's words go into the work item.
 
-- 决策队列来的决策包，“决定”一节先空着。研究员定了以后，决定内容由书记员写在工作项上；文档里的这一节不用回头补，以工作项为准。
-- 研究员主动发起的决策包，“选项”照模板写成选项表，列谈话里比较过的做法，“建议”写当时倾向哪一个；没比较过，两节都写“无”，不补编选项。选项写成列表或一段话的，包检查会退回。“决定”一节当场写全。
-- 决策队列来的决策包，选项写成表，至少两个，其中一个可以是“不做”。
-- 包头“研究员要做的事”写这条决策定下以后要研究员亲手做的事，比如整理数据、挂 API、维护沙箱、开 Docker、调设置。没有要研究员亲手做的，写“无”。包检查要求决策包有这一行。
-- 包头“执行方”写这条决策定下以后由谁执行：要研究员亲手做事的，写“研究员”；不用他亲手做的，写执行它的会话名，多半是发出方，比如 `Alg-p1`，只写名字、不加说明。执行方是研究员时，“研究员要做的事”不能是“无”；执行方是会话时，“研究员要做的事”写“无”。缺了“执行方”这一行，或者两行对不上，包检查会退回。
-- 执行方写会话的，只收各序列的 +1、入口和路由。写 +0 或书记员的，包检查会退回：改写负责这件事的 +1，要下级干的活由 +1 用需求包委托。
-- 只要有一个选项要研究员亲手做，包头“执行方”就写“研究员”，“研究员要做的事”写清楚做什么、是哪个选项要他做。研究员选了不用他动手的选项，书记员确认“决定”时加 `--executor <会话名>`，把执行方改成那个会话：回执和工作项上的“执行方”改成它，“研究员要做的事”记“无”，之后照执行方是会话的规矩走。要把执行方改成研究员的，写下一版，用 `docs.py revise`。
-- 执行方是研究员的，研究员定了以后它留在决策队列里，`ledger.py query queue` 把它列成“待执行”；研究员做完了，在入口会话说一声，入口把他的原话交给路由，路由请书记员归档，书记员在评论里记下他做了什么。被决策卡住的工作，交给路由时写明卡在哪一步，路由记进研究任务的状态包；决策归档以后接着做。
-- 执行方是会话的，书记员确认“决定”时把决定内容发给它；它照决定执行完，马上请书记员归档，不在待执行里停留。
-- 包头“版本”写第几版和日期，新写的包是“第 1 版（YYYY-MM-DD）”。已经登记的决策还在待决定时要改，复制主文档开头到“状态包”之前的部分，改成新草稿（主文档里没有“# 决策包：<事项>”这行标题，不用补，事项照旧；要改事项，才在第一行加上），版本号比上一版大 1，自己运行 `docs.py revise <工作项 ID> <新草稿> --note '<改了什么>' --apply` 原位换掉主文档开头（脚本最后打印了 `workitem.py update` 命令的，把它转给书记员）：文档链接不变，交接记录多一行修订说明，旧版本留在飞书文档的历史版本里，正文不留作废的选项。修订不推给研究员，他下次来谈时清单里显示新的版本号。
-- 包头“可逆性”由你按不可逆事项的判据判断：满足任一条写“不可逆”和判据号，比如“不可逆（判据 2）”；一条都不满足写“可逆”。判据：1 花钱或占用额度；2 改权限、身份或机器的系统状态；3 离开本机或组织；4 定下付费运行所依赖的实验条件（执行环境、模型和生成设置、数据划分、预算）；5 销毁或移动数据。判据 1、4 看撤销成本：撤销要花超过 20 美元，或者要重跑超过 3 小时的机器时间，才算不可逆，正好 20 美元、3 小时算可逆（门槛和冒烟的上限以 `.solo-lab/org/org.md` 为准）。不可逆事项清单是必须写不可逆的下限，清单以外的事照判据判断：任一选项的“不可逆的动作”列了清单里的类别（只归判据 1、4 的花钱、付费运行的条件两类除外，它们看撤销成本），或者这条决策用来签字（“待签版本”写了要签的版本），都写不可逆，包检查会核对。
-- 包头“撤销成本”写“约 X 美元、Y 小时”：撤销这件事、或者照另一个选项重做，要花的钱和机器时间。估之前可以跑一次冒烟拿数据（上限见 org.md，最多 15 分钟、20 美元以内）；跑完仍估不准的写“估不准”，按不可逆。决策队列里可逆的，必须写这一行，两个数都要在门槛以内；只因判据 1 或 4 写不可逆的，也必须写，数要超过门槛，或者写“估不准”；因判据 2、3、5 不可逆的，和签字的决策，可以不写。研究员主动发起的已经定了，不用写。包检查会核对。
-- 包头“默认动作”写这条决策照哪个选项办，写选项表第一列的一个名字。下面五种写“等研究员”：不可逆的；执行方是研究员或者要研究员亲手做事的；用来签字的；改范围、成功标准、冻结项或组织规则的；要研究员在几个说得通的方向里挑的。前三种包检查会核对，写了选项名的退回。后两种要看内容，脚本认不出，由你判断：可逆的包写“等研究员”，包检查照样放行，不另加一行。研究员主动发起的已经定了，写“无”。写决策包还是简版决策的分法不变：改范围、成功标准、冻结项或组织规则的写决策包；其余只要研究员挑一下的，照旧写简版决策。
-- 选项表最后一列“不可逆的动作”写这个选项要做的、不可逆事项清单里的事：先写类别，可以带一句说明，比如“特权应用：启动 Docker Desktop”，几类之间用“；”隔开；没有写“无”。清单里的类别是管理员权限、特权应用、系统和账号、权限、Docker 资源、对外发送、受保护路径、花钱、付费运行的条件，各类包括什么见 `.solo-lab/org/org.md`；九类都可以写。说明没有格式要求：hook 不看这一列，也不按它拦或放行命令。这一列让研究员看清每个选项要做哪些不可逆的事：包检查核对类别在清单里，任一选项列了类别的，包头“可逆性”必须写不可逆；只列了花钱、付费运行的条件的除外，看撤销成本。清单里的事，等研究员定了列着它的选项才做。研究员选了哪个选项，书记员确认“决定”时可以加 `--option <选项>`，把它记进回执和评论。
-- “冻结的动作”写决策待定期间谁都不做的动作，一条一行：不可逆事项清单里的类别（可以带一句说明），或者一句话描述，命令可以直接写在句子里，没有格式要求。hook 不拦这些动作，各会话照规则自己不做；Claude 项目里，这里写的每一行会出现在所有池会话每轮看到的冻结提示里。选项中立的准备照常做，比如读代码、写不依赖选项的组件、用本地桩测试。决策定下或者终止以后冻结解除；用来签字的决策被退回，冻结留到同一研究任务的签字决策批准、或者任务归档、终止为止。
-- “已发生的偏向性工作”写已经做了、偏向某个选项的工作，和已经花掉的时间、算力或钱，让研究员看到已经投入了什么。登记以后不再做偏向某个选项的事。
-- “没有列入的选项”写已知但没列进选项表的做法，每个写不列的原因；“约束的出处”写限定选项的约束出自哪份文件、谁定的、研究员确认过没有，比如探索任务单里写的“不上集群”是发出方自己定的，研究员没确认过。缺了这两节，包检查会退回。
-- 紧急程度决定在队列里的位置。路由把决策转到入口的那一轮，入口提一次，“插队”的可以当场问研究员一次；研究员主动来谈时，入口把待决定的决策和等研究员执行的决策全部列给他。
-- “默认动作”写了选项的，书记员登记时就照它确认“决定”（登记即执行），决定内容以“登记即执行：”开头，执行方照这个选项办，办完请书记员归档；入口事后告诉研究员一次，他说要推翻，就回滚到待决定，再按他选的确认，执行方照新选项办。写“等研究员”的一直等研究员定，不提醒截止。包头的“回复期限”是发出方希望的期限，只作参考，到了也不触发任何动作。
-- 背景只写做决定需要的信息，详细材料放进事实依据。它要单独拿出来也看得懂：不写“如上”“刚才说的”，不写这次决定以外的经过。以后别的决策包引这条决定时，脚本把“认知层”和“背景”原样摘过去，所以背景超过 600 字，包检查会退回。
-- “已有的决定和结论”是给研究员的上下文：以前定过什么、得出过什么结论，和这次要定的事放在一起看。这一节不手写，分两步由脚本写进来。第一步看清单：运行 `ledger.py settled`，用 `--task <研究任务 ID>`、`--sequence <序列>` 或 `--keyword <词>` 定范围，范围里每条定下来的决策和有结论的研究任务各一行。第二步挑卡片：把和这次要定的事直接有关的挑出来，最多 5 条，运行 `ledger.py settled <同样的范围> --cards <ID,ID> --into <这份草稿>`。脚本写进三样东西：范围是什么、整份清单、挑中的每条一张卡片。决策的卡片是它的“认知层”和“背景”原文、工作项上的“决定内容”、没选的选项、后来有没有被取代或回滚、主文档链接；研究任务的卡片是成功标准、评测集版本、规格版本、总预算、波动估计、结论（结论文档“结论”一节的原文）。范围里一条都没有，脚本写“无”。
-- 清单只让研究员看到范围里有哪些，不当依据。以前的决定对这次有什么影响，脚本不判断，由你写在“建议”里；“建议”里引到的决策和研究任务都要有卡片，只有清单行的，包检查会退回。卡片不够准的，去读它末尾链接的原文，不凭卡片推断原文没写的事。
-- 这条决策定下以后有旧决策不再算数的，包头“取代的决策”写旧决策的工作项 ID，几条用“、”隔开，并给每条出卡片。书记员确认“决定”时，脚本在旧决策的“决定内容”末尾记一行“（日期 被 #新 ID 取代）”，之后的清单和卡片都会标出来。没有要取代的写“无”。
-- 涉及签字的，附待签版本的链接和版本号。正式实验流程第 5 步的签字一次冻结成功标准、评测集版本、评测协议、规格（含规格版本和波动估计）和总预算，这几样的链接和版本都列在这里。回退要改冻结的几样的，改完的新版本也列在这里，和回退一起批（批一次）：研究员批准，这条决策同时是回退的依据和重新冻结的签字。退到的那一步换上这些新版本以后，书记员快进，走到签字冻结时把这条决策填进“冻结签字”，不另写签字的决策包。这里写的新版本要和回退以后换上的一致，研究员批的就是它们。
-- 研究任务要退回已经确认的一步（比如签字以后要改冻结的几样），写“回退”一节；别的决策写“无”。这一节写三行：“- 退到：<节点名>”，书记员回滚时 `--to` 照它写；“- 为什么：<一句话>”；“- 不重做的步骤：”，下面一步一行（“  - 代码编写”），列退到的那一步以后、原来的产出照样算数的步骤，从下一步起按流程的顺序连着列，都要重做的写“- 不重做的步骤：无”。退到的那一步不列，它的验收方改完再确认；“签字冻结”也不列，它要重签。
-- 列了“正式运行”的，那一行写明原来那次运行的运行 ID，和它用的改动之前的评测集版本、评测协议、规格版本，比如“  - 正式运行：运行 ID run-0005,run-0006；改动之前的评测集版本 evalset-v1、评测协议 v1、规格版本 v2”，研究员批准时看得见那次运行照的是哪一版。少了哪一样，包检查会退回。
-- 登记时脚本把“回退”一节记进回执，回滚照它做，书记员不另传参数。脚本从退到的那一步往后数，跳过签字冻结，依次数过列着的步骤，第一步没列的是快进点，从那里起重做。回滚只清空要重做的：退过签字冻结时清空“冻结签字”，再清空快进点到任务原来所在那一步的必填字段；退到的那一步和列着的各步原来填的留着。回滚把这条决策的主文档链接写进研究任务的“回退依据”，再留一条评论，写退到哪一步、哪几步不重做、快进点。`--to` 和“退到”对不上，列的步骤不连着（比如列了“代码评审与部署”、没列“代码编写”），或者列了还没做完的步骤，脚本停下，什么都不写，要另写一份决策包请研究员批准。退到的那一步改完，由它的验收方请书记员快进（`workitem.py forward`）：从现在这一步起逐步确认到快进点之前，列着的各步原来填的照样算数，不重交。
-- “受影响的工作项”要写全。路由据此通知负责这些工作项的会话；漏写的，那些会话就不知道这件事已经定了。
+## Can it be undone
 
-## 各序列常见的决策包
+It is irreversible when it meets one of these criteria:
 
-| 序列 | 常见事项 |
+1. It spends money or uses up a quota.
+2. It changes permissions, an identity or the system state of a machine.
+3. Something leaves this machine or the organization: material for the advisor or partners, a publication, data for an outside service.
+4. It settles the conditions a paid run depends on: the execution environment, the model and its generation settings, the data split, the budget.
+5. It destroys or moves data.
+
+- Criteria 1 and 4 go by what it costs to undo: it is irreversible when that is more than 20 USD, or more than 3 hours of machine time to run it again. Exactly 20 USD or 3 hours is reversible, and `"unsure"` is irreversible. To find out, you may make a smoke run first, at most 15 minutes and 20 USD. `.solo-lab/org/org.md` has the numbers that count.
+- The list of irreversible actions is the least that has to be called irreversible; whatever is not on it you judge by the criteria. An option that does something on the list makes the decision irreversible. `spend` and `paid_run_conditions` are the exception: they go by the cost.
+- What is signed or approved is irreversible.
+
+## Options
+
+- Each option is `{"key": "A", "name": "…", "approach": "…", "cost": "…", "risk": "…", "irreversible": {}}`: a letter, a name of a few words, what is done, what it costs, what may go wrong. `cost` and `risk` are `null` when there is none.
+- `irreversible` says which irreversible actions this option takes, by category, with a few words on each: `{"privileged_app": "start Docker Desktop"}`, or `{}` for none. The categories are `admin`, `privileged_app`, `system`, `permission`, `docker_resources`, `send_out`, `protected`, `spend`, `paid_run_conditions`; `.solo-lab/org/org.md` says what each covers.
+- List only ways to do it. “Do not approve” is no option: the researcher can always say so. To go on as now is a way too: say what stays as it is.
+- In the channel `"researcher"` list the ways you compared in the talk. Do not make any up afterwards.
+
+## Default action
+
+With the letter of an option nobody waits: the registration decides it by that option, the session in `executor` goes ahead, and the entry tells the researcher. They can still overturn it: then it goes back to “To decide” and waits for them. With `"wait"` it waits for the researcher from the start, however long that takes. Write `"wait"` in these five cases:
+
+- it is irreversible;
+- the researcher carries it out, or has something to do by hand;
+- they are asked to sign or approve;
+- it changes the scope, the success criteria, what is frozen or the organization's rules;
+- they have to choose between several directions that all make sense.
+
+The upload checks the first three. The last two are yours to judge, and such a decision may well be reversible.
+
+## Sign and approve
+
+| What they approve | `signs` | Who writes it, and when |
+| --- | --- | --- |
+| The experiment spec, the eval protocol with the version of its eval set, and the total budget | `["sign_off"]` | The coordinator of Algorithm, when a formal experiment is at the step “Sign off” |
+| The same and a code spec, in one go | `["sign_off", "code_spec"]` | The same |
+| A code spec | `["code_spec"]` | In the flow General the coordinator of Product, at the step “Write spec”. In a formal experiment the coordinator of Algorithm, when the code spec was written after the signature or the part they approved has changed |
+
+- They only approve or not, so `options` is `[]`, `reversible` is `false` and `default` is `"wait"`. When there are several ways to choose from, have that decided first, in a decision of its own.
+- `criteria` goes by what the documents allow you to do. For a code spec that allows nothing irreversible it is `[4]`.
+- Link what they are to approve under “References”, in the version the task has now.
+- Somebody reads a code spec before you ask: the coordinator of Algorithm in the flow General, the coordinator of Engineering in the other two. They say whether it is complete, whether it can be done and whether the cap is enough. Write under “Background” who read it, what they brought up and what became of it, and where you still disagree, what each of you says. Write there, too, what the spec leaves open and what you assumed.
+- When they do not approve, or approve only a part, the decision stays at “To decide”, and what is on hold stays on hold. Do not write another one. Change what they asked for in the documents and in the two files, and run `docs.py revise` as above: they are asked again about the same decision.
+
+## What was decided before
+
+The researcher sees next to your question what was decided before. The script writes the section “Already settled” from `cites` and `cites_from`, each time the document goes up.
+
+1. See what there is: `python3.12 -I .claude/solo-lab/bin/ledger.py settled --task <project task ID>`, or `--sequence <team>`, or `--keyword <word>`. It lists the decisions that were made and the project tasks that have a conclusion.
+2. Pick those that bear on this matter directly, five at most, and run the same command with `--cards <ID,ID> --into <draft>.json`. It writes `cites` and `cites_from`.
+
+- What they mean for this decision no script says: you do, under “Recommendation”. Refer only to those that have a card. Where a card is not precise enough, read the original by the link at its end.
+- Whatever is in `supersedes` gets a card, too. Say under “Background” which parts of the earlier decision still hold: once this one is decided, only this one counts.
+- A decision that holds for the whole project also goes into “Constraints”, once it is decided: you add it there, with the researcher's words or the link of this decision.
+
+## More rules
+
+- “Background” has only what it takes to decide, and it can be read by itself: no “as above”, nothing about how you came here. Later decisions link to it. The details go under “References”.
+- A constraint that nobody confirmed narrows the choice without the researcher knowing. “Not on the cluster” in a charter, for example, may be what its sender supposed.
+- After the registration do nothing more that favors one of the options.
+- When the researcher carries it out and picks an option that needs nothing from them, the scribe confirms the step “Decide” with `--executor <session>`, and that session goes on with it. The other way round takes a next version.
+- When it holds up other work, tell the router where that is stuck as you hand it over. The work goes on once the decision is archived.
+
+## What each team often has to have decided
+
+| Team | Matters |
 | --- | --- |
-| 产品 | 判据要改；试点要不要扩大；选题组合调整 |
-| 算法 | 假设和阈值签字（正式实验流程第 5 步）；回退；超出授权的转向 |
-| 工程 | 超预算；会影响项目排期的共享组件改动 |
-| 基础设施 | 权限策略和身份方案签字；追加配额 |
-| 质量 | 冻结以后评测协议和证据标准的变更；和别的序列的争议 |
-| 项目管理 | 账本结构、任务包模板等组织规则变更 |
-| 运营 | 发给导师和合作人的材料签字；材料模板调整 |
+| Product | A code spec of the flow General; another idea of what counts as success; whether to widen the pilot; a change in the choice of topics |
+| Algorithm | The sign-off of a formal experiment; the code spec of a formal experiment; a change of direction beyond its authority |
+| Engineering | More budget; a change of a shared component that affects the schedule of the project |
+| Infrastructure | The permission policy and the identities; more quota |
+| Quality | A change of the eval protocol or of the evidence standard after the freeze; what it cannot settle with another team |
+| PMO | A change of the organization's rules, of the ledger structure or the package templates for example |
+| Comms | Material for the advisor or for partners, before it goes out; a change of the material templates |
+
+## Before you hand it in
+
+Hold it against the template: every section is there and none was added, “Background” has three to five sentences, and no hint in angle brackets is left.

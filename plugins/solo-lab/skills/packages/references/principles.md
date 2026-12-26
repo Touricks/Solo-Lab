@@ -1,108 +1,86 @@
-# 任务包的设计原则
+# Why task packages are the way they are
 
-包的分类、流向和交接规则以插件的规则文件 `orgspec/rules.json` 为准，中文名在 `orgspec/terms.zh.json`。本文解释为什么这样分、每类包怎么写。
+The kinds of packages, where they go and the handoff rules are as the rules file of the plugin, `orgspec/rules.json`, has them, and the names as in `orgspec/terms.en.json`. This text says why they are divided like this and how each kind is written.
 
-## 内容由接收方要做的事决定
+## What the receiver has to do settles what it says
 
-| 任务包 | 方向 | 接收方要做的事 | 内容重点 | 不写 |
+| Package | Direction | What the receiver does | What it is mainly about | What not to write |
 | --- | --- | --- | --- | --- |
-| 需求包 | 本序列 +1 → +0（下发：承接方先交方案）；本序列 +1 → 其他序列 +1（跨序列） | 先交方案，确认以后执行；决定接不接、怎么接 | 目标、逐条可检查的验收标准、资源和期限、会约束对方的决策、要交付的内容；授权与边界只写给本序列的 +0 | 接收方职责内的事：不写具体方法，给其他序列不写对方内部怎么做 |
-| 交付包 | 需求包的反方向 | 决定接着做什么；；确认理解，或接收交付 | 结论先行、逐条验收对照、材料来源和运行 ID（失败的也列）、授权内已做的决定（每条带理由和撤销成本）；下发的需求交付时加状态包、机制和边界、判断的变化、待决事项；；跨序列先在接单时逐条复述需求、承接范围和冲突，交付时写偏差；；做不到时写原因和建议 | 委托范围以外的判断；原始数据的罗列 |
-| 决策包 | 任一序列 +1 → +2 | 拍板 | 背景、已有的决定和结论、选项和代价、每个选项要做的不可逆的动作、没有列入的选项、约束的出处、建议、可逆性和默认动作、冻结的动作、已发生的偏向性工作、执行方、定下以后研究员要做的事；用来签字的写明签的是哪条研究任务的哪一步；退回研究任务的写明退到哪一步、为什么、哪几步不重做 | 详细过程 |
+| Request package | coordinator → task session of the same team (assigned: the receiver hands in a plan first); coordinator → the coordinator of another team (cross-team) | Hand in a plan first and carry it out once it is agreed; decide whether to take it on, and how | The goals, acceptance criteria that can be checked one by one, the resources and the deadline, the decisions that constrain the receiver, what to deliver; the authority and its limits only for the task session of the same team | What is the receiver's own business: no exact method, and for another team not how it works inside |
+| Delivery doc | The other way round from the Request package | Decide what to do next; confirm that it is understood, or accept the delivery | The conclusion first, a check against the acceptance criteria one by one, the sources of the material and the run IDs (failed ones too), what was decided within its authority (each with the reason and the cost to undo); a delivery for an assigned request also has where things stand, the mechanism and its limits, what changed in the judgement and what is still open; a cross-team delivery says where it deviates; what could not be done comes with the reason and a suggestion | Judgements outside the scope of the assignment; a listing of raw data |
+| Decision package | The coordinator of any team → the researcher | Settle it | The background, what was decided and concluded before, the options and their costs, the irreversible actions of each option, the options not listed, where the constraints come from, the recommendation, whether it can be undone and the default action, the actions on hold until decided, the work already done for one option, who carries it out, what the researcher has to do once it is decided; one that asks for a signature says which step of which project task is signed | The detailed process |
 
-同一个发出方写给不同对象，内容不同。以产品 +1 为例：
+One sender writes different things to different receivers. Take Product-coordinator:
 
-- 给产品 +0 的需求包，关系是下发：研究问题、需求文档框架、必须覆盖的判据、授权范围。承接的 +0 要据此写方案、组织调研和起草，所以要写清做到什么程度算完成、哪些事可以自己定。
-- 给算法 +1 的需求包，关系是跨序列：需求文档里会约束规格的几条判据、成功阈值和停止条件。算法 +1 只需要知道这些约束，不需要产品序列内部的调研计划。
-- 给研究员的决策包：待签的需求文档版本、选项和建议。
+- The request package for Product task session, of the relation Assigned: the research question, the frame of the requirements doc, the criteria it has to cover, what may be decided alone. The task session that takes it on writes its plan, organises the research and drafts by it, so it has to say how far the work goes until it is done and what may be decided without asking.
+- The request package for Alg-coordinator, of the relation Cross-team: the few criteria in the requirements doc that bind the spec, the success thresholds and the stop conditions. Alg-coordinator only has to know these constraints, not the research plan inside the Product team.
+- The decision package for the researcher: the version of the requirements doc that is to be signed, the options and the recommendation.
 
-同一序列的上下两个方向也不同。产品 +1 下发给 +0 的需求包是一份约定：做什么、做到什么程度、哪些事能自己定。+0 给 +1 的交付包是一份状态：结论是什么、判断变了什么、哪些事要 +1 决定。
+Inside one team the two directions differ as well. The request package that Product-coordinator assigns to its task session is an agreement: what to do, how far, and what may be decided alone. The delivery from the task session to the coordinator is a state: what the conclusion is, what changed in the judgement, and what the coordinator has to decide.
 
-## 证据写进交付包，正式分由质量序列出
+## Evidence goes into the delivery, official scores come from the Quality team
 
-模型自查往往无效；让另一个 agent 事后审结论，又会把结论往保守的方向推。所以把关靠管住测量：Eval Set 和阈值在出结果之前定下，由研究员签字后冻结；正式分数只由质量序列在冻结的 Eval Set 上跑出；结论只对照签过字的阈值；所有运行都进账本，失败的也算。
+A model's check of its own work is often of no use, and another agent that reviews the conclusion afterwards pushes it toward the cautious side. So the gate is on the measurement: the eval set and the thresholds are settled before there are results, and frozen once the researcher has signed; official scores come only from the Quality team, on the frozen eval set; a conclusion is held only against the signed thresholds; and every run goes into the ledger, the failed ones too.
 
-落到包上：
+For the packages this means:
 
-- 没有专门交给质量序列审结论的包。要正式分，本序列 +1 发跨序列的需求包请质量 +1 出，质量 +1 在交付包里给出分数和每次打分的运行 ID。
-- 证据写进交付包的“证据和来源”一栏：材料来源、每个变体的结果和运行 ID，失败的也列。引用的分数写明是开发分还是正式分；实验方自己跑的是开发分，只用来调试。
-- 研究员签字用决策包。给研究任务签字的，包头写“所属研究任务”，“待签版本”写明签的是哪条研究任务的哪一步；书记员确认那一步之前，脚本核对这条决策已经决定、签字结果是批准、所属研究任务对得上。退回研究任务的，“回退”一节写明退到哪一步和不重做的步骤：做过、产出没变的步骤不重做，研究员批准时看得见哪些照旧算数。
+- There is no package that hands a conclusion to the Quality team for review. When official scores are needed, the coordinator of the team asks Quality-coordinator for them with a cross-team request package, and Quality-coordinator gives the scores and the run ID of each scoring in the delivery.
+- The evidence goes into the section “Evidence and sources” of the delivery: where the material comes from, and the result and the run ID of each variant, the failed ones too. A score that is cited says whether it is a development score or an official score; what the experimenting side runs itself are development scores, only for debugging.
+- The researcher signs by a decision package. Its data file says what they approve (`signs`) and for which project task (`source_task`). Before the step “Sign off” is confirmed, the script checks that this decision is made, that it was approved, and that it belongs to this task. Going back to an earlier step takes no decision, see “Going back” in `solo-lab:ledger`.
 
-## 需求包按关系决定发出方定多少
+## The relation settles how much the sender of a request settles
 
-需求包的两种关系，差别只在一个维度上：发出方替接收方定了多少。单子里已经填好的栏目越多，接收方自己要定的就越少：下发的需求包里方法空着，承接的 +0 写成方案，发出方确认以后才执行；跨序列的需求包连授权与边界也不定，由对方序列自己定。各序列只有两级：原来夹在中间、定方法和盯执行的那一级不设了，它的事落在“定方案”这一步。
+The two relations of a request package differ in one thing only: how much the sender has settled for the receiver. The more sections are filled in, the less is left for the receiver to settle. In an assigned request the method is left empty: the task session that takes it on writes it as a plan and carries it out only once the sender has agreed. A cross-team request does not settle the authority and the limits either; the other team does that itself. Each team has only two ranks: the one that used to stand between them, settled the method and watched the work is gone, and what it did falls to the step “Agree on plan”.
 
-| 发出方定下的内容 | 下发（+1 → +0） | 跨序列（+1 → 其他序列 +1） |
+| What the sender settles | Assigned (coordinator → task session) | Cross-team (coordinator → another team's coordinator) |
 | --- | --- | --- |
-| 目标、验收标准、资源和期限、继承的决策、交付要求 | 定 | 定 |
-| 授权与边界 | 定：哪些事可以自己定、哪些要上报 | 不定，由对方自己定 |
-| 本序列标准 | 定 | 不定，对方用自己的标准 |
-| 方法 | 不定：承接方写成方案，发出方确认以后才执行 | 不定 |
-| 接单确认 | 不需要：确认方案就是开工 | 需要 |
-| 工作项 | 建（同序列需求） | 建（跨序列需求） |
-| 谁可以发 | 本序列 +1 | 本序列 +1 |
+| Goals, acceptance criteria, resources and deadline, inherited decisions, what to deliver | Settled | Settled |
+| Authority and limits | Settled: what it may settle by itself, and what it has to report | Not settled, the other side settles it |
+| Standards of this team | Settled | Not settled, the other side uses its own standards |
+| Method | Not settled: the receiver writes it as a plan and carries it out only once the sender agrees | Not settled |
+| Confirming that it is taken on | Not needed: agreeing to the plan is the start of the work | Needed |
+| Work item | Created (Same-team request) | Created (Cross-team request) |
+| Who may send it | The coordinator of the team | The coordinator of the team |
 
-所以两种关系用一份模板，关系写在包头，由关系决定哪几栏要写、哪几栏只写“由接收方决定”。如果把关系做成包的类型，每多一种关系就要多出需求和交付两份模板，同一个栏目还会在几份模板里各叫一个名字，书记员没法按栏目同步字段。
+So the two relations share one template. Nobody writes down which one it is: it follows from the teams in `from` and `to`, and decides which sections are written and which are dropped. If each relation were a package of its own, every new one would take two more templates, one for the request and one for the delivery, and the same section would go by another name in each.
 
-交付包和需求包对称：委托时给了多少自主权，交付时就交代多少。两种关系都列出授权内已做的决定，每条带理由和撤销成本：序列自己定的小事不进飞书项目，由路由并进研究任务的状态包。下发关系还要交代结论为什么成立、判断变了什么、哪些事要 +1 决定，再加上和方案的出入；跨序列关系交付时写判断的变化、偏差和使用限制。
+The delivery mirrors the request: as much as was left open when the work was assigned, so much the delivery accounts for. In both relations it lists the decisions made within authority, each with its reason and its cost to undo; small things a team settles itself do not go into Feishu Project, and the router puts them into the status block of the project task. In the relation Assigned it also says why the conclusion holds, what changed in the judgement, what the coordinator has to decide, and where it departed from the plan; in the relation Cross-team, what changed in the judgement, the deviations and the limits of use.
 
-接单确认是需求包“交付要求”里的一个开关。跨序列一律要，因为对方序列可以不接，也可能按自己的标准理解需求；它不写成包，承接方 +1 把需求复述、承接范围和截止时间写进登记请求发给书记员，书记员确认跨序列需求的“接单”这一步时填进去，承接方再把这三项直接告诉发起方。下发不另做：承接的 +0 交的方案里有“对需求的理解”一节，发出方确认方案就是开工。
+Whether a request has to be taken on explicitly is a switch in the section “Delivery” of the request package (“Confirm before starting”). For a cross-team one it is always yes, because the other team may turn it down, or may read the request by its own standards. It is no package: the coordinator it goes to asks the scribe to confirm “Pick up”, with one line when there is something to say, and tells the sender. An assigned one needs nothing extra: the plan that the task session hands in has a section “How I understand the request”, and when the sender agrees to the plan, that is the start.
 
-决策包自成一类，因为研究员要的内容和需求、交付不同：只要做决定用得上的背景、选项和代价、建议，详细过程放进事实依据。
+The decision package is a kind of its own, because the researcher needs something else than a request or a delivery gives: only the background that serves the decision, the options and their cost, and a recommendation. The detailed course of things goes into the references.
 
-决策包还要写清这件事怎么收场。可逆的事按包里写的默认动作办并记下来；不可逆的事（改权限和系统、对外、销毁数据，以及撤销成本超过门槛的花钱和定下付费运行的条件）要等研究员定，要他在几个说得通的方向里挑的也一样。所以包头写“可逆性”“撤销成本”和“默认动作”，选项表写每个选项要做哪些不可逆的动作。可逆不可逆由作者按判据判断，不可逆事项清单是必须写不可逆的下限：选项里列了清单里的类别，就得写不可逆；只归判据 1、4 的花钱、付费运行的条件两类看撤销成本。一件事登记为待定决策以后，执行会话不再替研究员做这个决定：包里写“冻结的动作”，决策定下以前谁都不做；hook 不拦这些动作，命令的权限照会话自己的权限检查，守住它靠各会话照规则办（Claude 项目里，池会话每轮还看到一行冻结提示）。已经做了的偏向某个选项的工作写进“已发生的偏向性工作”，让研究员看到已经投入了什么。选项空间不全、约束没经过研究员，都会让决定在送来之前就偏了，所以还要写“没有列入的选项”和“约束的出处”。
+A decision package also says how the matter ends. What can be undone goes by the default action and is recorded. What cannot be undone waits for the researcher: a change of permissions or of the system, something that leaves the organization, data that is destroyed, and money or the conditions of a paid run where undoing them costs more than the threshold. So does a choice between several directions that all make sense. That is why the data file has `reversible`, `undo_cost` and `default` for the whole decision, and `irreversible` for each option. The author judges by the criteria whether it can be undone. The list of irreversible actions is the least that has to be called irreversible, and only what falls under criteria 1 and 4 alone goes by what it costs to undo. The upload holds these keys against each other. That a decision changes the scope, or leaves the researcher several directions to choose from, no script can tell: there it is up to the author to let it wait.
 
-## 三层结构
+Once a matter waits for the researcher, no session decides it in their place: `frozen` says what nobody does until then. No hook stops these actions, and what a command may do is up to the session's own permission check, so it is every session that has to keep to it (each session of the pool sees a line on what is on hold in every turn). Other things can settle a matter before it reaches the researcher: work already done for one option, options that were left out, a constraint nobody asked them about. The sections “Work already done for one option”, “Options not listed” and “Where the constraints come from” put these in front of them.
 
-任务包按记忆的三层结构写。
+## Three layers
 
-- 认知层：开头一段话。接收方先靠它判断这是什么、该交给哪个会话，再判断和自己当前目标的关系、要不要启动流程。各类包的认知层写法不同：下发关系的需求包写要接收方做成什么、为什么现在做；跨序列的需求包写请求和理由；交付包先写结论；决策包写要研究员决定什么。
-- 结构化层：按包的类型和关系固定的栏目。下发和跨序列关系的交付包里有一栏“判断的变化”，记下事情办完以后看法变了什么。
-- 事实依据层：只放链接和编号，比如运行 ID、工作项、文档、数据和评测集版本。记录能组织、能检索的知识，不复制知识本身。
+A task package is built in the three layers of memory.
 
-## 结构不变
+- The layer of understanding: the paragraph “In short”. By it the receiver first sees what this is and which session it is for, then how it bears on its own present goal and whether to start anything. Each kind of package writes it differently: an assigned request says what the receiver is to bring about and why now, a cross-team request the request and the reason, a delivery the conclusion first, a decision package what the researcher is to decide.
+- The layer of structure: the sections that the kind of package and the relation fix. A delivery in either relation has the section “What changed in the judgement”, which records what is seen differently once the work is done.
+- The layer of facts: “References”, with links and numbers only, such as run IDs, work items, documents, and the versions of data and eval sets. It records knowledge that can be organised and searched, and does not copy the knowledge itself.
 
-同一类包、同一种关系，栏目固定。适用的栏目没有内容写“无”，不删；模板标“不写”的栏目整节删掉；不临时加栏目。同一个栏目在两种关系里用同一个名字。接收方每次都在同一位置找同一类信息，书记员也能按栏目把内容同步进飞书项目的字段。
+## The structure does not change
 
-## 只写当前状态
+A kind of package in one relation always has the same sections. One that applies and has nothing to say says None; it is not dropped. The ones the template says to drop go as a whole, and none is added. A section has the same name in both relations. So the receiver finds the same thing in the same place each time. No script reads the sections: what a script needs is in the data file.
 
-状态包依次写简介、当前状态、近期变化、风险。每次交接整体覆盖，只保留当前状态；近期变化越近写得越细，越远写得越粗。历史放进只追加的交接记录。接收方直接读状态包，不必回头翻历史。
+## Write only the present state
 
-简介写清这件事是什么，并点名涉及的会话、数据和产物版本，比如“算法 +0（会话 Alg-p0-02）”“规格 v2”“评测集 v1（14 天）”“节点 #142”。一条信息没带工作项 ID 时，路由靠工作项名称、字段和状态包判断它归哪个任务。作者上传时，脚本先用认知层那段话填上简介；研究任务单没有认知层，用“目标”一节。
+The “Status block” of a main document has three parts: “Now”, “Recent changes” and “Risks”. Each handoff replaces the whole of it, so it says only how things stand. In “Recent changes” the latest is told in most detail, and what is further back in few words. The history goes into “Activity log”, which is only added to. Whoever takes over reads the status block and does not have to go through the history.
 
-## 通用包头
+Name the sessions, the data and the versions, in a status block as in “In short” of a package or “Goal” of a charter: “Alg-google-auth”, “experiment spec v2”, “eval set v1 (14 days)”, “node #142”. When a message has no work item ID, the router tells by the name of the work item, its fields and its status block which task it belongs to.
 
-每份包的开头都是这几行。“关系”一行只有需求包和交付包有，“渠道”“紧急程度”“执行方”“研究员要做的事”“可逆性”“默认动作”六行只有决策包有；需求包另有“业务产物写入范围”和“过程材料写入范围”两行，见 `../assets/request.md`。
+## The data file
 
-```markdown
-- 包类型：
-- 版本：第 1 版（YYYY-MM-DD）
-- 关系：下发 / 跨序列
-- 渠道：决策队列 / 研究员主动发起
-- 紧急程度：插队 / 今天 / 本周 / 可延后
-- 所属研究任务：#<研究任务的工作项 ID>
-- 发出方：序列、职级、会话名
-- 接收方：序列、职级
-- 关联工作项：
-- 来源工作项：
-- 需要接收方做的事：先交方案，确认以后执行 / 决定是否承接 / 决定接着做什么 / 接收交付 / 拍板 / 确认记录无误
-- 执行方：<决策定下以后由谁执行：研究员，或者执行它的会话名>
-- 研究员要做的事：<决策定下以后要研究员亲手做的事；没有写“无”>
-- 可逆性：可逆 / 不可逆（判据 N）
-- 撤销成本：约 X 美元、Y 小时 / 估不准
-- 默认动作：<选项名；下文列的五种写“等研究员”；研究员主动发起的写“无”>
-- 回复期限：<日期或“无”>
-- 上下文范围：可以按事实依据继续检索
-```
+A package is two files: the text, for people, and beside it a `.json` with what the scripts need, the data file. No script takes a value out of the text.
 
-“版本”三种包都有，新写的包是第 1 版。已经登记的需求包和决策包要改，写上一版加 1，由作者用 `docs.py revise` 原位换掉主文档开头，文档链接不变；交付包不是主文档，改好后版本号加 1，用 `docs.py upload` 重新交。
+- **What is in it.** Who hands it to whom (`from`, `to`, `answers`), what it belongs to and what it came out of (`source_task`, `raised_by`), and whatever a command acts on: in a delivery what was decided within authority (`made`), in a decision how it ends (`reversible`, `default`, `executor`, `options`, `frozen`, `signs` and the others). The template of each package has a table of its keys.
+- **Why it is apart from the text.** To find a value in a text, a script has to know what the line is called and how people put it. One word changed, by an author, on the web page or in a translation, and it finds nothing, or the wrong thing. A key is checked before the upload, and every command reads it the same way. The text is then free to say things the way its reader understands them best.
+- **Each thing is written once.** The script writes the title and the lines at the top of the document from the data file, so people see what the scripts go by. Written into the text as well, the same thing would soon be there in two versions. Where text and data file say different things, the data file counts.
+- **What is not in it.** Goals, acceptance criteria, reasons, evidence, the recommendation: whatever only people act on stays in the text. So does the day by which a request is to be delivered. `wanted_by` of a decision is only what its sender would like: nothing happens when that day passes.
 
-“回复期限”在需求包上是交付期限。同序列需求的，书记员把存在的日期写进工作项的“截止时间”；跨序列需求的截止时间由承接方接单时给，回复期限是发起方提的要求。在决策包上只是发出方希望研究员哪天前定，只作参考，到了不触发任何动作。
+## “It could not be done” is a delivery too
 
-“所属研究任务”写在需求包和决策包上：书记员登记时把这份包挂到那条研究任务上。需求包写用到它的结果的那条，还没有这样的研究任务的写“无”，不挂；不写这一行的，空间里只有一条没归档的研究任务时挂到那一条。和哪条研究任务都无关的决策包不写。
-
-决策包的“执行方”和“研究员要做的事”要对得上：执行方是研究员的，“研究员要做的事”写清楚要他亲手做什么；执行方是会话的，写“无”。执行方写会话的，只收各序列的 +1、入口和路由；只要有一个选项要研究员亲手做，就写“研究员”，研究员选了不用他动手的选项，书记员确认“决定”时用 `--executor` 改成会话。“默认动作”写选项表第一列的一个名字，书记员登记时就照它确认“决定”（登记即执行），研究员事后可以推翻；五种写“等研究员”：不可逆的；执行方是研究员或者要研究员亲手做事的；用来签字的；改范围、成功标准、冻结项或组织规则的；要研究员在几个说得通的方向里挑的。前三种包检查会核对。后两种要看内容，脚本认不出，靠作者判断；它们可能是可逆的，所以可逆的包也能写“等研究员”，这就是“方向选择”的标记，不另加一行。研究员主动发起的写“无”。
-
-## 做不到也是交付
-
-如果验收只看做没做成，agent 会倾向于硬交一个结果。所以交付包有“做不到时”一栏，要写清尝试了什么、卡在哪里、缺的是哪类资源或条件、建议的解决办法。写清楚的“做不到”算合格的交付。
+When acceptance looks only at whether it was done, an agent tends to hand in some result at any price. So a delivery has the section “If it could not be done”, which says what was tried, where it got stuck, which resource or condition is missing, and what it suggests. An “it could not be done” that says this clearly is a delivery that passes.
