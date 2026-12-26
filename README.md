@@ -114,8 +114,4 @@ Use Solo-Lab to initialize this project, with project name "My-Project"
 
 Because the plugin needs to install hooks in the working directory, Claude's auto mode requires the user to verify that the hooks are trusted. When this kind of request appears, click Trust workspace.
 
-## Documentation
-
-[User guide](docs/使用说明.md), [changelog](CHANGELOG.md), [Feishu Project template](docs/飞书项目模板/README.md)
-
 Install it and try it on a real task. If it proves useful, please star the repository.

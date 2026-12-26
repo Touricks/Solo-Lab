@@ -114,8 +114,4 @@ Use Solo-Lab to initialize this project, with project name "My-Project"
 
 因为插件要在工作目录装 hook。Claude Auto模式会强制用户进行Hook信任验证。当遇到此类请求时，点击Trust workspace。
 
-## 文档
-
-[使用说明](docs/使用说明.md)、[更新记录](CHANGELOG.md)、[飞书项目模板](docs/飞书项目模板/README.md)
-
 装上它，拿一件真实的任务试一遍。觉得好用，请给仓库点一颗 star
