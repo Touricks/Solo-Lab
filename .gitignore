@@ -1,3 +1,4 @@
+# Python caches and macOS files
 __pycache__/
 *.pyc
 .DS_Store
