@@ -9,7 +9,8 @@ The researcher says something to you that is the work of another session. Write 
    python3.12 -I .claude/solo-lab/bin/notify.py handoff <role or session name> --topic '<one sentence>' --file <the file>
    ```
 
-3. The command prints what to tell the researcher, with a link to the session. Pass it on in their language and keep the link as it is.
+3. The command prints what to tell the researcher, with a link to the session. Pass it on in their language and keep the link as it is. In the entry it also prints a message: send it to the session first, so that it begins.
+4. For work that is in no project task write so under Settled, with where it stands and the documents there are. A skill the researcher named goes there too.
 
 ## Template
 

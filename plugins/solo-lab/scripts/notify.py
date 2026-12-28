@@ -27,6 +27,14 @@ HANDOFF_ROUTER = "Handoff to %s: %s. File: %s. There is nothing for you to pass 
 HANDOFF_SAY = ("Handed over to %s. It has not been woken: it reads the handoff at the start of its next turn.%s\n"
                "Tell the researcher this, in their language, and keep the link as it is: this is the work of %s, which has what was said "
                "here. Open that session and send one message; nothing has to be said again.")
+# The entry's handoff has the receiver begin: the researcher stays with the entry (their words of 2026-12-27).
+HANDOFF_BEGIN = (" The researcher stays with %s: begin now, and do not wait for them to come. Send %s a 【%s】 when the work is done and when you need something "
+                 "from them, in three lines at most with the links.")
+HANDOFF_SEND = ("Handed over to %s.%s\n"
+                "1. %s\n"
+                "2. Tell the researcher in one line, in their language, who has it, and keep the link as it is: %s. They can stay here: you bring them what comes of it.")
+HANDOFF_WAKE = "Send this to %s now, so that it begins:\n   【%s%s】%s → %s: begin on “%s”, %s"
+HANDOFF_IN_USE = "Send it nothing: the researcher is using %s, and it reads the handoff at the start of its next turn."
 # What a session that marks itself leaves for the router, and a task session for its coordinator as well; what focus list shows of the last days.
 DIRECT = "The researcher came straight to %s, about: %s."
 DIRECT_SAY = "%s a line about it. Send nothing yourself."
@@ -75,7 +83,8 @@ def leave(root, target, sender, text, work_item=None):
 def handoff(spec, root, role, topic, path, work_item=None):
     """Hand what the researcher said here to the session whose work it is (1.3.0): a message with the file in its inbox, a
     line for the router when it is neither of the two, a record in the dispatch log, and the sentence with the link for the
-    researcher. It sends no message and wakes nobody. Every check comes before the first write."""
+    researcher. It sends no message and wakes nobody: to the entry, which
+    keeps the researcher, it prints the message that has a team's session begin. Every check comes before the first write."""
     policy = pool.need_pool(root)
     me, origin = pool.caller(root, policy)
     if not me and origin != "researcher":
@@ -100,7 +109,9 @@ def handoff(spec, root, role, topic, path, work_item=None):
         if not f.read().strip():
             raise SystemExit("Nothing was handed over: %s is empty. Write it from the template .claude/solo-lab/templates/handoff.md." % path)
     name, sender = claim["name"], pool.sender_label(me, origin)
-    leave(root, name, sender, HANDOFF_NOTE % (topic, rel), work_item)
+    notice = policy["msg"]["notice"]
+    begins = bool(me) and me.get("role") == policy["entry_role"] and policy["agents"][claim["role"]]["sequence"] != "pmo"
+    leave(root, name, sender, HANDOFF_NOTE % (topic, rel) + (HANDOFF_BEGIN % (me["name"], me["name"], notice) if begins else ""), work_item)
     router = pool.fixed_name(policy, policy["router_role"])
     tell = router not in (name, (me or {}).get("name"))
     if tell:
@@ -108,6 +119,12 @@ def handoff(spec, root, role, topic, path, work_item=None):
     pool.log_event(root, {"event": "handoff", "from": sender, "to": name, "topic": topic, "file": rel,
                           "work_item": work_item.lstrip("#") if work_item else None})
     link = "[%s](#%s)" % (name, claim["desk"]) if claim.get("desk") else name       # one claimed in a terminal has no page to open
+    if begins:
+        busy = name in (pl.get("focus") or {})
+        wake = HANDOFF_IN_USE % name if busy else HANDOFF_WAKE % (
+            claim.get("desk") or name, notice, " #" + work_item.lstrip("#") if work_item else "", me["name"], name, topic, rel)
+        print(HANDOFF_SEND % (name, " The router has a line about it." if tell else "", wake, link))
+        return
     print(HANDOFF_SAY % (name, " The router has a line about it." if tell else "", link))
 
 

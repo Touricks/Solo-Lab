@@ -56,6 +56,7 @@ import os
 import re
 import shlex
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -660,6 +661,38 @@ def check_identity_vars(data, who, steps, command):
     return None
 
 
+TEAM_WORK = ("this looks like the work of a team, and %s does none of it unless the researcher said in plain words that it is to do this itself. Find whose step it is "
+             "(`ledger.py next <ID>`, or the table in CLAUDE.md), run notify.py handoff and send the 【%s】 it prints.")
+SCRATCH = tuple(os.path.realpath(d) for d in ("/tmp", "/var/tmp", tempfile.gettempdir()))
+
+
+def team_work(data, who, policy, soft):
+    """A reminder for the entry when it edits a file outside its own folders or commits or pushes: it hands such work over.
+    It stops nothing, and a file changed by a shell command is not seen."""
+    if who.origin != "claim" or who.role != policy.get("entry_role"):
+        return
+    root, given = project_root(data), data.get("tool_input") or {}
+    path = given.get("file_path") or given.get("notebook_path")
+    if path:
+        full = resolved(path if os.path.isabs(path) else os.path.join(root, path))
+        rel = relative(full, os.path.realpath(root))
+        found = not path_matches(rel, who.pol.get("write_paths", [])) if rel is not None else not any(inside(full, d) for d in SCRATCH)
+    else:
+        command = given.get("command") or ""
+        found = "git" in command and any(
+            git_word(step.argv) in ("commit", "push") for step in fc.parse(command, data.get("cwd") or root, root, {"commands": {}}).steps if step.head == "git")
+    if found:
+        soft.append(TEAM_WORK % (who.name, policy["msg"]["notice"]))
+
+
+def git_word(argv):
+    """The subcommand of a git command, past the options before it."""
+    i = 1
+    while i < len(argv) and argv[i].startswith("-"):
+        i += 2 if "=" not in argv[i] and argv[i] in GIT_VALUE_OPTIONS else 1
+    return argv[i] if i < len(argv) else None
+
+
 def linked_worktree(path, root):
     """Is path inside a linked git worktree below the project root (a .git file pointing into
     .../worktrees/, such as Claude Code's own .claude/worktrees/<name>)? Such a tree is not shared.
@@ -1054,6 +1087,8 @@ def evaluate(data):
         verdict = check_wrapup(data, who, policy)
     else:
         verdict = Verdict()
+    if verdict.decision != "deny" and tool in ("Bash", "Edit", "Write", "NotebookEdit"):
+        team_work(data, who, policy, soft)
     touch(root, data, who)
     log(root, data, who, verdict, soft)
     return verdict, soft

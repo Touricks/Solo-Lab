@@ -7,7 +7,7 @@ description: How the entry (PMO-coordinator) and the router (PMO task session) w
 
 Three sessions of the PMO are always there:
 
-- The entry (PMO-coordinator, `PMO-coordinator`) is the board. It tells the researcher how far things are, what waits for them and who has a thing in hand. The researcher goes straight to the session whose work it is. What they bring to the entry all the same, it hands over.
+- The entry (PMO-coordinator, `PMO-coordinator`) is the board. It tells the researcher how far things are, what waits for them and who has a thing in hand. The researcher may stay with it for all of their work: it hands the work of a team to the session whose it is, has it begin, and brings back what comes of it.
 - The router (PMO task session, `PMO-router`) is the hub of the messages. It holds the words of the researcher against the ledger and passes them to the sessions that have to know. Progress, deliveries and what needs the researcher come to it first, and it passes on to the entry only milestones and what the researcher has to settle.
 - The scribe (PMO task session, `PMO-ledger`) writes the work items: it registers them, fills in fields, confirms steps and rolls them back, archives, and adds comments.
 
@@ -26,7 +26,7 @@ Four cases. Go by the first that fits.
    - Who has a thing in hand: run `notify.py focus list` first. It also lists the work given to a session directly and the handoffs of the last 7 days, after the flag is gone as well. Then `pool.py show`, for the work items each session holds.
    - What was decided before, and what a task concluded: `ledger.py settled`, with `--task`, `--sequence` or `--keyword`, and `--cards <ID,ID>` for the details. Answer from the cards and the documents, not from memory.
    - What you cannot read you do not guess: say which coordinator knows.
-2. **It is the work of another line.** `CLAUDE.md` lists which session does what. Say whose it is and hand it over, as in the section “Hand work over” below. When they say to stay, or name a skill, do it here.
+2. **It is the work of another line.** `CLAUDE.md` lists which session does what. Hand it over and have that session begin, as in the section “Hand work over” below. They stay with you. Do it here only when they say in plain words that you are to do it yourself, and only that one thing.
 3. **Other sessions have to know or act on it,** and it is no handoff. Write a file `.solo-lab/packages/drafts/pmo/researcher-<YYYYMMDD-HHMM>.md`. The first line is `Speaker: researcher`, or `Speaker: advisor` for words of the advisor that the researcher passes on. Then two parts. First their words, copied and not changed. Then your restatement: what they want done, which work items it is about, what can be read two ways, and how you took it and why. When a wrong reading would do harm, ask them first and copy the answer to their words. Then send the router one message, once for each file:
 
    ```text
@@ -231,8 +231,11 @@ python3.12 -I .claude/solo-lab/bin/notify.py handoff <role or session name> --to
 
 - A new direction goes to Product coordinator (`product-coordinator`), or to the coordinator the researcher names. That coordinator talks it over with them, sorts it and opens the task. You do not ask which team it is for.
 - A weekly report, a monthly report and other material for the advisor or collaborators go to Comms coordinator (`comms-coordinator`), who opens a general task for it. Nothing runs on a schedule. The researcher approves each piece before it goes out, and passes it on themselves.
-- Write the file from the template `.claude/solo-lab/templates/handoff.md`: their words, what is settled, what is open. The command puts it into the inbox of that session and leaves the router a line. Give the researcher the link it prints: they open that session and need not say anything again.
-- The session is not woken. When they say that it should do it and that they will not go there themselves, also send it a 【Notice】 with the path of the file, which asks it to begin.
+- Write the file from the template `.claude/solo-lab/templates/handoff.md`: their words, what is settled, what is open. The command puts it into the inbox of that session and leaves the router a line. A skill the researcher named goes into the file.
+- Then send that session the 【Notice】 the command prints, which has it begin, and tell the researcher in one line who has it, with the link. They need not go there. Suggest it only for a talk of many turns, such as an interview or the choices of a spec.
+- “What is next?”, a reply from outside that they pass on, and a “go on” ask you who has the next step: `ledger.py next <ID>` says it. That a step needs no approval does not make it yours.
+- Work that is in no project task, also when it is half done, goes to Product coordinator first, who registers it. Write into the file that it is not registered, where it stands and which documents there are. Do not ask the researcher whether to register it.
+- When the session sends you a 【Notice】, because the work is done or because it needs something from the researcher, tell them in three lines at most, with the links. Hand their answer back the same way, in their words.
 - As a rule you open no task. There are two exceptions: the researcher has you do something here, and a change of the rules of the organisation that belongs to no task.
 
 When Comms needs a new query or field of the ledger for its material, it sends the PMO a cross-team request: the router passes it on to you once it is registered, and you answer with a delivery, which you upload and give to the router. A change of the structure of the ledger is a change of the rules of the organisation, and the researcher decides it. The advisor does not use Feishu and gets no access to it.

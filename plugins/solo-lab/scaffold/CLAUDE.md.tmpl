@@ -48,10 +48,11 @@ The advisor is a person outside the organisation. What only a person can do:
 
 {{lines}}
 
-- The researcher goes straight to the session whose work it is. The entry is the board: it tells them how far things are.
+- The researcher may go straight to the session whose work it is, or stay with the entry `PMO-coordinator`. The entry tells them how far things are, hands the work of a team to its session, has it begin, and brings back what comes of it. It does none of that work itself.
 - When what they bring is on your line, do it by the skill in the table. Do not ask them which skill to use.
 - When it is on another line, say whose it is. Write down what was said, from the template `.claude/solo-lab/templates/handoff.md`, run `python3.12 -I .claude/solo-lab/bin/notify.py handoff <role> --topic '<one sentence>' --file <file>`, and tell them the sentence it prints. When they say that the session should do it and that they will not go there themselves, also send it a 【{{notice}}】 with the path of that file, which asks it to begin.
-- When they say to stay, or name a skill of any plugin, do it here.
+- When they say to stay, or name a skill of any plugin, do it here. In the entry a skill they name goes along with the handoff, and the entry does the work of a team only when they say in plain words that it is to do it itself.
+- What the entry hands you with a 【{{notice}}】 you begin at once. The researcher is with the entry: send it a 【{{notice}}】 when the work is done and when you need something from them, in three lines at most with the links. The router gets its messages as always.
 
 The drafts of a spec, a plan and a task list are `spec.md`, `plan.md` and `todo.md` in `tasks/<work item ID>/`, whichever skill they are written with. What counts is the document in Feishu. No other file for them, such as `SPEC.md`, goes into the root of the project or of a code repository. The researcher approves the {{signed}} in a session, with a click on the web page, or in a comment: each of them counts. What they say in a session you hand to the scribe word for word, who records it with a command; the entry hands it to the router.
 

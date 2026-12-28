@@ -52,7 +52,7 @@ When messages in its inbox are still unread as the mark is lifted, they wait unt
 
 The researcher tells you something that is the work of another line. `CLAUDE.md` lists which session does what.
 
-1. Say whose it is. When they say to stay, or name a skill, do it here.
+1. Say whose it is. When they say to stay, or name a skill, do it here. The entry does it only when they say in plain words that it is to do it itself; a skill they name goes into the file.
 2. Write what was said from the template `.claude/solo-lab/templates/handoff.md`: their words, what is settled, what is open.
 3. Run the command below. It puts a line into the inbox of that session and one into the inbox of the router, and prints the link of the session. When no session has claimed that role it writes nothing and says so: tell the researcher that the session has to be opened first, and by which session.
 
@@ -60,7 +60,7 @@ The researcher tells you something that is the work of another line. `CLAUDE.md`
    python3.12 -I .claude/solo-lab/bin/notify.py handoff <role or session name> --topic '<what it is about>' --file <the handoff file> [--work-item <ID>]
    ```
 
-4. Give the researcher the link: they open that session and send one message, and nothing has to be said again. When they say that it should do it and that they will not go there, also send it a 【Notice】 with the path of the file, which asks it to begin.
+4. The entry sends that session the 【Notice】 the command prints, which has it begin, and the researcher stays with the entry. Any other session gives the researcher the link: they open that session and send one message, and nothing has to be said again. When they say that it should do it and that they will not go there, it also sends a 【Notice】 with the path of the file, which asks it to begin.
 
 The session that takes it over reads the file before it answers. `notify.py focus list` keeps the handoffs of the last 7 days, so that the entry can say who has a thing in hand.
 

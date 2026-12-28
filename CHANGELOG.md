@@ -1,124 +1,147 @@
-# 更新记录
+# Changelog
 
-每个版本改了什么，新的在前。飞书项目模板的更新记录在 [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md)。
+What changed in each version, newest first. Entries from 1.3.0 on are in English, earlier ones in Chinese. The changelog of the Feishu project template is in [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md) (Chinese).
+
+## 1.3.1
+
+The entry hands the work of a team to the session that owns it, instead of doing it itself. You can stay in the entry's window the whole time.
+
+The entry and the work of the teams
+
+- When you bring work of a team to `PMO-coordinator`, it writes down what was said, hands it to the coordinator of that team, sends that session a notice to begin, and brings you what comes of it. Before, it tended to change the code, the configuration and the documents itself, and nothing was registered as a task.
+- It no longer asks whether to pass the work on. It does the work of a team itself only when you say so in plain words. Naming a skill is not enough: the skill goes along with the handoff.
+- A coordinator that gets such a handoff begins at once, and tells the entry when the work is done or when it needs something from you.
+- With each message you send in the entry, the hook reminds it of this. It also reminds it when it edits a file outside its own paths, or runs `git commit` or `git push`. These are reminders only, nothing is blocked.
+- You can still go straight to the session whose work it is.
+
+What has and has not run for real
+
+- One conversation of a real project was replayed three times on each version, with the entry alone. 1.3.0 handed nothing over, and changed code and committed in two of the three runs. 1.3.1 handed the work over in all three and committed nothing.
+- Not yet run in a real session pool: the other session beginning by itself, and its result coming back to the entry.
+
+Upgrading
+
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.1`. Then quit and reopen the desktop app.
+- Each project created with 1.3.0: updating the plugin is not enough, because the role texts and hooks are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. Then quit and reopen the desktop app once more, so that the sessions of the pool take up the new role texts. The pool stays as it is, and `.claude/settings.json` and the Feishu project do not change.
+- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
 
 ## 1.3.0
 
-1.2.x 建的项目不能升到 1.3.0，要用就在新目录里新建项目，见“升级”。
+Projects created with 1.2.x cannot be upgraded to 1.3.0. To use this version, set up a new project in a new directory; see "Upgrading".
 
-插件和飞书空间全用英文
+The plugin and the Feishu space are in English
 
-- 技能、角色说明、脚本输出、确认框、插件介绍都是英文。会话跟你说话，用你说的语言；你的原话照抄，不翻译。
-- 用中文说“开一条任务”“开会话池”这类话，照样叫得起对应的技能。你亲手打的“认领”“接回”“通过”，中文英文都认。
-- 仓库首页 `README.md` 改成英文，中文版在 `README.zh.md`，两份重写过，各带自己语言的宣传片。
-- 飞书项目的类型、字段、步骤、状态，知识库的节点，文档模板，都换成英文名。名字的中文对照写在[使用说明](docs/使用说明.md)里，第一次出现时带上。
+- Skills, role texts, script output, dialogs and the plugin description are all in English. Sessions speak to you in the language you use, and quote your words without translating them.
+- Asking in Chinese still triggers the right skill, for example “开一条任务” (open a task) or “开会话池” (open the session pool). The words you type yourself, “认领” (claim), “接回” (take back) and “通过” (approve), work in Chinese and in English.
+- The repository's front page `README.md` is now in English, and the Chinese version is `README.zh.md`. Both were rewritten, each with a promo video in its own language.
+- The types, fields, steps and states of the Feishu project, the nodes of the knowledge base and the document templates all have English names. The [user guide](docs/使用说明.md) gives the Chinese equivalent where a name first appears.
 
-谁能写账本，hook 管到哪
+Who may write the ledger, and what the hook covers
 
-- 谁能写账本由 `workitem.py` 自己查：带 `--apply` 时先看是谁在跑，只放唯一认领的书记员、研究员在项目目录里开的会话和研究员的终端。别的会话把命令包进脚本里跑，一样被拒，报错说清该找谁。书记员的认领有两条，或者认领表读不出，谁都不能写。预览谁都能跑。
-- hook 只看会话直接敲出来的命令，不打开脚本，也不猜脚本里写了什么。跑测试、用脚本读飞书、改一份提到账本命令的文件，不再被拦。
-- 照旧拦的：直接写飞书项目和项目知识库，发消息和邮件，高风险的飞书命令，改会话 ID，认领和释放，初始化和开池，在共用目录里切分支、stash、reset，编辑 `.claude/` 下的钩子、设置和角色文件。看不清会不会发消息的也拦。
-- 包进脚本以后就没有东西拦的几种写法，写在[使用说明](docs/使用说明.md)里。发消息、删东西、审批这几类要留意。
+- `workitem.py` itself checks who may write the ledger. With `--apply` it first looks at who is running it, and lets through only the one scribe with a claim, a session the researcher opened in the project directory, and the researcher's terminal. Another session that wraps the command in a script is refused all the same, and the error says whom to ask. When there are two claims of the scribe, or the claims table cannot be read, nobody can write. Anybody can run a preview.
+- The hook looks only at commands a session types directly. It does not open scripts or guess what is in them. Running tests, reading Feishu from a script and editing a file that mentions a ledger command are no longer blocked.
+- Still blocked: writing directly to the Feishu project or the project's knowledge base; sending messages and mail; high-risk Feishu commands; changing the session ID; claiming and releasing; initializing and opening the pool; switching branches, stash and reset in the shared directory; editing the hooks, settings and role files under `.claude/`. A command is also blocked when the hook cannot tell whether it would send a message.
+- The [user guide](docs/使用说明.md) lists the forms that nothing blocks once they are inside a script. Watch out for the ones that send messages, delete things or approve something.
 
-会话不丢角色
+Sessions keep their role
 
-- 在一个会话里取消一轮、改写重发，会话还是原来的角色。以前新进程的启动来源是 `fork`，不在接回的名单里，会话没了角色，也没有报错。
-- 原进程退得慢时，会话开局最多等 5 秒。5 秒以后还没接回的，`pool.py show` 和 `check.py check` 点出是哪个会话，写明在那个会话里发“接回 <会话名>”。
-- 接回角色和没拿到角色的日志，都记下启动来源。
+- When you cancel a turn, or rewrite and resend a message, the session keeps its role. Before, the new process started with the source `fork`, which was not on the list for taking a role back, so the session lost its role without an error.
+- When the old process is slow to exit, a starting session waits up to 5 seconds. If the role is not back after that, `pool.py show` and `check.py check` name the session and tell you to send “take back <session name>” in it.
+- The logs of roles taken back and roles not obtained both record the start source.
 
-信任不再干等
+No more idle waiting for directory trust
 
-- 初始化写完项目设置，马上开一个只用来点信任的会话，给出链接。点进去发一句话，在弹框上点 Trust workspace，不用再等满 6 分钟。那个会话显示启动失败是正常的，不要点 Try again。
-- 初始化会话在同一轮里等 3 分钟，看到信任保存就接着开池，不用回去说话。没等到的，它写明接下来怎么做，做完回来说“继续”。
-- 信任记录记下确认时的目录。项目搬了位置，回到待信任。
+- As soon as initialization has written the project settings, it opens a session whose only purpose is the trust dialog, and gives you the link. Open it, send one message and click Trust workspace in the dialog. You no longer wait the full 6 minutes. That session shows as failed to start, which is expected: do not click Try again.
+- The initializing session waits 3 minutes in the same turn. Once it sees that the trust was saved, it goes on to open the pool, and you do not have to go back and tell it. If it does not see it in time, it says what to do next; when you are done, come back and say “continue”.
+- The trust record notes the directory it was given for. When the project moves, it goes back to waiting for trust.
 
-会话换了名字
+New session names
 
-- 带队的会话叫 coordinator，干活的叫任务会话，路由和书记员叫 `PMO-router` 和 `PMO-ledger`，你叫研究员。以前叫 +1、+0 和 +2，会话名写成 `Quality-p1`、`Quality-p0-01`。
-- 任务会话按任务起名，比如 `Quality-google鉴权`、`Infra-google鉴权`：前半截是序列，后半截是任务的短名。短名在登记任务时起，最多 8 个汉字或 16 个字母。侧栏标题、消息、飞书文档和活动日志都用这个名字，看标题就知道哪几个会话在做同一件事。
-- 任务会话接到新的委托，自己把标题改成新任务的名字。以前的记录留着当时的名字。
+- The session that leads a team is called a coordinator, and the ones that do assigned work are called task sessions. The router and the scribe are `PMO-router` and `PMO-ledger`, and you are the researcher. These used to be +1, +0 and +2, with session names such as `Quality-p1` and `Quality-p0-01`.
+- Task sessions are named after their task, for example `Quality-google鉴权` and `Infra-google鉴权`: first the team, then the short name of the task. The short name is chosen when the task is registered, with at most 8 Chinese characters or 16 letters. The sidebar, messages, Feishu documents and the activity log all use it, so the titles show which sessions work on the same thing.
+- A task session that takes on a new assignment changes its title to the new task. Earlier records keep the name of their time.
 
-开会话池
+Opening the session pool
 
-- 开池默认开 9 个会话，都由初始化会话开：7 个 coordinator、路由和书记员。任务会话不在开池时开，要用的时候再开。
-- 受 auto 模式限制，个别会话可能要分两步开。没开出来的，初始化会话报出是哪几个，你在同一个会话里说一声，它接着开，不用去别的窗口。
-- 新需求默认排在手上这件后面，由 coordinator 自己做。四种情况才另开任务会话：手上这件在等（外部作业、评审、你的批复）；新的一件要先交；做完不用合并；你想看着做。会改到同一批文件的，一律排队。
-- 任务会话由它的 coordinator 提一张启动卡，你点了才开，嵌在这个 coordinator 下面；或者你在它的会话里说一句，它直接开。手机上看不到启动卡，急的事由 coordinator 自己做，不急的等你回到电脑前。每个序列最多 5 个。
-- `pool.py refill <角色> --for <会话名>` 打印要开的那一行和开法。以前要重跑一遍认领才看得到。
-- 有会话没开出来、又没有人会再去开的时候，不再等满 3 分钟。
+- The pool opens with 9 sessions by default, all opened by the initializing session: 7 coordinators, the router and the scribe. Task sessions are not opened with the pool but when they are needed.
+- Because of the limits of auto mode, a few sessions may take two steps to open. The initializing session names the ones that did not open; say so in that same session and it goes on, with no need to visit another window.
+- By default a new request queues behind the current work, and the coordinator does it itself. A separate task session is opened in four cases only: the current work is waiting (for an external job, a review or your approval); the new work is due first; its result needs no merging; you want to watch it being done. Work that would change the same files always queues.
+- The coordinator of a task session puts up a start card, and the session opens when you click it, nested under that coordinator. You can also ask in the coordinator's session, and it opens directly. Start cards do not show on a phone, so the coordinator does urgent work itself, and the rest waits until you are back at the computer. Each team has at most 5.
+- `pool.py refill <role> --for <session name>` prints the row to open and how to open it. Before, you had to run the claim again to see it.
+- When a session did not open and nobody is going to open it, there is no longer a full 3-minute wait.
 
-任务只分两种流程
+Only two flows for tasks
 
-- 飞书里的研究任务改名为 Project task（项目任务），系统标识和命令里的参数跟着改成 `project_task`。做视频、写工具、找方向，都是一条项目任务。
-- 流程剩两种。要得出成立或不成立的，走正式实验。其他要单独立项的都走通用流程，包括要交出一样东西的，也包括还没有假设、先找方向的。以前的探索流程去掉。
-- 找方向的任务，代码规格写要回答的问题；交付文档列出每次运行的 ID 和结果，写明答案和值得验证的假设。它不写成立还是不成立，要下结论就从它接着开一条正式实验。
-- 一条任务跳过代码规格，花费上限就是 0。要花钱，先补规格请你批。
+- The research task in Feishu is now called Project task, and its system identifier and command arguments are now `project_task`. Making a video, writing a tool and looking for a direction are each a project task.
+- Two flows remain. Work that has to conclude whether something holds goes through a formal experiment. All other work that needs a task of its own goes through the general flow: work that hands something over, and work that has no hypothesis yet and looks for a direction. The former exploration flow is gone.
+- For a task that looks for a direction, the code spec lists the questions to answer. The delivery document lists the ID and the result of each run, the answers, and the hypotheses worth testing. It does not say whether anything holds; for a conclusion, open a formal experiment that follows from it.
+- A task that skips the code spec has a spending cap of 0. To spend anything, a spec has to be added and approved by you first.
 
-通用流程，八步
+The general flow, in eight steps
 
-- Interview（访谈）、Refine idea（理清想法）、Write spec（写规格）、Plan（做计划）、Build（制作）、Review（评审）、Ship（发布）、Archive（归档）。前三步要你参与：回答问题，挑一种做法，批准代码规格。
-- 中间五步用不上的可以跳过，任务说明里写明理由。跳过 Write spec，会话会先问你。
-- 每步谁做写在任务说明里。做的和评审的不能是同一个序列；写代码的任务由质量对照规格评审，不通过就退回 Build。
-- 换到下一步时，接手的会话收到一条带文档链接的消息，不用再写需求包。
-- 新技能 `solo-lab:general-task` 带着这条流程的做法和文档模板。
+- Interview, Refine idea, Write spec, Plan, Build, Review, Ship and Archive. The first three need you: to answer questions, pick an approach and approve the code spec.
+- Any of the five middle steps that is not needed can be skipped, with the reason in the one-pager. The session asks you before it skips Write spec.
+- The one-pager says who does each step. The maker and the reviewer cannot be the same team. For a task that writes code, Quality reviews it against the spec, and work that does not pass goes back to Build.
+- When a task moves to the next step, the session that takes over gets a message with the document links. No request package is needed any more.
+- The new skill `solo-lab:general-task` holds the instructions and the document templates of this flow.
 
-正式实验
+Formal experiments
 
-- 第 3、4 步换了先后：第 3 步交实验规格、评测协议和总预算，第 4 步交实验方案。
-- 第 7 步的代码由质量评审，以前是工程自己评审。
-- 退回某一步由负责的会话办，不用你批。退回时写明哪几步不重做。只有冻结的内容改了，才在签字那一步再请你签一次。
+- Steps 3 and 4 swapped places: step 3 now hands in the experiment spec, the eval protocol and the total budget, and step 4 the experiment plan.
+- Quality reviews the code in step 7. Before, Engineering reviewed its own.
+- The responsible session takes a task back to an earlier step without your approval, and says which steps are not redone. You are asked to sign again at the sign-off step only when frozen content has changed.
 
-你批过的内容
+What you have approved
 
-- 在会话里说、在网页上点、写在批注里，都算批。脚本记下你的原话、日期和当时的文档版本。
-- 批过的代码规格，或者签字冻结的内容，后来被人改了，任务走不到下一步，命令印出原来和现在的差别。
-- 决策多了一个状态字段：PROPOSED（等你定）、ACCEPTED（定了）、SUPERSEDED（被新决策取代）、DEPRECATED（不做了或者不再算数）。定过的决策可以单独推翻。
+- Saying it in a session, clicking on the web page and writing it in a comment all count as approval. The script records your words, the date and the document versions of that moment.
+- When an approved code spec, or content frozen by a signature, is changed later, the task cannot move to the next step, and the command prints how the two differ.
+- Decisions have a new state field: PROPOSED (waiting for you), ACCEPTED (settled), SUPERSEDED (replaced by a new decision) and DEPRECATED (dropped or no longer valid). A settled decision can be overturned on its own.
 
-文档归置
+Where documents go
 
-- 知识库顶层七个节点：Project tasks、Constraints、API docs、Releases、Lessons、Researcher to-dos、Archived tasks。每条项目任务下面也有七个节点，需求、规格、计划、决策、交接、说明和结果各放各的，会话不用自己选。
-- 需求和决策都要写明属于哪条项目任务，登记以后不能改。
-- 任务归档时，它的文档整棵移到 Archived tasks，链接不变。
-- Constraints、API docs、Releases 是全项目共用的三份文档。项目的规矩写在 Constraints 里，你随时能打开改，会话开工前先读它。以前记在本地的 `decisions.md` 里，你看不到。
+- The knowledge base has seven top-level nodes: Project tasks, Constraints, API docs, Releases, Lessons, Researcher to-dos and Archived tasks. Each project task has seven nodes of its own, with separate places for requirements, specs, plans, decisions, handoffs, notes and results. Sessions do not have to choose.
+- Requests and decisions must name the project task they belong to, and this cannot be changed after registration.
+- When a task is archived, its whole document tree moves under Archived tasks. The links stay the same.
+- Constraints, API docs and Releases are three documents shared by the whole project. The rules of the project are in Constraints, which you can open and edit at any time, and sessions read it before they start work. They used to be in a local `decisions.md` that you could not see.
 
-入口是看板
+The entry is a board
 
-- 事情直接找对口的会话说，不用都经过入口。入口答进展、等你定的事、一件事在谁手上。
-- 在入口谈的事归别的会话管时，入口把谈过的内容交过去，给你一个链接，点进去接着谈，不用重讲。
+- Talk directly to the session responsible for the matter; not everything has to go through the entry. The entry answers questions about progress, what is waiting for your decision and who has a given piece of work.
+- When something you discuss in the entry belongs to another session, the entry hands over what was said and gives you a link. Open it and carry on without repeating yourself.
 
-字段和数据
+Fields and data
 
-- 自建字段从 54 个减到 43 个。去掉的有需求的截止时间、负责会话、回退依据。
-- 脚本要用的值单独写在草稿旁边的 `.json` 里，登记后存进工作项的 `SoloLab data` 字段。改文档的写法不再影响脚本。
-- 文档或者 `SoloLab data` 在网页上被改过，写入的命令会停下，列出改了哪几处。
+- Custom fields are down from 54 to 43. Among those removed are the due date of requests, the responsible session and the basis for a rollback.
+- Values the scripts need are written to a `.json` file next to the draft, and stored in the `SoloLab data` field of the work item on registration. How a document is worded no longer affects the scripts.
+- When a document or `SoloLab data` was edited on the web page, commands that write stop and list what was changed.
 
-命令
+Commands
 
-- 新加：`notify.py handoff` 交接一件事；`workitem.py rollback --keep` 写明退回时哪几步不重做；`workitem.py confirm --standing` 和 `--no-standing` 写明更新了哪几份共用文档；`workitem.py update --data` 用本机的值盖回 `SoloLab data`；`docs.py pull` 也认工作项 ID。
-- 去掉：`workitem.py rollback --decision`、`ledger.py trace`、`pool.py open --batch`，以及 1.1.x 升 1.2.0 用的迁移脚本。
+- Added: `notify.py handoff` hands over a piece of work; `workitem.py rollback --keep` names the steps that are not redone; `workitem.py confirm --standing` and `--no-standing` say which shared documents were updated; `workitem.py update --data` overwrites `SoloLab data` with the local values; `docs.py pull` also accepts a work item ID.
+- Removed: `workitem.py rollback --decision`, `ledger.py trace`, `pool.py open --batch`, and the migration script from 1.1.x to 1.2.0.
 
-三个序列同时开工
+Three teams start at the same time
 
-- 通用任务的代码规格批准、计划写好以后，工程写代码、质量备验收、基础设施搭环境，三件事同时开始。以前是一件接一件。
-- 代码规格要写明三样：输入和输出、怎么跑起来、怎样算通过。计划要写明给质量和基础设施的两条需求，用不上的写一句为什么。少一样，计划这一步完成不了，报错写明少哪样。
-- 两条需求都交付了，评审这一步才能完成。`ledger.py next` 会说还在等哪一条。
+- Once the code spec of a general task is approved and the plan is written, Engineering writes the code, Quality prepares the acceptance and Infrastructure sets up the environment, all at once. Before, these ran one after another.
+- The code spec has to state three things: inputs and outputs, how to run it, and what counts as passing. The plan has to state the two requests to Quality and Infrastructure, or give one sentence on why one is not needed. If any is missing, the plan step cannot be completed, and the error says which.
+- The review step can be completed only after both requests are delivered. `ledger.py next` says which one is still outstanding.
 
-默认模型
+Default model
 
-- 所有会话默认都用 Opus，入口也是。以前入口用 Fable，它的额度用完，入口就停了。
-- 初始化用的会话选 Opus 或者更高的模型：会话的模型不能高于开它的会话，选低了整个池都会降档。
-- 要给一个角色单独换模型，照旧在任务文件的 `models` 里写它的名字，比如 `pmo-coordinator`。
+- All sessions use Opus by default, the entry included. The entry used to run on Fable, and stopped when its quota ran out.
+- Use Opus or a higher model for the initializing session: a session's model cannot be higher than that of the session that opened it, so a lower choice downgrades the whole pool.
+- To give one role a different model, write its name under `models` in the task file as before, for example `pmo-coordinator`.
 
-还没让会话池真跑过的
+What the session pool has and has not run for real
 
-- 真跑过的：在测试项目里初始化、开池，几条通用任务，一条任务交给两个序列，任务会话接第二件时换名字。
-- 只在自动测试里走过的：写代码的任务和正式实验从头到归档；在批准的花费上限内花一次钱；两条任务同时到 Build 时交给任务会话。
+- Run for real: initializing and opening the pool in a test project, several general tasks, one task handed to two teams, and a task session changing its name when it takes on a second task.
+- Covered by automated tests only: a coding task and a formal experiment from start to archive; spending money once within an approved cap; handing work to a task session when two tasks reach Build at the same time.
 
-升级
+Upgrading
 
-- 本机插件：`claude plugin marketplace update solo-lab` 和 `claude plugin update solo-lab@solo-lab` 两条都跑，第二条打印 `updated from <旧版本> to 1.3.0` 才算升上，再退出并重开桌面应用。
-- 1.2.x 和更早的版本建的项目不能用：命令遇到这种项目一律停下，什么都不写，报 `Set up by Solo-Lab 1.2.x or earlier: 1.3.0 does not upgrade it, nothing was written. Initialise a new directory instead.`。以前的记录直接在飞书和本地文件里看。
-- 要用，新建一个项目：换一个新目录初始化，用 v9 模板新建飞书项目空间。项目名不要和旧项目的空间同名。
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.0`. Then quit and reopen the desktop app.
+- Projects created with 1.2.x or earlier cannot be used. Commands stop at such a project, write nothing and report `Set up by Solo-Lab 1.2.x or earlier: 1.3.0 does not upgrade it, nothing was written. Initialise a new directory instead.`. Read the earlier records directly in Feishu and in the local files.
+- To use this version, create a new project: initialize a new directory, and create a new Feishu project space from the v9 template. Do not give the project the same name as the space of the old one.
 
 ## 1.2.1
 
