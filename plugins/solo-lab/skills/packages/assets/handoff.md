@@ -24,6 +24,9 @@ The researcher says something to you that is the work of another session. Write 
 ## What the researcher said
 <Their words, copied in the order they were said, not translated. Words of the advisor that they pass on: say so.>
 
+## What it is for
+<What the researcher wants of it, what they care about, and what they said they cannot judge, in their words, earlier ones too. None if they never said.>
+
 ## Settled
 <What they decided here, one line each. None if nothing is settled.>
 
@@ -37,5 +40,6 @@ The researcher says something to you that is the work of another session. Write 
 ## Rules
 
 - Copy the researcher's words. What you make of them goes under My understanding only.
+- What they care about goes along with every handoff. The coordinator who has the task puts it into its goal, and asks for the direction when it goes against the success criteria.
 - Write under Settled only what the researcher said yes to. A proposal of yours that they did not answer is open.
 - Keep it to what the receiver needs. Give the path or the link of long material instead of copying it.

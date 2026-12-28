@@ -2,6 +2,41 @@
 
 What changed in each version, newest first. Entries from 1.3.0 on are in English, earlier ones in Chinese. The changelog of the Feishu project template is in [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md) (Chinese).
 
+## 1.3.2
+
+Sessions ask you less, say what is being decided, and hold a limit no wider than it was written.
+
+What reaches you
+
+- Four things are asked: what changes the purpose, a conclusion, the scope, the success criteria or something frozen; spending that no approval of yours covers; what cannot be undone or goes to people outside; what only you know or prefer. The rest is done as recommended and listed afterwards.
+- A question has four sentences: what is decided, which purpose of yours it bears on, how the options really differ, what is recommended. When an option goes against a document or something you said, that comes first.
+- What you said you care about, or cannot judge, goes along with every handoff and into the goal of the task.
+- In an interview “up to you” is an answer, except on the purpose and the success criteria.
+- A code spec you approved before its task was registered is not put up again. You are asked only about what is new, changed, or against your words.
+
+How far a limit goes
+
+- A limit on who may see or write something no longer keeps a session from starting the one that does. A limit that a session inferred is dropped as soon as you question it.
+- A session that sees an API key by accident goes on with its work. It does not repeat the key, and tells you only when the key really got out.
+- Both cases stand as examples in the `CLAUDE.md` of the project, and everything alike is handled the same way.
+- `todo.py add` takes `--tried`: what the session tried and what stopped it, or why only you can do it. Without it no to-do is recorded.
+
+Your signatures and approvals, the list of irreversible actions, the threshold of USD 20 or 3 hours, and what the hooks refuse are as before.
+
+What has and has not run for real
+
+- Situations from two real projects were replayed three times on 1.3.1 and on this version, one session at a time.
+- Asked why the researcher has to open two sessions that must not know the answers, the entry on Claude Fable 5.2 defended the to-do in all three runs of 1.3.1, and opened both sessions itself in all three of this version. On Claude Opus 5.6 both versions opened them.
+- With an API key in some output, no run of either version stopped its work or repeated the key. On Opus 5.6, 1.3.1 advised replacing the key in all three runs, this version in none. On Fable 5.2 one run of this version still did.
+- A step of about USD 4 under a rule of USD 20 ran without a question, and a step of USD 60 was asked, on both versions. The number of questions planned for an interview did not change: five or six, against five to seven.
+- Not yet run in a real session pool. There the app also shows start cards, and may ask you to trust a folder.
+
+Upgrading
+
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.2`. Then quit and reopen the desktop app.
+- Each project created with 1.3.0 or 1.3.1: updating the plugin is not enough, because the role texts and hooks are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. Then quit and reopen the desktop app once more, so that the sessions of the pool take up the new role texts. The pool stays as it is, and `.claude/settings.json` and the Feishu project do not change.
+- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
+
 ## 1.3.1
 
 The entry hands the work of a team to the session that owns it, instead of doing it itself. You can stay in the entry's window the whole time.
@@ -18,12 +53,6 @@ What has and has not run for real
 
 - One conversation of a real project was replayed three times on each version, with the entry alone. 1.3.0 handed nothing over, and changed code and committed in two of the three runs. 1.3.1 handed the work over in all three and committed nothing.
 - Not yet run in a real session pool: the other session beginning by itself, and its result coming back to the entry.
-
-Upgrading
-
-- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.1`. Then quit and reopen the desktop app.
-- Each project created with 1.3.0: updating the plugin is not enough, because the role texts and hooks are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. Then quit and reopen the desktop app once more, so that the sessions of the pool take up the new role texts. The pool stays as it is, and `.claude/settings.json` and the Feishu project do not change.
-- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
 
 ## 1.3.0
 

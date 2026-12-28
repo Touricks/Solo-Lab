@@ -1,11 +1,12 @@
 # Quick decision template (the coordinator of any team to the researcher)
 
-Whatever the researcher has to decide or confirm reaches them as a link to a Feishu document that has the background. In the conversation each matter takes one line. First see which document it is:
+Whatever the researcher has to decide or confirm reaches them as a link to a Feishu document that has the background. In the conversation each matter takes the four sentences of “How you ask” in `CLAUDE.md`. First see which document it is:
 
 | What they have to do | What to write | Work item |
 | --- | --- | --- |
 | Sign or approve; decide what cannot be undone, or what changes the scope, the success criteria, what is frozen or the organization's rules; decide what takes something done by their own hand afterwards | A decision package (`decision.md`) | A Decision, in the decision queue |
-| Pick one or nod at anything else | A quick decision, one for each matter | None. It gets one when they decided and it is promoted |
+| Nothing: it can be undone, and spending stays within what they allowed | Nothing. Do what you would recommend, and list it in your next summary or delivery | None |
+| Pick one where their taste settles it, or something only they know | A quick decision, one for each matter | None. It gets one when they decided and it is promoted |
 | Do something by hand, with nothing to choose | A researcher to-do (`todo.py add`) | A Researcher to-do |
 
 A quick decision is no task package. It is not registered, it is not in the decision queue, nothing of it happens by default: it waits until the researcher decides. The script writes their answer into the same document. Feishu Project keeps only the decisions that are looked up again later, so each quick decision says whether you advise to promote it.
@@ -43,7 +44,7 @@ To change it before the researcher decided, change the two files and run the sam
 
 ```markdown
 ## What this is about
-<In words that somebody who read none of the material understands.>
+<In words that somebody who read none of the material understands: what is to be decided, and which purpose of the researcher it bears on. When an option goes against a document or their words, begin with that and the reason that stood there.>
 
 ## Why now
 <What is held up as long as this is not decided, and until when.>
@@ -57,6 +58,7 @@ To change it before the researcher decided, change the two files and run the sam
 
 ## Rules
 
+- Before you write one, see whether it has to be asked at all: “What you ask the researcher, and how far a limit goes” in `CLAUDE.md`.
 - One matter in each. Several matters are several quick decisions, and the entry lists them line by line.
 - The researcher can answer without looking anything up. Whatever name, number or list comes up is explained under “What this is about”: what it is, where it is, where it comes from. Write a list out, not “those ten” or “the four that are running”.
 - List only ways to do it. “Do not approve” is no option: the researcher can always say so. To go on as now is a way too: say what stays as it is.

@@ -48,7 +48,7 @@ Who accepts each step and what it requires is in `.solo-lab/org/phases.md` of th
 
 ## Ask first, then write
 
-Ask one question at a time. What the researcher cannot answer is written as “open”; do not make it up for them. What the code base, the data and the run records can tell you, look up first and do not ask.
+Only what passes “What you ask the researcher” in `CLAUDE.md` is a question; for the rest write what you recommend, and list it once at the end. Ask one question at a time. “Up to you” is an answer, except on the goal and the success criteria. What the researcher cannot answer is written as “open”; do not make it up for them. What the code base, the data and the run records can tell you, look up first and do not ask.
 
 1. Goal: which question is to be answered, why now, and who uses the result.
 2. Success criteria: what counts as success, as a number or a condition that can be checked. They are written down before there are results, because criteria set afterwards tend to drift toward the results. When it is compared with a baseline that has not been measured yet, write it relative to the baseline, for example 2 points above it. The reproduction goes to a task session as “Sort the work first” above says, and the baseline it measures goes into the spec at step 3.

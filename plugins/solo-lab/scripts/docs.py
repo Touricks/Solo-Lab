@@ -835,7 +835,7 @@ def brief_upload(lg, path, doc=None, replace=False):
     notice = lg.spec.term("msg", "notice")
     advice = "its author %s" % ("advises to promote it to a decision" if d.data["promote"] else "advises not to promote it")
     if me.get("role") == lg.spec.rules["entry"]["role"] or not me:
-        then = "Give the researcher the link: one line in the conversation, since all of the background is in the document; %s. Once they have decided, run %sdocs.py brief %s --words '<their words>' --apply to write it back into the document." % (advice, RUN, rel)
+        then = "Give the researcher the link, with the four sentences of “How you ask” in CLAUDE.md; %s. Once they have decided, run %sdocs.py brief %s --words '<their words>' --apply to write it back into the document." % (advice, RUN, rel)
     else:
         then = "Next, send the router %s a 【%s】: the researcher is to confirm <one sentence> <the link above>; %s. The router passes it on to the entry. A quick decision is not registered and does not go into the decision queue." % (
             lg.spec.rules["naming"]["fixed_sessions"]["pmo-router"], notice, advice)

@@ -29,7 +29,7 @@ HANDOFF_SAY = ("Handed over to %s. It has not been woken: it reads the handoff a
                "here. Open that session and send one message; nothing has to be said again.")
 # The entry's handoff has the receiver begin: the researcher stays with the entry (their words of 2026-12-27).
 HANDOFF_BEGIN = (" The researcher stays with %s: begin now, and do not wait for them to come. Send %s a 【%s】 when the work is done and when you need something "
-                 "from them, in three lines at most with the links.")
+                 "from them, with the links: what is done in three lines at most, what you need in the four sentences of “How you ask” in CLAUDE.md.")
 HANDOFF_SEND = ("Handed over to %s.%s\n"
                 "1. %s\n"
                 "2. Tell the researcher in one line, in their language, who has it, and keep the link as it is: %s. They can stay here: you bring them what comes of it.")

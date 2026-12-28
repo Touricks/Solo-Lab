@@ -2,7 +2,7 @@
 
 What the researcher has to decide, sign or approve goes into a decision package, one matter in each. The coordinator that writes it uploads it, and the scribe makes a Decision of it. Write one for whatever changes how other sessions work: another goal, other acceptance criteria, another spec, resources used, a new constraint. What changes only how your own session works needs none. Two things are written elsewhere:
 
-- They only have to pick one or to nod, and what follows can be undone: a quick decision (`brief.md`). A change of the scope, of the success criteria, of what is frozen or of the organization's rules stays a decision package.
+- What follows can be undone, and their taste or something only they know settles it: a quick decision (`brief.md`). When neither does, and only your own work changes, do what you would recommend and report it. A change of the scope, of the success criteria, of what is frozen or of the organization's rules stays a decision package.
 - They only have to do something by hand, with nothing to choose, for example connect to a cluster again, download data or sign in to a VPN: a researcher to-do (`todo.py add`).
 
 | Channel | When | After the registration |
@@ -55,7 +55,7 @@ Leave `work_item` and `version` alone once the scripts have written them. To cha
 
 ```markdown
 ## In short
-<One sentence: what the researcher has to decide, or what they have decided already.>
+<What the researcher has to decide, or has decided already, and which purpose of theirs it bears on: one sentence. When an option goes against a document or something they said, one more in front of it: which one, and the reason that stood there.>
 
 ## Background
 <Three to five sentences, only what it takes to decide.>
@@ -145,6 +145,7 @@ The researcher sees next to your question what was decided before. The script wr
 
 ## More rules
 
+- What tells the options apart comes first in `approach`, not what they have in common. Take no name for an option that means something else in the task, such as a group of the experiment.
 - “Background” has only what it takes to decide, and it can be read by itself: no “as above”, nothing about how you came here. Later decisions link to it. The details go under “References”.
 - A constraint that nobody confirmed narrows the choice without the researcher knowing. “Not on the cluster” in a charter, for example, may be what its sender supposed.
 - After the registration do nothing more that favors one of the options.

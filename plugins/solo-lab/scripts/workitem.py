@@ -492,7 +492,7 @@ def mark_superseded(lg, item_id, undo=None):
             elif not undo and it["state"] == lg.state(wid, "pending"):
                 settle(lg, old)
                 print("#%s was at “%s” again and waits for nobody now. It cannot be archived: %stodo.py add --for %s --text 'Terminate #%s on the web page' --why "
-                      "'#%s takes its place' --done-when '#%s is terminated'" % (old, it["state"], core.RUN, old, old, new, old))
+                      "'#%s takes its place' --done-when '#%s is terminated' --tried 'theirs alone: no script terminates a work item'" % (old, it["state"], core.RUN, old, old, new, old))
         except core.LedgerError as e:
             whole = False
             # one that may have got there is in the space and not in the receipt, and would read as somebody's edit
@@ -1621,7 +1621,7 @@ def decided_lines(lg, item_id, rec, executor=None):
         lines.append("Work items affected: %s. Put this line into the receipt: the router %s tells the sessions responsible for these work items with a 【%s #%s】; when the router is not the one that asked, the one that asked passes it on to the router with a 【%s #%s】." % (
             ", ".join("#%s" % i for i in affected), core.fixed_session(lg, "pmo-router"), notice, item_id, notice, item_id))
     if executor == core.RESEARCHER:                   # A11: no to-do from the draft; the session waiting on the step writes it
-        lines.append("The researcher carries it out. As soon as the step that they have to do by hand can be written down (what, why, and when it counts as done), the session that waits for its result runs todo.py add --for %s; "
+        lines.append("The researcher carries it out. As soon as the step that they have to do by hand can be written down (what, why, when it counts as done, and why it is theirs), the session that waits for its result runs todo.py add --for %s; "
                      "when that can be written now, do it now. Put this line into the receipt." % item_id)
     return lines
 
@@ -2808,7 +2808,7 @@ def archive(lg, item_id):
             # not confirmed to get it there: the researcher terminates it on the web page (the researcher,
             # 2026-11-20). The message says how to ask, since this is where a session learns that it must.
             raise core.LedgerError("#%s has not come to the last step “%s”: it is at “%s” now. Have the steps before it confirmed, then archive it.\nIf this work item was made by mistake, or is not to be done any more, do not confirm the steps before it just to archive it, "
-                              "and write no decision package: run %stodo.py add --for %s --text 'terminate #%s on the web page' --why '<why it is not wanted any more>' --done-when '#%s is terminated', "
+                              "and write no decision package: run %stodo.py add --for %s --text 'terminate #%s on the web page' --why '<why it is not wanted any more>' --done-when '#%s is terminated' --tried 'theirs alone: no script terminates a work item', "
                               "which records a researcher to-do, and the researcher terminates it on the web" % (
                 item_id, (last or {}).get("name") or lg.spec.term("step", "archive"), ", ".join(n["name"] for n in nodes if n["status"] == "doing") or "no node of the flow",
                 core.RUN, item_id, item_id, item_id))

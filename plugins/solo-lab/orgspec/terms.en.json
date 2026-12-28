@@ -424,6 +424,7 @@
       "what": "What you need to do",
       "why": "Why",
       "done_when": "Done when",
+      "tried": "What was tried",
       "close": "When it is done, tick the Feishu task or say so in the conversation.",
       "more": "More background"
     },

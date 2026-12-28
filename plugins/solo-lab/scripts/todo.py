@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """researcher to-do: something the researcher is to do by hand and that takes no decision.
 
-    todo.py add --text T --why W --done-when D [--for ID] [--body FILE]
+    todo.py add --text T --why W --done-when D --tried R [--for ID] [--body FILE]
                                               a background document, a work item of the type researcher to-do and a
                                               Feishu task assigned to the researcher, made by this one command;
                                               a line in pool.json first, and a message in the entry's inbox
@@ -54,7 +54,7 @@ def background(entry, title=True):
         "- " + say("pair", name=names.term("wi_field", "todo.sender"), value=entry["by"] if core.SESSION_NAME.match(entry["by"]) else entry["sender"]),
         "- " + say("pair", name=names.term("wi_field", "todo.source_item"), value=item), "",
         "## " + say("todo.what"), "", entry["text"].strip(), "", "## " + say("todo.why"), "", entry["why"].strip(), "",
-        "## " + say("todo.done_when"), "", entry["done_when"].strip(), "", say("todo.close"), ""]
+        "## " + say("todo.done_when"), "", entry["done_when"].strip(), "", "## " + say("todo.tried"), "", (entry.get("tried") or say("nothing")).strip(), "", say("todo.close"), ""]
     if (entry.get("more") or "").strip():
         lines += ["## " + say("todo.more"), "", entry["more"].strip(), ""]
     return "\n".join(lines)
@@ -212,10 +212,10 @@ def asker(lg, line, side):
     return by if core.SESSION_NAME.match(by or "") else core.lead_named(lg, side)
 
 
-def add(root, policy, text, why, done_when, item=None, body=None):
-    lacking = [flag for flag, v in (("--text", text), ("--why", why), ("--done-when", done_when)) if not (v or "").strip()]
+def add(root, policy, text, why, done_when, tried, item=None, body=None):
+    lacking = [flag for flag, v in (("--text", text), ("--why", why), ("--done-when", done_when), ("--tried", tried)) if not (v or "").strip()]
     if lacking:
-        print("Error: a researcher to-do says three things: --text what they are to do, --why why (what is stuck if it is not done), --done-when when it counts as done. Missing: %s." % ", ".join(lacking))
+        print("Error: a researcher to-do says four things: --text what they are to do, --why why (what is stuck if it is not done), --done-when when it counts as done, --tried what you tried yourself and what stopped it, or why it is theirs alone (a login, a payment, a word to somebody outside). When you have not tried it, try it first. Missing: %s." % ", ".join(lacking))
         return 1
     more = None
     if body:
@@ -238,7 +238,7 @@ def add(root, policy, text, why, done_when, item=None, body=None):
         if not same:
             n = max([t["n"] for t in pool.open_todos(pl)] + [int(pl.get("todo_seq") or 0)]) + 1
             pl["todo_seq"] = n
-            pl["todos"].append({"n": n, "text": text.strip(), "why": why.strip(), "done_when": done_when.strip(), "item": item,
+            pl["todos"].append({"n": n, "text": text.strip(), "why": why.strip(), "done_when": done_when.strip(), "tried": tried.strip(), "item": item,
                                 "more": more, "by": by, "sender": side, "at": pool.stamp()})
     if same:
         print("This is recorded already (number %d%s) and was not recorded again." % (same["n"], ", work item #%s" % same["work_item"] if same.get("work_item") else ", not on Feishu yet"))
@@ -497,6 +497,7 @@ def main(argv=None):
     p.add_argument("--text", help="what the researcher is to do")
     p.add_argument("--why", help="why")
     p.add_argument("--done-when", help="when it counts as done")
+    p.add_argument("--tried", help="what the session tried itself and what stopped it, or why it is the researcher's alone")
     p.add_argument("--for", dest="item", metavar="ID", help="the ID of the work item it belongs to")
     p.add_argument("--body", metavar="FILE", help="a local file with more background")
     sub.add_parser("push")
@@ -516,7 +517,7 @@ def main(argv=None):
         return 1
     policy = pool.need_pool(root)
     if args.cmd == "add":
-        return add(root, policy, args.text, args.why, args.done_when, args.item, args.body)
+        return add(root, policy, args.text, args.why, args.done_when, args.tried, args.item, args.body)
     if args.cmd == "push":
         return push(root, policy)
     if args.cmd == "sync":

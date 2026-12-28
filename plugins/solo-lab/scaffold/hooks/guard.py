@@ -169,7 +169,7 @@ def as_needed(policy, c):
 DOC_DOMAINS = ("docs", "wiki", "drive", "markdown")      # where documents live: what is in the knowledge base goes through docs.py
 # What a session does with a command only the researcher runs (1.1.6: a researcher to-do says what, why and when it counts as done).
 ASK_RESEARCHER = ("record it as a researcher to-do: python3.12 -I .claude/solo-lab/bin/todo.py add --text '<the whole command>' "
-                  "--why '<why it has to run, and what is held up without it>' --done-when '<how to tell that it has run>'.")
+                  "--why '<why it has to run, and what is held up without it>' --done-when '<how to tell that it has run>' --tried '<that it was refused, and by what>'.")
 AS_HINT = {"user": "commands for the knowledge base, documents and cloud space run as the researcher, with --as user",
            "bot": "messages and event subscriptions run as the bot, with --as bot"}
 DOCS_PY = ("Documents in the knowledge base are written only by the document script: upload with docs.py upload, revise with docs.py revise, add supporting material for the researcher with docs.py page, "
