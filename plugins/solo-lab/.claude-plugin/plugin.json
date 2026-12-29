@@ -1,7 +1,7 @@
 {
   "name": "solo-lab",
   "description": "Solo-Lab: seven teams, each led by a coordinator that opens task sessions when they are needed, with one Claude desktop session per role. Three kinds of task package; Feishu Project keeps the task ledger, Feishu Docs the content. PMO-coordinator is the entry.",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "license": "MIT",
   "author": {
     "name": "Fanshi"

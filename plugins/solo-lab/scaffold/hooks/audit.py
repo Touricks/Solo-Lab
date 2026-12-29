@@ -9,6 +9,8 @@ Also:
 - completes a claim in two steps. `pool.py claim` (whose Bash sees the desktop
   session ID) leaves a pending entry; when that command has run in the same
   session, outside any subagent, this hook turns it into the claim.
+- tells a coordinator once in a turn, after LONG_TURN minutes, to give the rest of the work away: until the turn
+  is over no message from another session reaches it.
 The hook never blocks; problems are written to the log as audit_error records.
 """
 import datetime
@@ -103,6 +105,27 @@ def answered(root, sid, agent_id=None):
     pool.update_session(root, sid, lambda st: pool.end_wait(st, agent_id))
 
 
+LONG_TURN = 5
+LONG_TOLD = ("This turn has gone on for %d minutes, and no message from another session reaches you before it ends. What you finish within 5 minutes more, finish. "
+             "Otherwise go on to the next break, give the rest to a subagent in the background with the five things your role file names under “When you are in the middle of work that turns out long”, and end the turn.")
+
+
+def long_turn(data, policy, root):
+    """The reminder for a coordinator of a team whose turn has become long, or None. A subagent's own calls do not count."""
+    sid = data.get("session_id") or ""
+    if data.get("agent_id"):
+        return None
+    state = pool.load_session(root, sid)
+    began = pool.parse_time(state.get("turn_at"))
+    if state.get("long_told") or not began or (pool.now() - began).total_seconds() < LONG_TURN * 60:
+        return None
+    who = pool.identify(data, policy, root)
+    if who.origin != "claim" or not str(who.role).endswith("-coordinator") or who.role == policy.get("entry_role"):
+        return None
+    pool.update_session(root, sid, lambda st: st.update({"long_told": True}))
+    return LONG_TOLD % LONG_TURN
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -115,6 +138,9 @@ def main():
         command = (data.get("tool_input") or {}).get("command") or ""
         if policy:
             answered(root, data.get("session_id") or "", data.get("agent_id"))
+            told = long_turn(data, policy, root)
+            if told:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": data.get("hook_event_name") or "PostToolUse", "additionalContext": told}}, ensure_ascii=False))
         tool = str(data.get("tool_name") or "")
         if tool not in ("Bash", "Monitor") and not tool.endswith("run_in_terminal"):
             return 0

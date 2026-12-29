@@ -34,7 +34,7 @@ The researcher says something to you that is the work of another session. Write 
 <What still has to be asked or decided, one line each. None if nothing is open.>
 
 ## My understanding
-<What you take it to mean and what you already looked up. Mark every guess as a guess.>
+<What you take it to mean, which earlier arrangement it changes and which work in hand has to stop. Mark every guess as a guess. The entry leaves open how it is done, on what, by which measure and from which threshold on.>
 ```
 
 ## Rules

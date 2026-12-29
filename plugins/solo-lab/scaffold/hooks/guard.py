@@ -666,6 +666,22 @@ TEAM_WORK = ("this looks like the work of a team, and %s does none of it unless 
 SCRATCH = tuple(os.path.realpath(d) for d in ("/tmp", "/var/tmp", tempfile.gettempdir()))
 
 
+CODE_FILE = re.compile(r"\.(?:py|ipynb|swift|js|jsx|ts|tsx|sh|r|jl|go|rs|c|cc|cpp|h|java|kt|sql)$", re.I)
+LONG_WORK = ("this is code, and a coordinator gives code away before it begins: a subagent in the background writes and runs it, by the acceptance criteria you set (the section “Handing out work in your team” of your role file). "
+             "A count or a check of a few lines you may finish yourself.")
+
+
+def long_work(data, who, policy, soft):
+    """A reminder for the coordinator of a team, once in a turn, when it writes code with the edit tools. It stops nothing; a subagent's own files do not count."""
+    path = (data.get("tool_input") or {}).get("file_path") or (data.get("tool_input") or {}).get("notebook_path") or ""
+    if who.origin != "claim" or not str(who.role).endswith("-coordinator") or who.role == policy.get("entry_role") or data.get("agent_id") or not CODE_FILE.search(path):
+        return
+    root, sid = project_root(data), data.get("session_id") or ""
+    if not pool.load_session(root, sid).get("code_told"):
+        pool.update_session(root, sid, lambda st: st.update({"code_told": True}))
+        soft.append(LONG_WORK)
+
+
 def team_work(data, who, policy, soft):
     """A reminder for the entry when it edits a file outside its own folders or commits or pushes: it hands such work over.
     It stops nothing, and a file changed by a shell command is not seen."""
@@ -933,6 +949,9 @@ def check_agent(data, who, policy, soft):
     if target == policy.get("scribe_role"):
         fixed = (policy["agents"].get(target) or {}).get("fixed_session") or target
         return Verdict("deny", "The scribe is not started with the Agent tool: %s" % to_the_scribe(who, policy, "send registration requests to %s by message." % fixed))
+    # The desktop app gives true and false, some versions the words. One that is left out decides by the type of subagent.
+    if who.origin == "claim" and str(who.role).endswith("-coordinator") and not data.get("agent_id") and str(tool_input.get("run_in_background")).lower() != "true":
+        return Verdict("deny", "Start it with run_in_background true and end your turn after that: while a coordinator waits for a subagent, no message from another session reaches it, a change of direction neither.")
     if target in policy["agents"]:
         soft.append("To assign work to %s, send its session a message (first run pool.py show --role %s); do not start another instance outside the pool with the Agent tool." % (target, target))
     return Verdict()
@@ -1089,6 +1108,7 @@ def evaluate(data):
         verdict = Verdict()
     if verdict.decision != "deny" and tool in ("Bash", "Edit", "Write", "NotebookEdit"):
         team_work(data, who, policy, soft)
+        long_work(data, who, policy, soft)
     touch(root, data, who)
     log(root, data, who, verdict, soft)
     return verdict, soft

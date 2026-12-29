@@ -687,14 +687,23 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
     if rank == LEAD:
         # 1.1.0: a sequence has no middle rank. What goes to a task session is a hand-down request: the task session hands in a plan first and the
         # coordinator confirms it (the first step of a same-team request). 1.2.0: the only relation of a same-team request, and a work item.
-        lines.append("- Handing work to your team's task sessions: read the section “%s” of your role file first. It says when to hand it over, to whom, how to assign it, how to agree on a plan, how to accept, and how to refill." % DELEGATE)
+        # The researcher, 2026-12-28: a coordinator that did the work itself read “stop” only when the work was done, 7 minutes
+        # later. What another session sends arrives between turns.
+        lines.append("- Give long work away before you begin: writing code, running a script for numbers, reading 3 or more outside sources, waiting for a job. "
+                     "Read the section “%s” first, then end your turn: messages reach you only between turns." % DELEGATE)
         # 1.1.8: the core names the package for the task session (output); what goes into it is read when the package is written.
         # rules.json keeps the two parts apart (core, detail): nothing here depends on where a sentence ends.
         member = spec.sequence(seq)["ranks"][LEAD]["to_member"]
         if member:
             delegate.append("- In a request package for a task session: %s." % member["detail"].rstrip("."))
-        delegate.append("- Do the work yourself, with subagents for the parts that stand alone, and let new work wait until the work in hand is done. A task session takes it in four cases alone: the work in hand waits for a job outside, a review or an answer of the researcher; "
-                        "the new work has to be handed in first; nothing it makes has to be merged (looking things up, reviewing code, trying several ways to keep one); the researcher wants to watch it being made. Whatever the case, %s." % overlap)
+        delegate.append("- Who takes long work: a subagent of yours, in the background (Agent tool, `general-purpose`, `run_in_background`). A task session takes it in two cases: it goes over several deliveries, or the researcher wants to watch it being made. New work does not wait for the work in hand, with one exception: %s." % overlap)
+        delegate.append("- What the subagent gets: the goal with the researcher's words, the acceptance criteria, the files it may change, where the result goes, and what is left alone. Once it is started, end your turn at once with one line on what is running: a decision package, a check or anything else that comes to mind waits for its report, since until your turn ends you read no message. "
+                        "When it hands back, hold the result against the criteria yourself. Say what you checked and whether it passes, and give the link of the result instead of writing it again. When it fails them, tell the same subagent what to change. You upload and have things registered.")
+        delegate.append("- When the researcher changes the direction, stop the work at once, with TaskStop for a subagent and `stop_session` for a task session that you opened, then hand out the new work. For anything else let it come to its end.")
+        delegate.append("- When you are in the middle of work that turns out long (after 5 minutes the hook says so once): what is done within 5 minutes more you finish. Otherwise go on to the next break, such as a script that has run or a section that is written, and give the rest away with five things: "
+                        "the goal and the researcher's words; what is done, with the evidence; where the files are; the next step; what is dropped.")
+        delegate.append("- Three examples. “Has anybody made a benchmark for this?”: a subagent reads the papers, and you check the numbers you pass on in the source. “Measure a baseline on one film first”: you choose the film, the measure and the threshold, a subagent runs it. "
+                        "“Leave that, measure the baseline first”: stop the subagent that builds, then start the one that measures. A question on what your own spec says you answer at once.")
         delegate.append("- To hand over “Build” of a general task, send `%s: <links of the code spec, the implementation plan and the task list>`. "
                         "There is no request package and no plan to confirm: the task session starts at the row “Build” of `.claude/solo-lab/general-task.md`. "
                         "It sends you the summary of each group with 【%s #ID】, and the delivery doc with 【%s #ID】. You are still the one who accepts the step: you tell the researcher and the router, and ask the scribe to confirm it." % (
@@ -724,7 +733,7 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
                          report, scribe, reg, receipt, resume, report))
         delegate.append("- Limit and refill: your team has at most %d task sessions. When none is free, work waits. "
                      "`pool.py refill %s --for %s-<short name of the task>` prints the row to open and how. When the researcher asked for it in this session, “refill” or “open another …”, open it at once. Otherwise put up its start card in the same turn: it opens when they click it here. "
-                     "When the app or auto mode lets neither through, they may be on their phone, where no session can be opened: do what is urgent yourself, let the rest wait, and say so in one line." % (spec.rules["limits"]["task"], zero, pol["abbrev"]))
+                     "When the app or auto mode lets neither through, they may be on their phone, where no session can be opened. Give the work to a subagent in the background, and say so in one line." % (spec.rules["limits"]["task"], zero, pol["abbrev"]))
     else:
         # 1.1.8: the plan template says what to write, how to upload it and whom to hand it to; the core keeps when to start
         lines.append("- For an assigned request the plan comes first: write it by `.claude/solo-lab/templates/plan.md` (what a plan of your team has to say is the first item of “What you produce” above). The template says how to upload it and hand it to whoever assigned the work. "
@@ -767,7 +776,7 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
         lines.append("- When a project task comes to a step your team accepts, that step is yours to move on. The scribe tells you with 【%s】 once it has confirmed the step before. First see what is required with `ledger.py next <project task ID>`. "
                      "Before you fill in fields, hang up supporting material or ask the scribe to confirm the step, read the section “%s” of your role file." % (notice, STEP))
         step.append("- When a project task comes to a step your team accepts, that step is yours to move on; the scribe tells you with 【%s】 once it has confirmed the step before. First see what this step requires with `python3.12 -I .claude/solo-lab/bin/ledger.py next <project task ID>`. "
-                    "What your team does itself you do, or a task session when one of the four cases holds; for the help of another team send a cross-team request. An output that needs a link gets it in one of two ways. What you wrote yourself (a spec or a requirements doc you worked out with the researcher, and the like): write it locally "
+                    "What your team does itself you do, and long work you give away (“%s”); for the help of another team send a cross-team request. An output that needs a link gets it in one of two ways. What you wrote yourself (a spec or a requirements doc you worked out with the researcher, and the like): write it locally "
                     "and put it up yourself with `docs.py attach <task ID> <field> <local file> --apply`: it goes into the node of the project task that is for that field. In the registration request write the field as `<field>=@<local file>`; the scribe finds the document by the file and fills in the link. "
                     "When the researcher has to read it before signing, put the link that attach printed into the decision package. What you handed out (a context doc, an experiment plan, notes of a trial: what has to be looked up, run or put together) "
                     "goes by a same-team request of your team: once it is accepted, use the link of the Delivery doc of the one that took it on, which is in the field “Delivery doc” of that request. "
@@ -777,7 +786,7 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
                     "To give the output of a step that is confirmed already a new version, do not go back a step: the author of the document, or whoever accepts that step, puts the new one up and asks the scribe to change the field, with one sentence on what this version changes, which the scribe records as a comment. "
                     "Once a project task is signed, what is frozen (the experiment spec, the eval protocol with its eval set version, the total budget) is not replaced this way, and the script stops it. To change it, ask the scribe to roll the task back to step 3 “Design experiment”, put the new version in, then ask for a fast-forward: write “Fast-forward: #<project task ID>, by <your session name>”. It stops at “Sign off”: ask the researcher to approve the new version once, then fast-forward again. "
                     "Supporting material that is in no field and that the researcher is to read or comment on (a document on the baseline, an explanation in plain words, notes of a search, and the like) you put up yourself with `docs.py page <work item ID> <file> --note '<what it is>' --apply`. "
-                    "On a project task it goes into “Working notes”; with `--kind report` into “Results”, with `--kind handover` into “Handoffs”, and with `--field <field>` under the document of that field. On a request or a decision it goes under the main document. Put the link into the decision package or the quick decision and do not copy the text." % (notice, scribe, reg))
+                    "On a project task it goes into “Working notes”; with `--kind report` into “Results”, with `--kind handover` into “Handoffs”, and with `--field <field>` under the document of that field. On a request or a decision it goes under the main document. Put the link into the decision package or the quick decision and do not copy the text." % (notice, DELEGATE, scribe, reg))
         if seq == "infra":
             step.append("- “Review and deploy”, step 7 of a formal experiment, is yours to have confirmed, and Quality-coordinator reviews the code. Send them a cross-team request with the commit and the link of the code spec, "
                         "or of the experiment spec when there is none. They store the code review doc on the project task. Ask the scribe to confirm the step only once you have that document and its verdict is Passed. "
@@ -819,7 +828,7 @@ def agent_mechanics(spec, seq, rank, name, pol, task, policy):
         "\n\n### %s\n\n%s" % (title, "\n".join(body)) for title, body in sections if body)
 
 
-DELEGATE, DECIDE = "Handing work to your team's task sessions", "What the researcher settles, picks or approves"
+DELEGATE, DECIDE = "Handing out work in your team", "What the researcher settles, picks or approves"
 CROSS, STEP, COMPACT = pool_state.CROSS, pool_state.STEP, pool_state.COMPACT          # a hook or a command names these
 ADVISOR = "Writing the %s" % orgspec.NAMES.term("msg", "crossref")         # Comms-coordinator alone has it
 ON_DEMAND_NOTE = "This section is not put into your context with the role text. Before you do one of the things below, read its part first."

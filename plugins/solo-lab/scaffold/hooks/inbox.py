@@ -156,7 +156,7 @@ INBOX = "see to them before you answer the researcher"
 ENTRY_WOKEN = ("Another agent session woke this turn%s, and the researcher is probably away. Write at most one line of status for the researcher: ask nothing, do not mark it as “waiting for the researcher's answer”, "
                "and do not repeat decisions that are registered already; the hook takes out a question at the end of the turn.")
 # 2026-12-27: the researcher stays with the entry, and a day after it had named the owner of every step it did one of them itself.
-ENTRY_TALK = ("When what they say leads to the work of a team (code, a spec, a plan, a run, a review, a document of a task), do not do it here: find whose step it is (`ledger.py next <ID>`, or the table in CLAUDE.md), "
+ENTRY_TALK = ("When what they say leads to the work of a team (anything that has to be looked up outside the project, the choice of a method, a measure or a threshold, code, a spec, a plan, a run, a review, a page or a document), do not do it here, nor a first part of it: find whose step it is (`ledger.py next <ID>`, or the table in CLAUDE.md), "
               "run notify.py handoff, send the 【%s】 it prints, and tell them who has it. That a step needs no approval does not make it yours. Only when they say in plain words that you are to do it yourself, do that one thing here.")
 BROUGHT_BACK = "This 【%s】 is from a coordinator. When it is about work you handed over, tell the researcher what came of it, in three lines at most, and what it needs from them in the four sentences of “How you ask” in CLAUDE.md, with the links: that is no question at the end of the turn. What they allowed already, or the coordinator could do itself, do not pass on: tell the coordinator so."
 POOL_WOKEN = "Another agent session woke this turn%s: ask the researcher nothing, and write what has to be decided into a package, by the rules; the hook takes out a question at the end of the turn."
@@ -389,7 +389,13 @@ def pool_prompt(data, policy, root):
     stamp = pool.stamp(at)
 
     def change(st):
+        before = st.get("status", "")
         st.update({"status": "busy", "status_at": stamp, "prompts": st.get("prompts", 0) + 1, "turn_origin": origin})
+        # when this turn began. A message that comes in the middle of one (a subagent's report) begins none
+        if origin == "researcher" or not st.get("turn_at") or not str(before).startswith(("busy", "waiting")):
+            st["turn_at"] = stamp
+            for mark in ("long_told", "code_told"):
+                st.pop(mark, None)
         for k in ("quota", "quota_at", "prev_status", "prev_status_at", "ask_ok") + pool.WAIT_KEYS:
             st.pop(k, None)
         if origin == "researcher" and not opened:   # the opening line starts the session, it is no talk yet

@@ -2,6 +2,36 @@
 
 What changed in each version, newest first. Entries from 1.3.0 on are in English, earlier ones in Chinese. The changelog of the Feishu project template is in [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md) (Chinese).
 
+## 1.3.3
+
+Coordinators give long work away and stay within reach, and the entry looks nothing up before it hands work over.
+
+Coordinators
+
+- A coordinator no longer does long work itself. It splits the work, sets the acceptance criteria, checks what comes back, talks with you, and answers what takes five minutes. Before, it did the work itself, and a message that told it to stop reached it only when the work was finished.
+- Work is long when code is written, a script is run for its numbers, 3 or more outside sources are read, or a job outside is waited for.
+- Long work goes to a subagent in the background. A separate task session is opened when the work goes over several deliveries, or when you want to watch it. This replaces the rule that new work queues behind the current work, and the four cases of 1.3.0. The limit of 5 task sessions for each team stays, and work that would change the same files still queues.
+- When you change the direction, the coordinator stops the work under way at once and hands out the new work.
+- The hook refuses a subagent that a coordinator would have to wait for. Once in a turn it reminds a coordinator that writes code itself, and once when the turn has gone on for 5 minutes.
+
+The entry
+
+- `PMO-coordinator` hands work over without searching the web first, and leaves the method, the measure and the threshold to the team. It looks something up only when you name it for that.
+- A handoff says what only the entry sees: which earlier arrangement your words change, which work has to stop, and which limit they touch.
+
+What has and has not run for real
+
+- In a real project a coordinator with three background subagents running read and acted on two messages before the first subagent was done.
+- Situations from a real project were replayed on 1.3.2 and on this version. Given a script to write and run, the coordinator did it itself in all three runs of 1.3.2, and gave it away in all six of this version. When the direction changed, the work was stopped within 25 seconds in all six; on 1.3.2 the scripts had already been written and run.
+- Asked to measure a baseline first, the entry handed the work over in all three runs of this version, and in none of 1.3.2.
+- Not shown by the replays: the entry searching the web before a handoff. It happened in real use of 1.3.2 but in no replay of either version.
+
+Upgrading
+
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.3`. Then quit and reopen the desktop app.
+- Each project created with 1.3.0, 1.3.1 or 1.3.2: updating the plugin is not enough, because the role texts and hooks are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. Then quit and reopen the desktop app once more, so that the sessions of the pool take up the new role texts. The pool stays as it is, and `.claude/settings.json` and the Feishu project do not change.
+- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
+
 ## 1.3.2
 
 Sessions ask you less, say what is being decided, and hold a limit no wider than it was written.
