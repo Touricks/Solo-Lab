@@ -28,7 +28,6 @@ PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ORGSPEC_DIR = os.path.join(PLUGIN_ROOT, "orgspec")
 TERMS_FILE = "terms.en.json"          # another language is another file: init and check take the name from here
 TOKEN = re.compile(r"\{([a-z_]+):([a-z0-9_.]+)\}")
-NUMBERS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")          # by the number they say
 RANK_NUM = {word: rank for rank, word in pool.RANK_WORDS.items()}
 # The dispatch graph's groups of edges (rules.json dispatch). assign is the hierarchy, and the roles a role
 # opens and hands work to are read from it alone (dispatch_targets); direct holds the edges beside it: a coordinator to
@@ -212,8 +211,8 @@ class OrgSpec:
             row = s["router"]
             tell = self.to_entry()
             outputs = self.render(row["outputs"])
-            outputs.insert(1, "To the entry: only %s kinds of message: %s. One kind of exception goes to the entry as well: %s" % (
-                tell["count"], ", ".join(tell["messages"] + [tell["unsure"]]), ", ".join(tell["exceptions"])))
+            outputs.insert(1, "To the entry: only what one of these words names, in the line `Why:` of the message. %s. These go into the status block and not to the entry: %s" % (
+                tell["list"], ", ".join(tell["exceptions"])))
             rows[ROUTER] = {"label": row["label"], "given": self.render(row["given"]),
                             "outputs": outputs, "escalate": self.render(row["escalate"])}
         return {"id": sid, "cn": cn, "abbrev": s["abbrev"], "title": s["title"],
@@ -237,12 +236,13 @@ class OrgSpec:
         return whole, core, member
 
     def to_entry(self):
-        """What the router passes to the entry (1.1.8): a fixed set of messages and one class of exceptions. The
-        router's text, its row in .solo-lab/org/org.md and the entry's text are rendered from this one list."""
+        """What the router sends the entry: only what is for the researcher, or work of the entry itself, each under one word
+        that its message names in the line `Why:` (the researcher, 2026-12-29). The exceptions go into the status block. The
+        router's text, its row in .solo-lab/org/org.md, the entry's text and the hook that checks the line are made from this one list."""
         t = next(s for s in self.rules["sequences"] if s["id"] == "pmo")["router"]["to_entry"]
-        return {"messages": self.render(t["messages"]), "unsure": self.render(t["unsure"]),
-                "exceptions": self.render(t["exceptions"] + t["cross_exceptions"]), "cross": self.render(t["cross_exceptions"]),
-                "count": NUMBERS[len(t["messages"]) + 1]}
+        why = {w["word"]: self.render(w["when"]) for w in t["why"]}
+        return {"why": why, "list": "; ".join("`%s`: %s" % pair for pair in why.items()),
+                "exceptions": self.render(t["exceptions"] + t["cross_exceptions"]), "cross": self.render(t["cross_exceptions"])}
 
     # ------------------------------------------------------- whole-org text
     def rank_rows(self):

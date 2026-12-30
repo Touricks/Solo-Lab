@@ -168,7 +168,7 @@ def announce(root, policy, n):
     if not e or e.get("told"):
         return
     where = "work item #%s, Feishu task %s" % (e["work_item"], e.get("task_link") or e.get("task")) if e.get("linked") else "not on Feishu yet; when what is missing is there, run todo.py push"
-    said = "Researcher to-do %d: %s (from %s%s). %s. Tell the researcher in one line; when they have done it, or say that it need not be done, run %stodo.py done %d --note '<their words>'." % (
+    said = "Researcher to-do %d: %s (from %s%s). %s. Tell the researcher once, with the background; when they have done it, or say that it need not be done, run %stodo.py done %d --note '<their words>'." % (
         n, short(e["text"], 80), e["by"], ", for #%s" % e["item"] if e.get("item") else "", where, RUN, n)
     pool.append_inbox(root, entry_session(policy), {"id": uuid.uuid4().hex[:12], "ts": pool.stamp(), "from": e["by"], "read": False, "text": said})
     save(root, n, told=True)

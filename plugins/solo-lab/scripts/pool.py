@@ -1085,6 +1085,15 @@ def parse_message(policy, text):
     return None
 
 
+WHY_RE = re.compile(r"^\s*(?:[-*]\s+)?\**Why:\**\s*`?([a-z]+)", re.I)
+
+
+def why_of(text):
+    """The word in the line `Why:` of a message to the entry, in small letters: it stands right below the header. None when there is none."""
+    lines = [ln for ln in (text or "").splitlines() if ln.strip()][:HEADER_LINES + 1]
+    return next((m.group(1).lower() for m in map(WHY_RE.match, lines) if m), None)
+
+
 # ----------------------------------------------------------------- turns
 REMINDER_RE = re.compile(r"\s*<system-reminder(?:\s[^>]*)?>.*?</system-reminder>", re.S)
 WRAPPER_RE = re.compile(r"\s*(?:Another Claude session sent a message:\s*)?"

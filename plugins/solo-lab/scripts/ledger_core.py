@@ -3218,8 +3218,8 @@ def also_to_router(lg, item_id, delivery=False):
     router = lg.spec.rules["naming"]["fixed_sessions"]["pmo-router"]
     if kind == "cross_request":
         print("Cross-team request: this receipt goes to the router %s too (not when the router is the one that asked)." % router)
-    elif kind == "project_task":                     # 1.1.0: the router keeps the task's Status block and tells the entry the milestones
-        print("Project task: this receipt goes to the router %s too, which changes the status block and tells the entry the milestones (not when the router is the one that asked)." % router)
+    elif kind == "project_task":                     # 1.1.0: the router keeps the task's Status block
+        print("Project task: this receipt goes to the router %s too, which changes the status block (not when the router is the one that asked)." % router)
     elif kind == "same_seq" and delivery:             # 1.2.0 (problem 65): what the sequence decided within its authority
         print("Delivery: this receipt goes to the router %s too, which takes “Decided within authority” over into the status block of the project task." % router)
 

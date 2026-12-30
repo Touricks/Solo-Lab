@@ -24,12 +24,13 @@ import pool  # noqa: E402
 HANDOFF_NOTE = ("Handoff: %s. Read %s before you answer the researcher: it has their words, what is settled and what is open. "
                 "Do not ask them to say it again.")
 HANDOFF_ROUTER = "Handoff to %s: %s. File: %s. There is nothing for you to pass on."
+HANDOFF_OWED = " When %s reports it done, pass the result on to %s once, with `Why: result`; what it needs from the researcher you pass on at once."
 HANDOFF_SAY = ("Handed over to %s. It has not been woken: it reads the handoff at the start of its next turn.%s\n"
                "Tell the researcher this, in their language, and keep the link as it is: this is the work of %s, which has what was said "
                "here. Open that session and send one message; nothing has to be said again.")
 # The entry's handoff has the receiver begin: the researcher stays with the entry (their words of 2026-12-27).
-HANDOFF_BEGIN = (" The researcher stays with %s: begin now, and do not wait for them to come. Send %s a 【%s】 when the work is done and when you need something "
-                 "from them, with the links: what is done in three lines at most, what you need in the four sentences of “How you ask” in CLAUDE.md.")
+HANDOFF_BEGIN = (" The researcher stays with %s: begin now, and do not wait for them to come. Send the router %s, not %s, a 【%s】 when the work is done and when you need something "
+                 "from them, with the links: what came of it, and what you need in the four sentences of “How you ask” in CLAUDE.md. Steps on the way go into the status block alone.")
 HANDOFF_SEND = ("Handed over to %s.%s\n"
                 "1. %s\n"
                 "2. Tell the researcher in one line, in their language, who has it, and keep the link as it is: %s. They can stay here: you bring them what comes of it.")
@@ -109,13 +110,13 @@ def handoff(spec, root, role, topic, path, work_item=None):
         if not f.read().strip():
             raise SystemExit("Nothing was handed over: %s is empty. Write it from the template .claude/solo-lab/templates/handoff.md." % path)
     name, sender = claim["name"], pool.sender_label(me, origin)
+    router = pool.fixed_name(policy, policy["router_role"])
     notice = policy["msg"]["notice"]
     begins = bool(me) and me.get("role") == policy["entry_role"] and policy["agents"][claim["role"]]["sequence"] != "pmo"
-    leave(root, name, sender, HANDOFF_NOTE % (topic, rel) + (HANDOFF_BEGIN % (me["name"], me["name"], notice) if begins else ""), work_item)
-    router = pool.fixed_name(policy, policy["router_role"])
+    leave(root, name, sender, HANDOFF_NOTE % (topic, rel) + (HANDOFF_BEGIN % (me["name"], router, me["name"], notice) if begins else ""), work_item)
     tell = router not in (name, (me or {}).get("name"))
     if tell:
-        leave(root, router, sender, HANDOFF_ROUTER % (name, topic, rel), work_item)
+        leave(root, router, sender, HANDOFF_ROUTER % (name, topic, rel) + (HANDOFF_OWED % (name, me["name"]) if begins else ""), work_item)
     pool.log_event(root, {"event": "handoff", "from": sender, "to": name, "topic": topic, "file": rel,
                           "work_item": work_item.lstrip("#") if work_item else None})
     link = "[%s](#%s)" % (name, claim["desk"]) if claim.get("desk") else name       # one claimed in a terminal has no page to open

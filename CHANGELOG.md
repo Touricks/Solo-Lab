@@ -2,6 +2,41 @@
 
 What changed in each version, newest first. Entries from 1.3.0 on are in English, earlier ones in Chinese. The changelog of the Feishu project template is in [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md) (Chinese).
 
+## 1.3.4
+
+The entry speaks only when something is for you, and says it with its background. Editing a spec no longer raises a prompt.
+
+When the entry speaks
+
+- `PMO-coordinator` comes to you in four cases, once for each matter: a decision to make, something to confirm or do by hand, the result of work you gave it, and a correction that changes your choice.
+- Finished steps, new versions, reviews and delays go into the status block of the task. The entry names them when you ask how things stand, with the decisions that are held back and the reason.
+- The router holds back a decision that is still being changed or checked, and passes it on once, when it is final. It passes on at once what is urgent and what needs your own hands.
+- Only the router writes to the entry. The hook refuses a message to it from any other session of the pool. It also refuses one from the router that does not say in the line `Why:` what it is for, or that brings the same decision a second time.
+
+What the entry says
+
+- When it speaks first, asks for a decision, or uses a name for the first time, the entry says which task and matter it is, why it comes now, and what the names and numbers stand for. It names an option by what it does, not by its letter.
+- This stands in the part of its role text that a session gets again after a compaction. The limits of one line and three lines are gone for the entry.
+- A decision that was revised before you heard of it is now announced. Until 1.3.3 the hook did not announce it.
+
+Editing a spec
+
+- The project settings no longer ask you before an edit in `.solo-lab/spec/` or `.solo-lab/org/`. They still ask for `.claude/` and for the read-only files of the eval protocol.
+- After the signature of a formal experiment a change of wording alone is made in the local file at once, and reaches Feishu with the next version you sign. A change of substance still needs your approval.
+
+What has and has not run for real
+
+- The recorded messages of two real projects were put through the new check. It refused all 49 that a coordinator had sent straight to the entry, and none of the 885 between other sessions.
+- The hook refused a message in a test folder with the terminal version of Claude Code.
+- One recorded decision was written out with the new text of the entry twice, outside a project. Both times it could be understood without reading back, but it was long. The role text now asks for two or three sentences of background; that has not been tried again.
+- Not yet run in a real session pool: the hook in the desktop app, the router holding a decision back, and an edit of a spec in auto mode.
+
+Upgrading
+
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.4`. Then quit and reopen the desktop app.
+- Each project created with 1.3.0, 1.3.1, 1.3.2 or 1.3.3: updating the plugin is not enough, because the role texts, the hooks and the settings are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. This time `.claude/settings.json` changes, so the desktop app may ask you to trust the folder again: click Trust workspace. Then quit and reopen the desktop app once more, so that the sessions of the pool take up the new role texts. The pool stays as it is, and the Feishu project does not change.
+- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
+
 ## 1.3.3
 
 Coordinators give long work away and stay within reach, and the entry looks nothing up before it hands work over.

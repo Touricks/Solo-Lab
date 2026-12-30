@@ -7,7 +7,7 @@ What the researcher has to decide, sign or approve goes into a decision package,
 
 | Channel | When | After the registration |
 | --- | --- | --- |
-| Decision queue | You ran into something beyond your authority | It stays at “To decide”. Send the router 【Decision needed #ID】; the router tells the entry, and the entry the researcher |
+| Decision queue | You ran into something beyond your authority | It stays at “To decide”. Send the router 【Decision needed #ID】 once it is final and its checks have passed; the router tells the entry, and the entry the researcher |
 | Started by the researcher | The researcher decided it in your session, in a talk with you | The scribe confirms the step “Decide” with the researcher's words. Then tell the router with 【Notice #ID】 |
 
 A decision goes from “To decide” to “To carry out” to “Archived”. Once it is decided, the scribe confirms the step “Decide” and tells the session that carries it out what was decided. That session does it and asks for the archive at once. When the researcher carries it out, they say in the entry session that it is done, and the router asks the scribe for the archive.

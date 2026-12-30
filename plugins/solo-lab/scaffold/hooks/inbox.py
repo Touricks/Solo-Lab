@@ -17,8 +17,9 @@ The hook also:
 - in a turn another agent session started, tells a pool session not to ask the
   researcher anything (guard.py takes the question out of the wrap-up and denies
   AskUserQuestion), and in the report of a session it opened, not to pass on that
-  the session waits on the researcher. The entry writes one line of status at
-  most; when the turn is the first 【Decision needed】 addressed to it for a decision that
+  the session waits on the researcher. The entry tells
+  the researcher what the line `Why:` of the router's message is for, and nothing
+  else; when the turn is the first 【Decision needed】 addressed to it for a decision that
   went into the decision queue (1.1.0: the router carries it on once the scribe
   has registered it; its receipt in .solo-lab/packages/sent/ says type decision and queue
   true), it mentions that decision this once, and may ask about it in the wrap-up
@@ -153,19 +154,26 @@ def inbox_text(sources, used, budget=pool.CONTEXT_LIMIT, counts_only=False):
 
 INBOX = "see to them before you answer the researcher"
 # What a turn adds before the inbox; see pool.turn_origin.
-ENTRY_WOKEN = ("Another agent session woke this turn%s, and the researcher is probably away. Write at most one line of status for the researcher: ask nothing, do not mark it as “waiting for the researcher's answer”, "
-               "and do not repeat decisions that are registered already; the hook takes out a question at the end of the turn.")
+ENTRY_WOKEN = ("Another agent session woke this turn%s, and the researcher is probably away. Ask nothing, do not mark anything as “waiting for the researcher's answer”, "
+               "and do not repeat decisions that are registered already; the hook takes out a question at the end of the turn. "
+               "Tell them only what the message brings for them, with the background your role text asks for: which task and matter, why now, what each name and number stands for. When it brings nothing for them, write one short sentence and no news.")
 # 2026-12-27: the researcher stays with the entry, and a day after it had named the owner of every step it did one of them itself.
 ENTRY_TALK = ("When what they say leads to the work of a team (anything that has to be looked up outside the project, the choice of a method, a measure or a threshold, code, a spec, a plan, a run, a review, a page or a document), do not do it here, nor a first part of it: find whose step it is (`ledger.py next <ID>`, or the table in CLAUDE.md), "
               "run notify.py handoff, send the 【%s】 it prints, and tell them who has it. That a step needs no approval does not make it yours. Only when they say in plain words that you are to do it yourself, do that one thing here.")
-BROUGHT_BACK = "This 【%s】 is from a coordinator. When it is about work you handed over, tell the researcher what came of it, in three lines at most, and what it needs from them in the four sentences of “How you ask” in CLAUDE.md, with the links: that is no question at the end of the turn. What they allowed already, or the coordinator could do itself, do not pass on: tell the coordinator so."
+# What the line `Why:` of a message of the router asks of the entry (orgspec/rules.json has the words); `decision` has the texts below.
+WHY = {"confirm": "It waits for a word of the researcher: put it to them in the four sentences of “How you ask” in CLAUDE.md, with the link, as a statement. What they allowed already do not pass on: tell the router so.",
+       "hands": "It needs their own hands: say what they are to do, where, and what waits for it.",
+       "result": "It is the result of work they gave: tell them once what came of it, with the link.",
+       "correction": "Something you told them is wrong, or a decision is ready again: say what you said, what holds now, and what that changes for their choice.",
+       "unclear": "The router cannot place their words. Answer it when you can tell; when you cannot, say what you will ask them.",
+       "yours": "It is work of your own: do it, and tell the researcher nothing of it."}
 POOL_WOKEN = "Another agent session woke this turn%s: ask the researcher nothing, and write what has to be decided into a package, by the rules; the hook takes out a question at the end of the turn."
-QUEUED = " Still to be decided, and passed on to you in this turn: #%s. Mention it once in this status, in the four sentences of “How you ask” in CLAUDE.md, with who carries it out, what the researcher has to do by hand (when `researcher_action` has something) and the link of the main document."
+QUEUED = " Still to be decided, and passed on to you in this turn: #%s. Tell the researcher of it once, now, in the four sentences of “How you ask” in CLAUDE.md, with who carries it out, what the researcher has to do by hand (when `researcher_action` has something) and the link of the main document."
 URGENT = " It jumps the queue: you may ask the researcher once at the end of this turn."
 # 1.2.0 (D1): a decision its default action settled as it was registered is carried out already; the researcher hears of it
 # once and may overturn it by saying so (the entry hands his words to the router, which has it rolled back)
-EXECUTED = (" Carried out by default at registration, and passed on to you in this turn: decision %s. Mention it once in this status, with the matter, the option carried out, what undoing it costs (it is in the main document), who carries it out and the link of the main document, "
-            "and add that the researcher only has to say so to overturn it, in no more than 3 lines; do not ask the researcher.")
+EXECUTED = (" Carried out by default at registration, and passed on to you in this turn: decision %s. Tell the researcher of it once, now, with the matter, the option carried out, what undoing it costs (it is in the main document), who carries it out and the link of the main document, "
+            "and add that the researcher only has to say so to overturn it; do not ask the researcher.")
 URGENT_AMONG = " Of these, marked to jump the queue: #%s. You may ask the researcher once at the end of this turn."
 # The app reports a session this one opened from the wrap-up as the model wrote it, before guard.py
 # took the question out (seen 2026-11-15).
@@ -379,8 +387,8 @@ def pool_prompt(data, policy, root):
         # every item the header names: one message may carry several, 【Decision needed #A / #B】
         for item in msg.get("ids") or [msg.get("id")]:
             rec = queued_decision(root, item)
-            # a later receipt for it, or a revision: nothing new for the researcher
-            if rec and not announced(root, item) and not rec.get("revisions") and item not in [i for i, _ in fresh]:
+            # a later message about it is nothing new. One that was revised while the router held it back is: they have not heard of it
+            if rec and not announced(root, item) and item not in [i for i, _ in fresh]:
                 # one that waits was decided by nobody: its data may say that its registration did, written before that failed
                 fresh.append((item, dict(rec, decided_by=None) if str(item) in waits else rec))
     ask_ok = next((item for item, rec in fresh if rec.get("urgent") is True and not executed(rec)), None)
@@ -428,10 +436,8 @@ def pool_prompt(data, policy, root):
         if text:
             parts.append(text)
         parts.append(ENTRY_TALK % policy["msg"]["notice"])
-    if entry and ok and origin == "agent" and msg and msg["kind"] == "notice":
-        sender = pl["claims"].get(pool.resolve(policy, pl, msg["from"]) if msg.get("from") else None) or {}
-        if (policy["agents"].get(sender.get("role")) or {}).get("sequence") not in (None, "pmo"):
-            parts.append(BROUGHT_BACK % policy["msg"]["notice"])
+    if entry and origin == "agent" and msg and pool.why_of(body) in WHY:
+        parts.append(WHY[pool.why_of(body)])
     back = origin == "researcher"                   # the researcher typed this prompt
     if ok and me["name"] in (pl.get("focus") or {}) and pool.focus_expired(prev):
         with pool.locked(root) as locked_pool:

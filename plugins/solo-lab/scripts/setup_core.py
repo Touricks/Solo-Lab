@@ -372,8 +372,8 @@ def build_policy(spec, task, seqs):
     owned = {".claude/hooks/**": [], ".claude/settings.json": [], ".claude/settings.local.json": [],
              ".claude/state/**": [], ".claude/agents/**": [], ".claude/solo-lab/**": [], ".solo-lab/task.json": [],
              ".claude/**": infra}
-    # Soft: who drafts which document; the settings still ask the researcher before .solo-lab/org/ (made from the rules,
-    # nobody drafts it) and .solo-lab/spec/ change.
+    # Soft: who drafts which document, a reminder and no prompt. The settings asked the researcher before each edit of
+    # .solo-lab/org/ and .solo-lab/spec/ until 1.3.3: one change of wording stopped a team for 23 minutes (2026-12-29).
     soft_owned = {".claude/agent-memory/**": leads, ".solo-lab/org/**": [],
                   ".solo-lab/spec/spec.md": ["alg-coordinator"] if "alg" in seqs else [],
                   ".solo-lab/spec/requirements.md": ["product-coordinator"] if "product" in seqs else [],
@@ -402,6 +402,7 @@ def build_policy(spec, task, seqs):
         "dispatch": {k: v for k, v in rules["dispatch"].items() if k != "note"},
         "msg": spec.message_names(),
         "said": spec.terms["said"],                       # what the researcher types, for the hooks to read
+        "to_entry": spec.to_entry()["why"],               # what a message to the entry is for: the words of its line `Why:`
         "sequences": seqs,
     }
     policy["pool"] = {k: v for k, v in task["pool"].items() if k != "label"}      # the label only names titles
@@ -431,6 +432,8 @@ TERMINAL_TOOL = "^mcp__.+__run_in_terminal$"
 # The desktop app's end-of-turn tool (an MCP tool whose name ends in __wrap_up) can draw a question
 # box for the researcher; guard.py takes the question out in a turn another session woke.
 WRAPUP_TOOL = "^mcp__.+__wrap_up$"
+# The two tools that send another session a message: Claude Code's own, and the desktop app's. guard.py stops what is not for the entry.
+MESSAGE_TOOL = "^(SendMessage|mcp__.+__send_message)$"
 
 
 def hook_python():
@@ -466,8 +469,7 @@ def build_settings(task, risk, policy):
     high = sorted(k for k, v in risk.get("commands", {}).items() if v == "high-risk-write")
     deny = ADMIN_DENY + ["Bash(lark-cli %s *)" % k for k in high if k != "update"]
     ask = ["Edit(/.claude/settings.json)", "Edit(/.claude/settings.local.json)", "Edit(/.claude/hooks/**)",
-           "Edit(/.claude/agents/**)", "Edit(/.claude/solo-lab/**)", "Edit(/.claude/state/**)", "Edit(/%s/org/**)" % project_paths.HOME,
-           "Edit(/%s/spec/**)" % project_paths.HOME]
+           "Edit(/.claude/agents/**)", "Edit(/.claude/solo-lab/**)", "Edit(/.claude/state/**)"]
     ask += ["Edit(/%s)" % p for p in task["protected_paths"]]
     allow = list(READ_ALLOW)
 
@@ -478,7 +480,8 @@ def build_settings(task, risk, policy):
         "PreToolUse": [{"matcher": "Bash|Monitor|Edit|Write|NotebookEdit|Agent|Task|AskUserQuestion",
                         "hooks": hook("guard.py")},
                        {"matcher": TERMINAL_TOOL, "hooks": hook("guard.py")},
-                       {"matcher": WRAPUP_TOOL, "hooks": hook("guard.py")}],
+                       {"matcher": WRAPUP_TOOL, "hooks": hook("guard.py")},
+                       {"matcher": MESSAGE_TOOL, "hooks": hook("guard.py")}],
         "PostToolUse": [{"matcher": "Bash|Monitor|Agent|Task", "hooks": hook("audit.py")},
                         {"matcher": TERMINAL_TOOL, "hooks": hook("audit.py")}],
         "PostToolUseFailure": [{"matcher": "Bash|Monitor|Agent|Task", "hooks": hook("audit.py")},
@@ -867,10 +870,8 @@ def entry_values(spec, policy):
     pol = policy["agents"]["pmo-coordinator"]
     router = policy["agents"]["pmo-router"]["fixed_session"]
     me = pol["fixed_session"]
-    tell = spec.to_entry()          # 1.1.8: the router's text and .solo-lab/org/org.md read the same list
     return {
-        "entry_from_router": "Only %s kinds of message: %s. About the last kind it asks you once: when you cannot tell either, ask the researcher. One kind of exception it tells you as well, with the work item: %s. For other progress read the status block." % (
-            tell["count"], ", ".join(tell["messages"] + [tell["unsure"]]), ", ".join(tell["exceptions"])),
+        "entry_from_router": "It alone writes to you, and the line `Why:` says what for. On `unclear`, ask them when you cannot tell either. All else stands in the status block.",
         "entry_preface": "The section “Language” of `CLAUDE.md` says which language to answer in. Begin with the conclusion. Read before you change a thing, and check the result afterwards. "
                          "Guess no parameter and make up no result. Keep no state in the conversation, which will be compacted: read it each time from the ledger, the status blocks and `pool.py show`.",
         "to_router_head": msg_head(spec, "notice", item=None, sender=me, receiver=router),
@@ -940,15 +941,17 @@ def pmo_file(spec, name, task, policy):
         me, notice, reg, receipt = pol["fixed_session"], spec.term("msg", "notice"), spec.term("msg", "register_request"), spec.term("msg", "register_receipt")
         router_scribe = "Send `%s` a 【%s】 in this form:\n\n%s" % (scribe, reg, REGISTER_FORM)
         tell = spec.to_entry()      # 1.1.8: one list of what reaches the entry, for the router, org.md and the entry
-        router_report = "**Messages to the entry.** Only %s kinds: %s. One kind of exception goes to the entry as well, with the work item: %s. Send it nothing else." % (
-            tell["count"], ", ".join(tell["messages"] + [tell["unsure"]]), ", ".join(tell["exceptions"]))
+        router_report = ("**Messages to the entry.** Each begins a turn the researcher sees: send only what one of these words names, and write it below the header as `Why: <word>`:\n\n%s\n\n"
+                         "All else goes into the status block, under “Risks” %s. What belongs to no project task you leave with `notify.py send PMO-coordinator`, which wakes nobody. "
+                         "Say in each message which task and matter it is, why it comes now, and what its names, options and numbers stand for.") % (
+            "\n".join("- `%s`: %s." % pair for pair in tell["why"].items()), ", ".join(tell["exceptions"]))
         router_status = ("“%s” at the end of the main document of a project task says how the task stands now: which decision holds it up, which experiment conditions are fixed, which work is paused. "
                          "You rewrite it when the state of a work item changes, when work is held up by a decision, when the researcher decides something new, and when some work is paused or taken up again. Read the present one with `ledger.py status <project task ID>`, change the whole section (“Now”“Recent changes”“Risks”) and save it as a file under `.solo-lab/packages/drafts/pmo/`, "
                          "then replace the whole section with `python3.12 -I .claude/solo-lab/bin/docs.py status-block <project task ID> --file <file> --apply`. "
                          # 1.2.0 (problem 65): what a sequence decided within its authority is in no work item; one over
                          # the threshold, or not sure, is taken all the same and reported (Algorithm, 12-17). 1.3.0: the script lists them
                          "What sessions settled within their authority goes into “Recent changes”: copy the lines under “%s” that `ledger.py status <project task ID>` prints, each with its team in front, and open no delivery for them. "
-                         "A line that begins with “[past the threshold]” belonged to the researcher first. It counts as the milestone “something needs the researcher's own hands”: send the entry 【%s #<work item ID>】 about it. "
+                         "A line that begins with “[past the threshold]” belonged to the researcher first. Send the entry 【%s #<work item ID>】 about it, with `Why: confirm`. "
                          "The line a coordinator sends you after a group of tasks goes into “Recent changes” of its task as well. What they settled within the approved spec is not reported to the entry.") % (orgspec.STATUS, spec.term("data", "made"), notice)
         # 1.0.12: the router is where a request to another sequence starts, and it keeps the record of what the
         # two coordinator then settle between themselves. 1.1.0: the coordinator uploads the package itself before it hands it in.
@@ -957,21 +960,21 @@ def pmo_file(spec, name, task, policy):
             "Then look up two things in the ledger: whether it repeats work under way (`ledger.py query cross`, `ledger.py query open --sequence <team that takes it on>`), "
             "and whether it touches a field that was frozen by the signature of its project task, or what a pending decision has “On hold until decided” (`ledger.py status <project task ID>`, `ledger.py query queue`). "
             "When nothing is wrong: send `%s` a 【%s】 (the path of the draft, the action “Create the work item”), and once you have the 【%s #ID】 answer the one that raised it with `%s: registered, you may assign it`; it assigns it directly to the coordinator that takes it on. "
-            "When PMO-coordinator is the one to take it on (Comms wants a new query of the ledger, for example), you pass it to the entry after the registration with 【%s #ID】 (the hook reminds you when you send a 【%s】), and its answer comes back through you as well. "
+            "When PMO-coordinator is the one to take it on (Comms wants a new query of the ledger, for example), you pass it to the entry after the registration with 【%s #ID】 and `Why: yours` (the hook reminds you when you send a 【%s】), and its answer comes back through you as well. "
             "When you pass it on, ask the entry to say whether it takes it on: with one sentence when it does so under a condition or for only some of the items, with the reason when it does not. After its answer you send the 【%s】 (by `%s`: when it takes it on, confirm the step, with its sentence if there is one; "
             "when it does not, roll back to “Raise”, with the reason), then send the one that raised it the 【%s】 that the output of the scribe prints, word for word. "
             "When something is wrong: do not register it, and tell the one that raised it which item it is; when the researcher has to settle it, ask the one that raised it for a decision package. You do not change the package, do not judge for a team whether to do it, and do not assign it to the one that takes it on.\n\n"
             "**The cross-team record.** Once a cross-team request is registered, the two coordinators deal with each other directly, not through you or the entry. Each time the scribe writes on such a work item (taken on, delivered, accepted, rolled back, archived), it sends you a copy of the 【%s】. "
             "Then run `python3.12 -I .claude/solo-lab/bin/route.py cross <work item ID>` to see the exchange (the log keeps only the first line of each message; for the content read the package the first line names), "
             "and update `%s`: one line for each cross-team request under way, with who waits for whom, at which step it is stuck, whether what it needs first is there, and when they last wrote. "
-            "In these cases tell the entry, with the request and the sentence concerned: %s (deadlines are in `ledger.py query cross`; `route.py cross` marks those without an exchange for 48 hours). "
-            "In none of them: end the turn with one sentence and send the entry nothing.") % (
+            "In these cases note it under “Risks” of the status block, with the request and the sentence concerned: %s (deadlines are in `ledger.py query cross`; `route.py cross` marks those without an exchange for 48 hours). "
+            "Send the entry nothing about it: when it takes a word of the researcher, ask the one that raised the request for a decision package or a quick decision.") % (
             notice, scribe, reg, receipt,
             msg_head(spec, "notice", item="<work item ID>", sender=me, receiver="<session name of the coordinator that raised it>"),
             notice, spec.term("msg", "assign"),            # the dispatch rules have no 【Assignment】 from the router to the entry
             reg, entry, notice,                            # the entry asks the scribe for nothing: pick-up is asked for in its name
             receipt, CROSS_RECORD, "; ".join(tell["cross"]))
-        common.update({"description_json": yaml_str(prefix + "PMO task session (Router). The hub of the messages: holds the words of the researcher against the ledger and passes them to the sessions, takes in progress, deliveries and what needs a decision from the teams, keeps the status blocks of the project tasks and the cross-team record, and gives the entry only milestones and what the researcher has to settle; searches cross-team requests for duplicates and has them registered."),
+        common.update({"description_json": yaml_str(prefix + "PMO task session (Router). The hub of the messages: holds the words of the researcher against the ledger and passes them to the sessions, takes in progress, deliveries and what needs a decision from the teams, keeps the status blocks of the project tasks and the cross-team record, and gives the entry only what is for the researcher; searches cross-team requests for duplicates and has them registered."),
                        "routing_table": spec.routing_table(), "router_scribe": router_scribe, "router_report": router_report,
                        "router_cross": router_cross, "router_status": router_status, "after_compaction": after_compaction("the entry", entry=True),
                        "notice": notice, "reg": reg, "receipt": receipt, "resume": spec.term("msg", "resume"), "scribe": scribe, "on_demand": pool_state.ON_DEMAND, "on_demand_note": ON_DEMAND_NOTE, "cross": CROSS, "compact": COMPACT, "decide": spec.term("msg", "decide"), "assign": spec.term("msg", "assign"),
@@ -1081,7 +1084,7 @@ def pool_sections(spec, policy):
             "it hands back what is to be written to the session that started it.",
             "Do not send a notice to everyone when you changed a shared file. Who works on which work item the others see for themselves with `pool.py show`.",
             "In a turn that another agent session woke the researcher is most likely away: do not ask them anything. There are three kinds of such turns: a message from another session, the report that a session opened by this one ended a turn, and the first turn, written by the session that opened this one. "
-            "Then write the researcher one line of status at most (the entry also passes on, in the four sentences of “How you ask”, what the router has just brought), do not mark it as waiting for their answer, and do not repeat a decision that is registered already. What needs their decision a coordinator writes as a decision package and, once it is registered, sends the router a 【%s】; what turns on their taste, or on something only they know, a coordinator writes as a quick decision for the router, and a task session puts either kind into its delivery. The summary of a group of tasks is the exception: a coordinator writes it out in such a turn too. "
+            "Then write the researcher one line of status at most (the entry writes no status: it tells them what the router has just brought, with the background its role text asks for), do not mark it as waiting for their answer, and do not repeat a decision that is registered already. What needs their decision a coordinator writes as a decision package. Once it is registered, and the checks on it and its files have passed, it sends the router a 【%s】, and none for a version that is still changing; what turns on their taste, or on something only they know, a coordinator writes as a quick decision for the router, and a task session puts either kind into its delivery. The summary of a group of tasks is the exception: a coordinator writes it out in such a turn too. "
             "The hook takes out questions at the end of the turn and refuses AskUserQuestion; the only exception is the turn in which the router passes on to the entry a decision that jumps the queue, at the end of which the entry may ask the researcher once." % decide,
             "What the researcher only has to do by hand, with no options to pick from (restoring the connection to the cluster, downloading data, connecting a VPN, running a command only they can run, and the like), is no decision package but a researcher to-do: run `todo.py add --text '<what they are to do>' --why '<why, and what is stuck without it>' --done-when '<how to tell that it is done>' --tried '<what you tried and what stopped it, or why it is theirs alone>' --for <work item ID>`. "
             "The script makes the background document, the work item in the Feishu project and a Feishu task assigned to them, then tells the entry, without the scribe. When it is urgent, ask them in the conversation first and record it at the same time. "
@@ -1476,7 +1479,7 @@ def pair_problem(target):
             "Merge .claude/hooks/policy.json.new in a terminal outside Claude, then run init again" % (gv, pv))
 
 
-POLICY_VERSION = 17
+POLICY_VERSION = 18
 
 
 def disk_policy_version(target):

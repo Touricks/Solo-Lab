@@ -111,12 +111,14 @@ Scripts refuse a change to what is frozen as long as step 3 is finished, and pri
 
 ## After the signature: another round, or a change
 
-Both are asked for by the coordinator that accepts the step the task is at. Neither needs a decision package to go back.
+The first two are asked for by the coordinator that accepts the step the task is at. Neither needs a decision package to go back.
 
 - **Another round.** It is the usual case: steps 4 to 9 run several times. Go back to step 4 “Finalize plan” and name with `--keep` the steps whose output still stands. Change the plan, then `forward`. Nothing that was signed has changed, so nobody asks the researcher.
 - **A change to what is frozen.** Go back to step 3 “Design experiment”, with `--keep` for the steps after it that still stand. Attach the new version of the spec or the protocol, or give the new budget, then `forward`. It stops at “Sign off” and prints what is different. The researcher approves the new version once, and the same `forward` goes on.
 
-The scribe runs both commands. Tell it the step to go back to, the steps that stand, and why; “Going back” in `solo-lab:ledger` has the details. Or end this task with what is known, and open another one with this one as its `source_task`.
+- **A change of wording alone.** Make it in the local file at once and ask nobody. It changes no question, metric, threshold, number, scope or condition: when you are not sure of that, it is a change to what is frozen. The document on Feishu stays as it was signed, since it is compared word by word before the conclusion; the new wording goes up with the next version that is signed.
+
+The scribe runs the commands for the first two. Tell it the step to go back to, the steps that stand, and why; “Going back” in `solo-lab:ledger` has the details. Or end this task with what is known, and open another one with this one as its `source_task`.
 
 ## The conclusion
 

@@ -173,7 +173,7 @@ def classify_draft(spec, root, path):
                      "When it repeats work in progress or touches something frozen or on hold: do not register it, and tell the entry which one it is"]
         else:
             # the entry asks the scribe for nothing: the router asks for pick-up in its place, under the entry's name
-            passed = ("; the entry takes it on (%s): after the registration the router passes it on in a 【%s #ID】 to the entry %s; the one that raised it does not assign it itself, and the answer of the entry comes back by the router. "
+            passed = ("; the entry takes it on (%s): after the registration the router passes it on in a 【%s #ID】 with `Why: yours` to the entry %s; the one that raised it does not assign it itself, and the answer of the entry comes back by the router. "
                       "When the router passes it on, it asks the entry whether it takes it on: with one sentence when it does so on a condition or takes only some of the items, and with the reason when it does not. After the answer of the entry, the router sends the scribe a 【%s】 (write “by %s”: when the entry takes the request on, confirm the step, with the sentence if there is one; "
                       "when the entry does not, roll it back to “Raise”, with the reason). The output of the scribe has the 【%s】 that the router sends to the one that raised it: send it as it is" % (
                           spec.term("seq", PMO), notice, entry, spec.term("msg", "register_request"), entry, notice)
@@ -202,7 +202,7 @@ def classify_draft(spec, root, path):
                           next_hop=orgspec.ROUTER,
                           steps=["The one that took the request on uploads its reply itself (%s) and asks the scribe %s" % (upload, filled),
                                  "With the 【%s】, it sends the router a 【%s #ID】, and nothing to the entry itself" % (receipt, spec.term("msg", "report")),
-                                 "The router passes the delivery on in a 【%s #ID】 to the entry %s" % (notice, entry)])
+                                 "The router passes the delivery on in a 【%s #ID】 with `Why: yours` to the entry %s" % (notice, entry)])
         return result(spec, None, "A cross-team %s does not go through the entry and the router: the one that took the request on uploads its reply itself (%s), asks the scribe to fill in the field “Delivery doc” and to confirm “Do the work”, "
                                   "then delivers it itself to the coordinator that raised the request" % (spec.pkg(d.pid), upload), next_hop=None)
     return result(spec, None, "A %s within a team does not go through the entry and the router: it passes between the levels of that team" % spec.pkg(d.pid), next_hop=None)

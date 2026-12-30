@@ -42,7 +42,9 @@ Take adding Google sign-in to a web page as an example:
 
 If the user changes the requirements along the way, steps 1 and 2 are repeated, and once Algorithm has updated the task's spec document, the teams that work from that spec are notified. Between these steps, a session comes to the user only when it runs into something it cannot decide on its own or something the user has to do personally.
 
-**Decisions are brought to the user in batches.** The PMO session raises a pending decision at only two moments: once when it is registered, and again when the user comes back after 30 minutes or more. In the second case it answers the user first, then lists everything still undecided, each item with a Feishu link and the urgent ones first. It sends no reminders in between.
+**The PMO session comes to the user in only four cases.** There is a decision to make, there is something to confirm or do by hand, work the user asked for is done, or something the user was told is wrong and affects their choice. A decision that is still being changed or checked is held back and raised once, when it is final, unless it is urgent. When the user comes back after 30 minutes or more, the PMO session answers them first, then lists everything still undecided, each item with a Feishu link and the urgent ones first. Progress, such as a finished step or a new version of a document, is not reported unasked; the user hears about it when they ask.
+
+**Every message comes with its background.** When the PMO session speaks first, asks for a decision, or mentions a name for the first time, it explains in two or three sentences which task and which matter this is, why it is coming up now, and what the names and numbers stand for. It does not repeat this in a running conversation.
 
 **Things only the user can do go into Feishu Tasks.** Examples are signing in or making a payment. Each one comes with a short background document: what to do, why, what counts as done, and what the agent has already tried and where it got stuck. The user can tick it off in Feishu or just say so in the chat.
 

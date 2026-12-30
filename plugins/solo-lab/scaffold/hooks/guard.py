@@ -65,7 +65,7 @@ import feishu_cmd as fc  # noqa: E402
 import pool  # noqa: E402
 import project_paths  # noqa: E402
 
-POLICY_VERSION = 17
+POLICY_VERSION = 18
 
 
 def glob_regex(pattern):
@@ -957,6 +957,46 @@ def check_agent(data, who, policy, soft):
     return Verdict()
 
 
+# --------------------------------------------------- messages to the entry
+MESSAGE_TOOL = re.compile(r"^(SendMessage|mcp__.+__send_message)$")      # setup_core.py MESSAGE_TOOL
+
+
+def check_message(data, who, policy):
+    """What one session of the pool may send the entry (the researcher, 2026-12-29). A message begins a turn of the entry, which the
+    researcher sees: so what is not for them is stopped here, before it is sent. The router alone writes to the entry, and says in the
+    line `Why:` what the message is for. Whether a decision is final is the router's to judge. A session without a claim is left alone."""
+    root, given = project_root(data), data.get("tool_input") or {}
+    pl, ok = pool.load(root)
+    me = who.claim or (pool.claim_by_session(pl, data.get("session_id")) if ok else None)       # a subagent writes for the session that started it
+    entry = next(iter(pool.claims_of(pl, policy["entry_role"])), None) if ok else None
+    if not me or not entry or me["name"] == entry["name"]:
+        return Verdict()
+    to = str(given.get("to") or given.get("session_id") or given.get("recipient") or "").strip()
+    to = re.sub(r"^\[[^\]]*\]\s*|\s*\[[^\]]*\]$", "", to)                    # the title of a session has the project in front, a list of sessions a reference behind
+    if to not in (entry.get("desk"), entry.get("session_id")) and pool.resolve(policy, pl, to) != entry["name"]:
+        return Verdict()
+    router = pool.fixed_name(policy, policy["router_role"])
+    if me.get("role") != policy["router_role"]:
+        return Verdict("deny", "Not sent: %s takes messages from the router alone. Send this to %s, also when %s handed you the work: it passes on what is for the researcher and keeps the rest in the status block." % (
+            entry["name"], router, entry["name"]))
+    text = given.get("message") if isinstance(given.get("message"), str) else given.get("content")
+    text = text if isinstance(text, str) else ""
+    why, words = pool.why_of(text), policy["to_entry"]
+    if why not in words:
+        return Verdict("deny", "Not sent: a message to %s has the line `Why: <word>` right below its header. %s. When none of them fits, do not send it: put it into the status block, or leave it with `notify.py send` when it belongs to no project task." % (
+            entry["name"], "; ".join("`%s`: %s" % pair for pair in words.items())))
+    msg = pool.parse_message(policy, text)
+    if why == "decision":
+        if not msg or msg["kind"] != "decide" or not msg.get("id"):
+            return Verdict("deny", "Not sent: `Why: decision` goes with the header 【%s #ID】, and the decision has to be registered. A quick decision goes as `Why: confirm`." % policy["msg"]["decide"])
+        before = next((r for r in pool.read_events(root) if r.get("event") == "message" and r.get("kind") == "decide" and r.get("to") == entry["name"]
+                       and str(r.get("id")) == str(msg["id"])), None)
+        if before:
+            return Verdict("deny", "Not sent: decision #%s was brought to %s at %s, and the researcher hears of it once. A new version goes into the status block. "
+                           "When it changes what they would choose, or they sent the decision back and it is ready again, write `Why: correction` and say what changed." % (msg["id"], entry["name"], before.get("ts")))
+    return Verdict()
+
+
 # --------------------------------------------------------- agent turns
 WRAPUP_TOOL = re.compile(r"^mcp__.+__wrap_up$")       # the desktop app's turn wrap-up; setup_core.py WRAPUP_TOOL
 ASK_KEYS = ("ask", "actions", "blocked")              # the wrap-up's question to the researcher
@@ -1104,6 +1144,12 @@ def evaluate(data):
         verdict = check_ask(data, who, policy)
     elif WRAPUP_TOOL.match(str(tool)):
         verdict = check_wrapup(data, who, policy)
+    elif MESSAGE_TOOL.match(str(tool)):
+        try:
+            verdict = check_message(data, who, policy)
+        except Exception as e:                        # a fault here must not cut the sessions off from each other
+            verdict = Verdict()
+            soft.append("The check of messages to the entry failed (%s): send it nothing that is not for the researcher." % type(e).__name__)
     else:
         verdict = Verdict()
     if verdict.decision != "deny" and tool in ("Bash", "Edit", "Write", "NotebookEdit"):
