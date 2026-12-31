@@ -5,7 +5,7 @@ load that file on every tool call and must not pay for what the commands import.
     pool.py claim <role> [--as NAME] [--desk ID]    claim the role a permit names (the hooks confirm it)
     pool.py expect NAME --role R (--desk ID | --session ID)   pre-register a session you opened
     pool.py release NAME                      the researcher frees a claim (it becomes a tombstone)
-    pool.py show [--role R] [--item ID] [--queue NAME] [--recover] [--watch [--once]]
+    pool.py show [--role R] [--item ID] [--queue NAME] [--place ROLE] [--recover] [--watch [--once]]
     pool.py show --prune [--apply]            take archived, terminated and deleted work items out of the table of who
                                               answers for what (pool.json owners) and strike those the researcher was
                                               asked to terminate or delete, read from the ledger; a preview without --apply
@@ -93,7 +93,8 @@ def refill_text(root, policy, role, works_as=None):
            "name, title, model, prompt and background go in as the row has them. When model does not go in, leave it empty, and change the model once the session is open.")
     asked = ("- The researcher asked for it in this session: initiation is user_asked. As soon as it is open, run the expect of the row with the desktop session ID that came back.")
     card = ("- Otherwise put up a start card in this turn: first run the expect of the row with `--desk <…>` replaced by `--card`, then call start_session with initiation own_initiative. "
-            "The researcher clicks the card in this session, and the session claims its role by itself.")
+            "The researcher clicks the card in this session, and the session claims its role by itself. A card does not wait for ever: start `python3.12 -I .claude/solo-lab/bin/pool.py show --wait-card %s --card <task_id>` "
+            "in the background with the task_id that came back, and end your turn. Its end wakes you and says what comes next. When the app answers “Nothing was proposed” there is no card: run `python3.12 -I .claude/solo-lab/bin/pool.py refill %s --withdrawn %s` and give the work to a subagent in the background." % (row["name"], role, row["name"]))
     return "%s\n%s\n%s\n- %s: name=%s, title=“%s”, model=%s\n  prompt: %s\n  background: %s\n  expect: %s" % (
         how, asked, card, row["name"], row["short"], row["title"], row["model"], row["brief"], row["background"], row["expect"])
 
@@ -307,13 +308,108 @@ def suggest(policy, rows, role, item, pl):
         return "Send it to %s: it is the session responsible for #%s, and it is idle now." % (owner, item)
     if free:
         return "Send it to %s (idle)." % free[0]["name"]
+    # The researcher, 2026-12-31: a coordinator, the router and the scribe are one session each, so there is nobody else to wait for. The app
+    # keeps a message for a session at work until its turn is over; until 1.3.5 this line said to leave the work in the queue.
+    if mine and pool.role_limit(policy, role) == 1 and not mine[0]["focus"]:
+        return "Send it to %s now, whatever it is doing: the message waits by itself until the turn it is in is over. Hold nothing back, and do not say that it cannot take the work." % mine[0]["name"]
     cap = (policy.get("pool") or {}).get("max_sessions")
     if cap and len(pl["claims"]) + len(pl["permits"]) >= cap:
         return "%s has no idle session, and the pool has reached its total limit %d: leave it at “To start” in the queue until a session is free." % (role, cap)
     if len(mine) < pool.role_limit(policy, role):
-        return "%s has no idle session and is below its limit %d: queue it, or run pool.py refill %s to record a refill request. The session of %s then puts up a start card, and it opens when the researcher clicks." % (
-            role, pool.role_limit(policy, role), role, opener(policy, role))
+        return "%s has no idle session and is below its limit %d: the session of %s asks pool.py show --place %s who gets the work." % (
+            role, pool.role_limit(policy, role), opener(policy, role), role)
     return "%s has no idle session and has reached its limit %d: leave it at “To start” in the queue until a session is free." % (role, pool.role_limit(policy, role))
+
+
+PLACE = {
+    "session": "Send the work to %(name)s as an 【%(assign)s】: it goes on by itself, also when the researcher is away.",
+    "open": "Open a task session in this turn: run %(run)s refill %(role)s --for <team>-<short name of the task>, and start its row with initiation user_asked. When the app refuses, put up its start card.",
+    "card": "Put up a start card: run %(run)s refill %(role)s --for <team>-<short name of the task>, and start its row with initiation own_initiative. "
+            "When the app answers “Nothing was proposed”, the researcher sees no card where they are: run %(run)s refill %(role)s --withdrawn <the session name of the row>, which takes the pre-registration back, and give the work to a subagent in the background at once.",
+    "subagent": "Give the work to a subagent in the background (Agent tool, general-purpose), and write in this window what you handed out and why it has no session of its own. It stays with the subagent to its end."}
+
+
+def place_cmd(spec, root, policy, role, item=None):
+    """pool.py show --place ROLE: who gets making work. It only reads. It is an option of show because the settings of a
+    project allow that command already, and a new one there would make the app ask for the trust again."""
+    me, origin = pool.caller(root, policy)
+    if not me:
+        print("Error: only a session that holds a claim places work (this one: %s)." % origin)
+        return 1
+    mine = [] if me["role"] == policy.get("entry_role") else pool.opens(policy, me["role"])      # the router and the scribe make nothing for a team
+    if role not in mine:
+        print("Error: %s hands out no making work to %s%s." % (me["name"], role, "; its own task sessions are %s" % ", ".join(mine) if mine else ""))
+        return 1
+    pl, ok = pool.load(root)
+    if not ok:
+        print("Error: .claude/state/pool.json cannot be read; ask the researcher to put it right first.")
+        return 1
+    verdict, name, why = pool.place(root, policy, drop_expired_focus(root, policy, pl), me, role, item)
+    print("Who gets it: %s (%s)." % (name or {"open": "a new task session", "card": "a new task session, by a start card", "subagent": "a subagent"}[verdict], why))
+    print(PLACE[verdict] % {"name": name, "assign": spec.term("msg", "assign"), "run": "python3.12 -I .claude/solo-lab/bin/pool.py", "role": role})
+    return 0
+
+
+CARD_OVER = """Nobody clicked the start card of %(name)s, and the researcher has not written in the pool for 30 minutes. Now, in this order:
+1. Call the session tool dismiss_task with task_id %(card)s.
+2. When it answers that the card is withdrawn: run python3.12 -I .claude/solo-lab/bin/pool.py refill %(role)s --withdrawn %(name)s, then give the work to a subagent in the background and write in this window that no session could be opened for it.
+3. When it answers that the card is no longer pending: the researcher started the session at the last moment. Give the work to no subagent. The session claims its role by itself, and gets the work."""
+
+
+def own_card(pl, me, name):
+    """The permit of a start card that the coordinator me put up for the session name, or None."""
+    return next((p for p in pl["permits"] if p.get("name") == name and p.get("via") == "card" and p.get("by") == (me or {}).get("name")), None)
+
+
+def wait_card_cmd(root, policy, name, card, every=15):
+    """pool.py show --wait-card NAME --card ID, started in the background by the coordinator that put the card up: its end wakes
+    that session, and no other keeps a clock. A new message of the researcher in any window of the pool starts the 30 minutes again."""
+    me, _ = pool.caller(root, policy)
+    name = pool.canonical(policy, name) or name
+    if not card:
+        print("Error: --card <task_id> is missing: the ID that came back when the card was put up.")
+        return 1
+    with pool.locked(root) as pl:
+        permit, there = own_card(pl, me, name), name in pl["claims"]
+        if permit:
+            permit["card"] = card
+    if not permit and not there:
+        print("Error: no start card of yours waits for %s; pre-register it first with pool.py expect %s --role <role> --card." % (name, name))
+        return 1
+    while True:
+        pl, ok = pool.load(root)
+        if ok and name in pl["claims"]:
+            print("%s has claimed its role: the researcher clicked the start card. Give it the work now." % name)
+            return 0
+        permit = own_card(pl, me, name) if ok else permit
+        if not permit or permit.get("card") != card:
+            print("The start card of %s is taken back already: there is nothing left to do for it." % name)
+            return 0
+        if ok and not pool.at_computer(pl, pool.all_sessions(root)):
+            print(CARD_OVER % {"name": name, "card": card, "role": permit["role"]})
+            return 0
+        time.sleep(every)
+
+
+def withdrawn_cmd(root, role, name):
+    policy = pool.need_pool(root)
+    me, _ = pool.caller(root, policy)
+    name = pool.canonical(policy, name) or name
+    with pool.locked(root) as pl:
+        permit = own_card(pl, me, name)
+        if permit and permit.get("role") == role:
+            pl["permits"].remove(permit)
+            mine = next((r for r in pl["refills"] if r.get("role") == role and r.get("card_in") == me["name"]), None)
+            if mine:
+                mine["count"] = int(mine.get("count") or 1) - 1
+                if mine["count"] < 1:
+                    pl["refills"].remove(mine)
+    if not permit or permit.get("role") != role:
+        print("Error: no start card of yours waits for %s (%s)." % (name, role))
+        return 1
+    pool.log_event(root, {"event": "card_withdrawn", "name": name, "role": role, "by": me["name"], "card": permit.get("card")})
+    print("The pre-registration of %s and its refill request are taken back." % name)
+    return 0
 
 
 def drop_expired_focus(root, policy, pl):
@@ -338,11 +434,20 @@ def print_pool(root, policy, role=None, item=None):
     pl = drop_expired_focus(root, policy, pl)
     rows = pool.session_view(root, policy, pl)
     shown = [r for r in rows if not role or r["role"] == role]
+    halted = pool.stops(root, pl)
     total = len(pl["claims"]) + len(pl["permits"])
     print("Pool: %d claims, %d permits to be promoted, limit %s sessions." % (len(pl["claims"]), len(pl["permits"]),
                                                        (policy.get("pool") or {}).get("max_sessions", "?")))
     for r in shown:
         extra = []
+        kind, at, items = halted.get(r["name"]) or (None, None, None)
+        if kind == "stopped":
+            when = pool.stamp(at.astimezone())[:16]
+            # the test project, 2026-12-31: after a stop with nothing in hand this line said “goes on once they write”, and three sessions held new work back
+            extra.append("STOPPED by the researcher at %s, stands still, so do not call it in progress: %s; that goes on once they write in its window, and other work goes to this session as usual" % (when, pool.stands_still(items))
+                         if items else "the researcher stopped a turn here at %s, and no work item stands still: work goes to this session as usual" % when)
+        elif kind == "unknown":
+            extra.append("whether the researcher stopped it is unknown (its transcript cannot be read)")
         if r["work_items"]:
             extra.append("responsible for " + ", ".join("#" + i for i in r["work_items"]))
         if r["focus"]:
@@ -388,7 +493,7 @@ def print_pool(root, policy, role=None, item=None):
         print("Reminder: %d sessions are close to the total limit %d." % (total, cap))
     if role:
         print("Suggestion: " + suggest(policy, rows, role, item, pl))
-        target = next((r for r in shown if r["status"] in ("idle", "idle_bg") and not r["focus"]), None)
+        target = next((r for r in shown if (r["status"] in ("idle", "idle_bg") or pool.role_limit(policy, role) == 1) and not r["focus"]), None)
         if target:
             print("How to send: with the session tool for messages (%s); the desktop session ID of the other one is %s. "
                   "The heading names it as %s; an assignment names the task instead, as the registration receipt has it. It is sent only when the answer of the tool is delivered or queued." % (
@@ -519,7 +624,16 @@ def recover_cmd(root, policy):
         print("- First the scribe finishes the registrations that stopped halfway, one by one, with workitem.py register <draft> --resume: %s" % "; ".join(unfinished))
     if replies:
         print("- Deliveries that are uploaded and not in the field “Delivery doc” yet: the scribe runs workitem.py reply <draft> for each (the one that took the request on sends its request once more): %s" % "; ".join(replies))
+    halted, still = pool.stops(root, pl), set()
     for r in rows:
+        kind, at, items = halted.get(r["name"]) or (None, None, None)
+        if kind == "stopped" and items:                # with nothing in hand there is nothing to take up
+            still |= {(r["name"], item) for item in items}
+            print("- %s: STOPPED by the researcher at %s%s. No message of another session ends that. Ask them to write in its window (desktop session %s): “%s”." % (
+                r["name"], pool.stamp(at.astimezone())[:16], ", and stands still with %s" % pool.stands_still(items), r["desk"] or "unknown",
+                "; ".join(pool.GO_ON % i for i in sorted(items))))
+        elif kind == "unknown":
+            print("- %s: whether the researcher stopped it is unknown, its transcript cannot be read. Open it in the sidebar and look: it owes %s." % (r["name"], pool.stands_still(items)))
         if r["not_reattached"]:                        # the status on record is that of a process that is gone
             print("- " + r["not_reattached"])
             continue
@@ -538,12 +652,18 @@ def recover_cmd(root, policy):
         sent, _ = items.get(name, ({}, {}))
         for item, to in sorted(sent.items()):
             found = True
+            if (to, item) in still:                    # its line is above: a Go ahead does not lift a stop
+                continue
             if name == hub:
                 print("- #%s: %s assigned it to %s, not delivered yet. Send: 【%s #%s】%s → %s: after the restart, go on with it; if it was done already, send the delivery again." % (
                     item, name, to, word, item, hub, to))
             else:
                 print("- #%s: %s assigned it to %s, not delivered yet. Send %s the message 【%s #%s】%s → %s: after the restart, please send %s a 【%s #%s】." % (
                     item, name, to, name, policy["msg"]["notice"], item, hub, name, to, word, item))
+    for p in pl["permits"]:
+        if p.get("via") == "card" and p.get("card") and p.get("by") in pl["claims"]:
+            print("- The start card of %s still waits in the session of %s, and what counted its time stopped with the app. Send: 【%s】%s → %s: after the restart, run pool.py show --wait-card %s --card %s in the background again." % (
+                p["name"], p["by"], policy["msg"]["notice"], hub, p["by"], p["name"], p["card"]))
     if not found:
         print("- No work item is assigned and not delivered.")
     print("- Long-running jobs stopped when the app quit; the researcher has to start them again in a terminal.")
@@ -697,6 +817,10 @@ def pool_cmd(spec, root, args):
         return recover_cmd(root, policy)
     if args.watch:
         return watch_cmd(root, policy, args.once)
+    if args.wait_card:
+        return wait_card_cmd(root, policy, args.wait_card, args.card, args.every)
+    if args.place:
+        return place_cmd(spec, root, policy, args.place, args.item)
     if args.queue:
         return queue_cmd(root, policy, args.queue, args.offline)
     return print_pool(root, policy, args.role, args.item)
@@ -724,6 +848,10 @@ def main(argv=None):
     p.add_argument("--role")
     p.add_argument("--item")
     p.add_argument("--queue")
+    p.add_argument("--place", metavar="ROLE", help="who gets making work of this role: a free task session, a new one, a start card or a subagent; with --item, the work item it goes on with")
+    p.add_argument("--wait-card", metavar="NAME", help="wait for the start card of this session, NAME as expect --card had it: until the session claims its role, or the researcher has not written in the pool for 30 minutes")
+    p.add_argument("--card", metavar="TASK_ID", help="with --wait-card: the task_id that came back when the card was put up")
+    p.add_argument("--every", type=float, default=15, help=argparse.SUPPRESS)
     p.add_argument("--recover", action="store_true")
     p.add_argument("--watch", action="store_true")
     p.add_argument("--once", action="store_true")
@@ -733,6 +861,7 @@ def main(argv=None):
     p.add_argument("role")
     p.add_argument("--count", type=int, default=1, help="how many more sessions; 0 takes back the refill requests of this role")
     p.add_argument("--for", dest="works_as", metavar="NAME", help="the name of the task session, its team and the short name of the task: it is the title the session opens with")
+    p.add_argument("--withdrawn", metavar="NAME", help="the start card of this session was withdrawn: take back its pre-registration and one refill request")
     p = sub.add_parser("open")
     p.add_argument("--target", required=True)
     p.add_argument("--manual", action="store_true", help="for when the researcher's session cannot open sessions: print how to open the pool by hand")
@@ -772,7 +901,7 @@ def main(argv=None):
     if args.cmd == "show":
         return pool_cmd(spec, root, args)
     if args.cmd == "refill":
-        return refill_cmd(spec, root, args.role, args.count, args.works_as)
+        return withdrawn_cmd(root, args.role, args.withdrawn) if args.withdrawn else refill_cmd(spec, root, args.role, args.count, args.works_as)
     ap.print_help()
     return 2
 

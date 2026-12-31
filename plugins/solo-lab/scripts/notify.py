@@ -33,7 +33,7 @@ HANDOFF_BEGIN = (" The researcher stays with %s: begin now, and do not wait for 
                  "from them, with the links: what came of it, and what you need in the four sentences of “How you ask” in CLAUDE.md. Steps on the way go into the status block alone.")
 HANDOFF_SEND = ("Handed over to %s.%s\n"
                 "1. %s\n"
-                "2. Tell the researcher in one line, in their language, who has it, and keep the link as it is: %s. They can stay here: you bring them what comes of it.")
+                "2. Tell the researcher in one line, in their language, who has it, and keep the link as it is: %s. When the answer of the tool is queued, say that it is delivered and begins when the turn that session is in is over, not that the session cannot take it. They can stay here: you bring them what comes of it.")
 HANDOFF_WAKE = "Send this to %s now, so that it begins:\n   【%s%s】%s → %s: begin on “%s”, %s"
 HANDOFF_IN_USE = "Send it nothing: the researcher is using %s, and it reads the handoff at the start of its next turn."
 # What a session that marks itself leaves for the router, and a task session for its coordinator as well; what focus list shows of the last days.

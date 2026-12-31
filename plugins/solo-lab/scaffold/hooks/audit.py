@@ -107,7 +107,7 @@ def answered(root, sid, agent_id=None):
 
 LONG_TURN = 5
 LONG_TOLD = ("This turn has gone on for %d minutes, and no message from another session reaches you before it ends. What you finish within 5 minutes more, finish. "
-             "Otherwise go on to the next break, give the rest to a subagent in the background with the five things your role file names under “When you are in the middle of work that turns out long”, and end the turn.")
+             "Otherwise go on to the next break, give the rest away with the five things your role file names under “When you are in the middle of work that turns out long” (`pool.py show --place <role>` says who gets it), and end the turn.")
 
 
 def long_turn(data, policy, root):

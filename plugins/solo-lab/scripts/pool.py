@@ -80,6 +80,7 @@ ITEM_IN_TEXT = r"\d{3,}"
 HEADER_LINES = 5                      # a message header starts one of the first non-empty lines
 STALE_BUSY = datetime.timedelta(minutes=15)
 FOCUS_IDLE = datetime.timedelta(minutes=30)
+AT_COMPUTER = datetime.timedelta(minutes=30)       # 1.3.6: how long after their last message in any window of the pool the researcher counts as at the computer (12-31)
 OFFLINE_LONG = datetime.timedelta(hours=24)
 # 1.1.8: Claude Code shows a session what a hook injects up to 10000 characters, counted as JavaScript counts
 # them (UTF-16 code units: units). A longer text goes into a file, the session sees its first 2000 characters and
@@ -1249,15 +1250,17 @@ def receive_checks(policy, root, pool, msg, me):
 
 
 # ------------------------------------------------------------ open items
-def all_open_items(root, owners=None):
+def all_open_items(root, owners=None, until=None):
     """{name: ({#ID: receiver} assigned and not reported back, {#ID: sender} still owed)} from the
     messages the receivers' hooks saw. One pass over dispatch.jsonl. A session owes an item until it reports
     it: to the session it owes it to, or to another one the dispatch graph lets it report to (in_graph, which
-    the receiver's hook writes from 1.0.12 on)."""
+    the receiver's hook writes from 1.0.12 on). With until, as it was at that time."""
     owners = owners or {}
     sent, owed = {}, {}
     for rec in read_events(root):
         if rec.get("event") != "message" or not rec.get("id"):
+            continue
+        if until and (parse_time(rec.get("ts")) or until) > until:
             continue
         kind, item = rec.get("kind"), rec["id"]
         frm, to = rec.get("from"), rec.get("seen_by") or rec.get("to")
@@ -1532,6 +1535,19 @@ def last_activity(st):
     return max(times) if times else None
 
 
+def after_stop(st):
+    """The status of a session, idle since the stop when the researcher stopped its turn. No hook runs at a stop, so its file goes on
+    saying busy: in the test project, 2026-12-31, “in use by the researcher” would have held for as long as nobody woke the session."""
+    if st.get("status") != "busy":
+        return st
+    path = transcript_of(st)
+    try:
+        halt = last_stop(path, last_activity(st)) if path else None
+    except OSError:
+        halt = None
+    return dict(st, status="idle", status_at=stamp(halt.astimezone())) if halt else st
+
+
 def focus_expired(st, at=None):
     """A focus flag lapses once its session has been idle for 30 minutes."""
     at = at or now()
@@ -1569,6 +1585,123 @@ def not_reattached(policy, pool, claim, st, sessions):
                              "source": source, "began": stamp(start), "word": policy["said"]["take_back"][0]}
 
 
+# ------------------------------------------- stopped by the researcher (1.3.6)
+# No hook runs when the researcher presses Stop, or when they turn down a call. The app writes this line into the
+# transcript as a message of theirs, and nothing else tells of it: the next message of another session sets the status to
+# busy and then idle again. On 2026-12-29 a program stood still for 26 hours that way, and the pool showed its session as idle.
+STOP_MARK = "[Request interrupted by user"
+TAIL_READ = 4 * 1024 * 1024                    # of a transcript, from its end; one of a coordinator grows to 47 MB
+
+
+def transcript_of(st):
+    """The transcript of a session: the path its hooks were given, else the file of its ID where Claude Code keeps them."""
+    path = st.get("transcript")
+    if path and os.path.isfile(path):
+        return path
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    found = glob.glob(os.path.join(glob.escape(home), "projects", "*", "%s.jsonl" % glob.escape(st.get("session_id") or "-")))
+    return found[0] if found else None
+
+
+def last_stop(path, since=None, size=TAIL_READ):
+    """The time of the last interruption in the end of a transcript that came after since, or None. OSError when it cannot
+    be read. The words count only as a message of their own: a session that reads or quotes them was not stopped by it."""
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        start = max(0, f.tell() - size)
+        f.seek(start)
+        lines = f.read().split(b"\n")[1 if start else 0:]
+    mark = STOP_MARK.encode()
+    for line in reversed(lines):
+        if mark not in line:
+            continue
+        try:
+            rec = json.loads(line)
+            content = rec["message"]["content"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if rec.get("type") != "user" or rec.get("isSidechain"):
+            continue
+        texts = [content] if isinstance(content, str) else [b.get("text") or "" for b in content if isinstance(b, dict) and b.get("type") == "text"]
+        at = parse_time(rec.get("timestamp"))
+        if at and any(t.startswith(STOP_MARK) for t in texts):
+            return at if not since or at > since else None
+    return None
+
+
+def stopped(root, name, st, owners=None):
+    """What stands still because the researcher stopped this session: None when they did not, or wrote in its window since;
+    ("stopped", time, {#ID: who assigned it}) with the work it owed then and still owes; ("unknown", None, what it owes) when its
+    transcript cannot be read. What another session passes on of their words does not end a stop."""
+    owes = lambda until=None: dict(all_open_items(root, owners, until).get(name, ({}, {}))[1])       # noqa: E731
+    at = parse_time(st.get("stopped_at"))
+    if not at:
+        path = transcript_of(st)
+        try:
+            at = last_stop(path, parse_time(st.get("researcher_at"))) if path else None
+        except OSError:
+            path = None
+        if not path:
+            return ("unknown", None, owes()) if owes() else None
+        if not at:
+            return None
+    then, still = owes(at), owes()
+    return "stopped", at, {item: by for item, by in still.items() if item in then}
+
+
+def stops(root, pool, sessions=None):
+    """{name: what stopped() says} of the sessions whose work stands still, or of which nobody can tell."""
+    sessions = all_sessions(root) if sessions is None else sessions
+    found = {n: stopped(root, n, sessions[c["session_id"]], pool.get("owners")) for n, c in pool["claims"].items() if c.get("session_id") in sessions}
+    return {n: s for n, s in found.items() if s}
+
+
+def stands_still(items):
+    return ", ".join("#%s (assigned by %s)" % row for row in sorted(items.items()))
+
+
+GO_ON = "go on with #%s"                      # what the researcher writes in the window of a stopped session, in their own language
+
+
+def researcher_seen(pool, sessions):
+    """When the researcher last wrote in a window of the pool, or None. Sessions without a claim do not count."""
+    times = [parse_time((sessions.get(c.get("session_id")) or {}).get("researcher_at")) for c in pool["claims"].values()]
+    return max((t for t in times if t), default=None)
+
+
+def at_computer(pool, sessions, at=None):
+    seen = researcher_seen(pool, sessions)
+    return bool(seen) and (at or now()) - seen < AT_COMPUTER
+
+
+def place(root, policy, pool, me, role, item=None, at=None):
+    """Who gets making work of this role, asked by the coordinator with the claim me: (verdict, session name or None, reason).
+    The first that fits: session, one that goes on with the work item, or is idle and owes nothing; open, a new one, since
+    the researcher began this turn in this window; card, a start card, since they are at the computer; subagent.
+    The app opens a session without a click only in a turn they began themselves, and shows no card on a phone."""
+    at, sessions = at or now(), all_sessions(root)
+    rows = [r for r in session_view(root, policy, pool, sessions, at) if r["role"] == role]
+    owner = (pool.get("owners") or {}).get(str(item)) if item else None
+    halted = {n for n, s in stops(root, pool, sessions).items() if s[0] == "stopped"}
+    if any(r["name"] == owner and r["status"] != "offline" for r in rows):
+        return "session", owner, "it has #%s in hand%s" % (item, "; the researcher stopped it, so it goes on only once they write in its window" if owner in halted else "")
+    items = all_open_items(root, pool.get("owners"))
+    for r in rows:
+        if r["status"] == "idle" and not r["focus"] and r["name"] not in halted and not items.get(r["name"], ({}, {}))[1]:
+            return "session", r["name"], "it is idle and owes no work"
+    waiting = [p for p in pool["permits"] if p.get("role") == role]
+    limit, cap = role_limit(policy, role), (policy.get("pool") or {}).get("max_sessions")
+    if len(rows) + len(waiting) >= limit:
+        return "subagent", None, "no task session is free, and the team has its %d" % limit
+    if cap and len(pool["claims"]) + len(pool["permits"]) >= cap:
+        return "subagent", None, "no task session is free, and the pool has its %d sessions" % cap
+    if (sessions.get(me.get("session_id")) or {}).get("turn_origin") == "researcher":
+        return "open", None, "no task session is free, and the researcher began this turn in this window"
+    if at_computer(pool, sessions, at):
+        return "card", None, "no task session is free, and the researcher wrote in the pool less than %d minutes ago" % (AT_COMPUTER.total_seconds() // 60)
+    return "subagent", None, "no task session is free, and the researcher is away"
+
+
 def session_view(root, policy, pool, sessions=None, at=None):
     """One row per claim: name, role, status (with uncertain for a busy session gone quiet), work
     items, last activity, desktop ID, permission mode, focus flag, quota pause, status before the end, and the line
@@ -1580,7 +1713,7 @@ def session_view(root, policy, pool, sessions=None, at=None):
         owners.setdefault(owner, []).append(item)
     rows = []
     for name, claim in sorted(pool["claims"].items()):
-        st = sessions.get(claim.get("session_id")) or {}
+        st = after_stop(sessions.get(claim.get("session_id")) or {})
         status = st.get("status") or "unknown"
         last = last_activity(st)
         if status == "busy" and last and at - last > STALE_BUSY:
@@ -1727,7 +1860,7 @@ def focus_over(root, policy, pl, me, at, here=False):
         claim = pl["claims"].get(name)
         if name == (me or {}).get("name") or not claim:
             continue
-        st = load_session(root, claim.get("session_id") or "")
+        st = after_stop(load_session(root, claim.get("session_id") or ""))
         if focus_expired(st, at):
             out.append((name, FOCUS_IDLE_OUT))
         elif here and st.get("status") in ("idle", "idle_bg", "offline"):

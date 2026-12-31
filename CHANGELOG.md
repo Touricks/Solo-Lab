@@ -2,6 +2,35 @@
 
 What changed in each version, newest first. Entries from 1.3.0 on are in English, earlier ones in Chinese. The changelog of the Feishu project template is in [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md) (Chinese).
 
+## 1.3.6
+
+You can see who makes what, and work that you stopped is no longer forgotten.
+
+Who does the work
+
+- A coordinator no longer makes things itself. What has to be made, such as code or a document, goes to a task session that you can open in the sidebar. Checks and searches stay with subagents.
+- An idle task session gets the work without a click. When there is none and you are writing in the window of that coordinator, a new session opens at once. When you are at the computer but not in that window, a start card appears. When you are away, a subagent in the background does the work, and the coordinator writes its progress in its own window.
+- “At the computer” means that you wrote in any window of the pool in the last 30 minutes. A start card that nobody clicks is withdrawn after that time, and the work goes to a subagent. The coordinator waits for the app to confirm the withdrawal, so the work is not done twice.
+- A coordinator can have several tasks in progress at the same time. Work for a coordinator that is busy is sent at once and waits for the end of its turn. Until 1.3.5 it was held back.
+- A coordinator settles the details of its work and writes down what it settled, instead of asking you. When you ask for a report, the entry answers by team.
+
+Work that you stopped
+
+- When you press Stop, `pool.py show` and the recovery list say so, with the work that stands still, who assigned it, and what to write in which window.
+- The next message that reaches a stopped session makes it tell whoever assigned the work, and the router, before anything else. When no message comes, the router and the entry find it after 30 minutes.
+- A stop with no open work item holds nothing back: new work goes to that session as usual.
+- A session that you stopped no longer counts as “in use by the researcher” for good. The mark ends 30 minutes after the stop.
+
+Fixed
+
+- Work and deliveries that reached a session through its inbox were not counted. Nobody owed such work, and a task session that had delivered was taken for busy.
+
+Upgrading
+
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.6`. Then quit and reopen the desktop app.
+- Each project created with 1.3.0 to 1.3.5: updating the plugin is not enough, because the hooks and the role texts are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. Coming from 1.3.4 or 1.3.5, `.claude/settings.json` does not change. Coming from an earlier version it does, and the desktop app may ask you to trust the folder again: click Trust workspace. Then quit and reopen the desktop app for the new role texts. Before you quit it, wait until no session of the pool is working. The pool stays as it is, and the Feishu project does not change.
+- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
+
 ## 1.3.5
 
 A coordinator can start a subagent again.

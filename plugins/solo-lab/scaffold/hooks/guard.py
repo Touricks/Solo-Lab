@@ -55,6 +55,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
 
@@ -667,17 +668,49 @@ SCRATCH = tuple(os.path.realpath(d) for d in ("/tmp", "/var/tmp", tempfile.gette
 
 
 CODE_FILE = re.compile(r"\.(?:py|ipynb|swift|js|jsx|ts|tsx|sh|r|jl|go|rs|c|cc|cpp|h|java|kt|sql)$", re.I)
-LONG_WORK = ("this is code, and a coordinator gives code away before it begins: a subagent in the background writes and runs it, by the acceptance criteria you set (the section “Handing out work in your team” of your role file). "
-             "A count or a check of a few lines you may finish yourself.")
+LONG_WORK = ("this is code, and a coordinator gives code away before it begins: to a task session, by the acceptance criteria you set. `pool.py show --place <role>` says who gets it (the section “Handing out work in your team” of your role file). "
+             "A count or a check of a few lines you may finish yourself, and what a session or a subagent of yours made you may commit.")
+CODE_NAME = r"[^\s\"'`;|&<>()]+\.(?:py|ipynb|swift|js|jsx|ts|tsx|sh|r|jl|go|rs|c|cc|cpp|h|java|kt|sql)(?![\w.])"
+CODE_REDIRECT = re.compile(r"(?:>\|?|\btee\s+(?:-a\s+)?)\s*[\"']?(%s)" % CODE_NAME, re.I)
+CODE_IN_PLACE = re.compile(r"\b(?:sed|perl)\s[^\n;|&]*?-[a-z]*i\b.*?(%s)" % CODE_NAME, re.I)
+SCRIPT_WRITES = re.compile(r"\bwrite_(?:text|bytes)\(|\bopen\([^)\n]*,\s*(?:mode\s*=\s*)?[\"'][wax]")
+CODE_QUOTED = re.compile(r"[\"'](%s)[\"']" % CODE_NAME, re.I)
+
+
+def shell_code(command, cwd, root):
+    """Does a shell command write a code file, or commit one? Seen are a redirect or tee into it, sed -i and perl -i, and a
+    script in the command that names one and writes. On 2026-12-31 a coordinator wrote a whole program in these ways, and the
+    reminder, which looked at the edit tools alone, never came. Files in the scratch folders are left out: checks are written there."""
+    def scratch(name):
+        full = resolved(os.path.join(cwd or root, os.path.expanduser(name)))
+        return any(inside(full, d) for d in SCRATCH) and not inside(full, os.path.realpath(root))
+    kept = [n for n in CODE_REDIRECT.findall(fc.strip_heredocs(command)[0]) + CODE_IN_PLACE.findall(command)
+            + (CODE_QUOTED.findall(command) if SCRIPT_WRITES.search(command) else [])
+            if not n.startswith("$") and not scratch(n)]
+    if kept:
+        return True
+    if "commit" not in command:
+        return False
+    for step in fc.parse(command, cwd or root, root, {"commands": {}}).steps:
+        if step.head == "git" and git_word(step.argv) == "commit":
+            try:
+                out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=step.cwd or root, capture_output=True, text=True, timeout=2).stdout
+            except (OSError, subprocess.SubprocessError):
+                return False
+            return any(CODE_FILE.search(line.strip().strip('"')) for line in out.splitlines())
+    return False
 
 
 def long_work(data, who, policy, soft):
-    """A reminder for the coordinator of a team, once in a turn, when it writes code with the edit tools. It stops nothing; a subagent's own files do not count."""
-    path = (data.get("tool_input") or {}).get("file_path") or (data.get("tool_input") or {}).get("notebook_path") or ""
-    if who.origin != "claim" or not str(who.role).endswith("-coordinator") or who.role == policy.get("entry_role") or data.get("agent_id") or not CODE_FILE.search(path):
+    """A reminder for the coordinator of a team, once in a turn, when it writes code, with the edit tools or through the shell, or
+    commits it. It stops nothing; a subagent's own files do not count."""
+    if who.origin != "claim" or not str(who.role).endswith("-coordinator") or who.role == policy.get("entry_role") or data.get("agent_id"):
         return
-    root, sid = project_root(data), data.get("session_id") or ""
-    if not pool.load_session(root, sid).get("code_told"):
+    given, root, sid = data.get("tool_input") or {}, project_root(data), data.get("session_id") or ""
+    if pool.load_session(root, sid).get("code_told"):
+        return
+    path = given.get("file_path") or given.get("notebook_path") or ""
+    if CODE_FILE.search(path) if path else shell_code(given.get("command") or "", data.get("cwd"), root):
         pool.update_session(root, sid, lambda st: st.update({"code_told": True}))
         soft.append(LONG_WORK)
 

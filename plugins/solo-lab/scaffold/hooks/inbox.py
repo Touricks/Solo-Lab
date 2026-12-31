@@ -209,6 +209,47 @@ RETURNED = "withdrawn by the researcher, frozen until it is approved again on pr
 MORE_FROZEN = "… (for the whole text see the decision packages that python3.12 -I .claude/solo-lab/bin/ledger.py query queue lists)"
 
 
+# 1.3.6: work that stands still because the researcher stopped its session (pool.stopped). Said once for each stop.
+STOPPED_SELF = ("The researcher stopped this session at %s and has not written in its window since. With it stands still: %s. Before anything else in this turn, tell whoever assigned it%s, with 【%s #ID】 each: what stands still, since when, "
+                "and that it goes on once the researcher writes “%s” in this window. What another session passes on of their words does not end the stop. Work assigned to you since then goes on as usual.")
+STOPPED_HUB = "%s was stopped by the researcher at %s, and nobody has been told that this stands still: %s. Tell whoever assigned it with 【%s #ID】, and write it into the status block: standing still, since when, and that the researcher has to write “%s” in the window of %s."
+STOPPED_ENTRY = "The researcher stopped %s at %s, and this stands still since: %s. Say so in this reply, once, with the link of the window ([%s](#%s)) and what to write there: “%s”. You cannot pass that on for them. Do not call this work in progress."
+
+
+CARD_WAITS = ("The researcher writes to you here, and work waits for a session: the start card of %s (task_id %s). They need not click it: call dismiss_task for it. When it is withdrawn, run python3.12 -I .claude/solo-lab/bin/pool.py refill %s --withdrawn %s, "
+              "then pool.py show --place %s, and open the session in this turn. When it is no longer pending, the session was started already.")
+
+
+def stop_lines(root, policy, pl, me, sid, at, back):
+    """What this turn is told about stops: a stopped session, in a turn that they did not begin, about itself; the router about others,
+    and the entry when the researcher writes there, both after half an hour. Who was told of which stop is kept with the stopped session."""
+    hub, entry = me["role"] == policy.get("router_role"), me["role"] == policy.get("entry_role")
+    notice, out = policy["msg"]["notice"], []
+    names = [me["name"]] if not back else []
+    if hub or entry and back:
+        names += [n for n in sorted(pl["claims"]) if n != me["name"]]
+    for name in names:
+        its = pl["claims"][name].get("session_id") or ""
+        st = pool.load_session(root, its)
+        found = pool.stopped(root, name, st, pl.get("owners"))
+        if not found or found[0] != "stopped" or not found[2]:
+            continue
+        when, mine = pool.stamp(found[1].astimezone()), name == me["name"]
+        mark = "stop_told_entry" if entry and not mine else "stop_told"
+        if st.get(mark) == when or not mine and at - found[1] < pool.FOCUS_IDLE:
+            continue
+        items, go = pool.stands_still(found[2]), "; ".join(pool.GO_ON % i for i in sorted(found[2]))
+        if mine:
+            router = pool.fixed_name(policy, policy.get("router_role"))
+            out.append(STOPPED_SELF % (when[:16], items, "" if hub or not router else " and the router %s" % router, notice, go))
+        elif hub:
+            out.append(STOPPED_HUB % (name, when[:16], items, notice, go, name))
+        else:
+            out.append(STOPPED_ENTRY % (name, when[:16], items, name, pl["claims"][name].get("desk") or "", go))
+        pool.update_session(root, its, lambda s, mark=mark, when=when: s.update({mark: when}))
+    return out
+
+
 def queued_decision(root, item_id):
     """The receipt of work item item_id when it is a decision that went into the decision queue:
     workitem.py register writes type, queue and urgent into .solo-lab/packages/sent/<ID>.json (or
@@ -231,6 +272,34 @@ def announced(root, item_id):
     """Was the entry told about this queued decision already? Only the first 【Decision needed #ID】 the router
     carries to it counts: a later one about the same decision (a reminder, a re-send) is nothing new."""
     return any(r.get("event") == "decision_announced" and str(r.get("id")) == str(item_id) for r in pool.read_events(root))
+
+
+def note_message(root, policy, pl, msg, me, sid, mine=True, **more):
+    """Write a message this session has seen into the dispatch log: who owes what is read from there (pool.all_open_items)."""
+    sender = pl["claims"].get(msg["from"]) if msg["from"] else None
+    pool.log_event(root, dict({"event": "message" if mine else "message_misaddressed", "kind": msg["kind"],
+                               "id": msg["id"], "from": msg["from"], "to": me["name"] if mine else msg.get("to"),
+                               "header_to": msg.get("to"), "seen_by": me["name"], "session_id": sid, "line": msg["line"],
+                               # does the dispatch graph let the sender send this to me (pool.all_open_items)
+                               "in_graph": bool(sender) and pool.kind_allowed(policy, msg["kind"], sender["role"], me["role"])}, **more))
+
+
+def note_inbox(root, policy, pl, me, sid, marks):
+    """The same for the messages of the inbox that this turn shows. A session the researcher is using gets its work there, and
+    until 1.3.5 an assignment that came that way was owed by nobody, and a delivery left its author with work in hand: in the test
+    project, 2026-12-31, a task session that had delivered counted as not free."""
+    for path, keys in marks.items():
+        for left in peek_unread(path):
+            msg = pool.parse_message(policy, left.get("text") or "") if key_of(left) in keys else None
+            if not msg:
+                continue
+            msg["from"] = pool.resolve(policy, pl, left.get("from") or msg["from"])        # the script wrote that name, not the author
+            if not pool.addressed_to(policy, pl, msg, me):
+                continue
+            note_message(root, policy, pl, msg, me, sid, inbox=True)
+            if msg["kind"] == "assign" and msg.get("id"):
+                with pool.locked(root) as locked_pool:
+                    locked_pool["owners"][msg["id"]] = me["name"]
 
 
 def cross_assigned(root, policy, msg, me):
@@ -395,6 +464,12 @@ def pool_prompt(data, policy, root):
     told = general_task(root, policy, msg) if msg and who.role != policy.get("router_role") else None      # the router gets a copy of each receipt
     at = pool.now()
     stamp = pool.stamp(at)
+    stop = None                                          # the researcher stopped the turn before this one: later the mark is out of reach
+    if origin != "researcher" and data.get("transcript_path") and not prev.get("stopped_at"):
+        try:
+            stop = pool.last_stop(data["transcript_path"], pool.parse_time(prev.get("researcher_at")))
+        except OSError:
+            pass
 
     def change(st):
         before = st.get("status", "")
@@ -406,6 +481,12 @@ def pool_prompt(data, policy, root):
                 st.pop(mark, None)
         for k in ("quota", "quota_at", "prev_status", "prev_status_at", "ask_ok") + pool.WAIT_KEYS:
             st.pop(k, None)
+        if data.get("transcript_path"):
+            st["transcript"] = data["transcript_path"]
+        if origin == "researcher":
+            st.pop("stopped_at", None)               # their own words in this window end a stop, and nothing else does
+        elif stop and not st.get("stopped_at"):
+            st["stopped_at"] = pool.stamp(stop)
         if origin == "researcher" and not opened:   # the opening line starts the session, it is no talk yet
             st["researcher_at"] = stamp
         if ask_ok:
@@ -436,10 +517,14 @@ def pool_prompt(data, policy, root):
         if text:
             parts.append(text)
         parts.append(ENTRY_TALK % policy["msg"]["notice"])
+    if ok and origin == "researcher":
+        parts += [CARD_WAITS % (p["name"], p["card"], p["role"], p["name"], p["role"]) for p in pl["permits"] if p.get("via") == "card" and p.get("card") and p.get("by") == me["name"]]
+    if ok:
+        parts += stop_lines(root, policy, pl, me, sid, at, origin == "researcher")
     if entry and origin == "agent" and msg and pool.why_of(body) in WHY:
         parts.append(WHY[pool.why_of(body)])
     back = origin == "researcher"                   # the researcher typed this prompt
-    if ok and me["name"] in (pl.get("focus") or {}) and pool.focus_expired(prev):
+    if ok and me["name"] in (pl.get("focus") or {}) and pool.focus_expired(pool.after_stop(prev)):
         with pool.locked(root) as locked_pool:
             if back:                                # the researcher came back to this session
                 locked_pool["focus"][me["name"]]["opened_at"] = pool.stamp()
@@ -473,13 +558,7 @@ def pool_prompt(data, policy, root):
         msg["from"] = pool.resolve(policy, pl, msg["from"]) if msg.get("from") else None
         mine = pool.addressed_to(policy, pl, msg, me)
         hits = pool.receive_checks(policy, root, pl, msg, me)
-        sender = pl["claims"].get(msg["from"]) if msg["from"] else None
-        pool.log_event(root, {"event": "message" if mine else "message_misaddressed", "kind": msg["kind"],
-                              "id": msg["id"], "from": msg["from"], "to": me["name"] if mine else msg.get("to"),
-                              "header_to": msg.get("to"), "seen_by": me["name"], "session_id": sid,
-                              "line": msg["line"], "wrapped": wrapper is not None, "soft_hits": hits,
-                              # does the dispatch graph let the sender send this to me (pool.all_open_items)
-                              "in_graph": bool(sender) and pool.kind_allowed(policy, msg["kind"], sender["role"], me["role"])})
+        note_message(root, policy, pl, msg, me, sid, mine, wrapped=wrapper is not None, soft_hits=hits)
         taken = msg["kind"] == "assign" and msg.get("id") and mine
         if taken:
             with pool.locked(root) as locked_pool:
@@ -505,6 +584,8 @@ def pool_prompt(data, policy, root):
     out = finish(parts + more + [reminder])
     if any(m not in out for m in more):             # an inbox made way for what came before it: nothing of it was shown
         marks = {}
+    if ok:
+        note_inbox(root, policy, pl, me, sid, marks)
     return out, marks
 
 

@@ -20,7 +20,7 @@ Watch the promo video:
 
 ![Diagram of how work is divided among the sessions](docs/diagrams/architecture.en.svg)
 
-Each team has one session that is always open, called the coordinator. By default the coordinator does the team's work itself, and a separate task session is opened only when needed. The user goes directly to whichever team is responsible:
+Each team has one session that is always open, called the coordinator. It splits the work, sets the acceptance criteria and accepts the result. What has to be made, such as code or a document, goes to a separate task session, which is opened only when needed; checks and searches go to subagents. The user goes directly to whichever team is responsible:
 
 | Team | Session name | Type of work it handles |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ Solo-Lab records who is responsible for each step and what was delivered, so the
 
 | | Claude Projects | Solo-Lab |
 | --- | --- | --- |
-| Starting a task | Claude opens threads on its own and can also start work on a schedule | A new task session has to wait for the user to click and grant permission |
+| Starting a task | Claude opens threads on its own and can also start work on a schedule | An idle task session gets the work without a click. A new one opens at once when the user asks for the work in that coordinator's window; otherwise it takes a click on a start card. When the user is away, or leaves the card alone and writes in no window for 30 minutes, a background subagent does the work |
 | Getting started | Included with paid Claude plans and still being rolled out; writing code requires a repository on github.com with the Claude GitHub App installed | Requires a Feishu account and access to Feishu Project |
 | Other project management tools | Threads can use the connectors on the user's claude.ai account, such as Jira | Sessions can use these connectors too, but tasks and documents must be kept in Feishu |
 
