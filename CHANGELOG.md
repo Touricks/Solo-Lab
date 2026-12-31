@@ -2,6 +2,20 @@
 
 What changed in each version, newest first. Entries from 1.3.0 on are in English, earlier ones in Chinese. The changelog of the Feishu project template is in [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md) (Chinese).
 
+## 1.3.5
+
+A coordinator can start a subagent again.
+
+- 1.3.3 and 1.3.4 refused every subagent that a coordinator tried to start in the desktop app. The hook asked for the field `run_in_background`, which the Agent tool of the app does not have, so no call could meet the condition. The check is gone, and the role text no longer names the field.
+- A coordinator still gives long work to a subagent and ends its turn, so that messages reach it. That is now a rule of its role text alone. In the logs of two real projects, every `general-purpose` subagent that a coordinator started without the field ran in the background.
+- Not yet run in a real session pool: this version of the hook.
+
+Upgrading
+
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.5`. Then quit and reopen the desktop app.
+- Each project created with 1.3.0 to 1.3.4: updating the plugin is not enough, because the hooks and the role texts are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. The repaired hook works from the next call on. Coming from 1.3.4, `.claude/settings.json` does not change. Coming from an earlier version it does, and the desktop app may ask you to trust the folder again: click Trust workspace. For the new role texts, quit and reopen the desktop app. Before you quit it, wait until no session of the pool is working, and do not press Stop: a session you stop goes on only when you write to it in its own window. The pool stays as it is, and the Feishu project does not change.
+- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
+
 ## 1.3.4
 
 The entry speaks only when something is for you, and says it with its background. Editing a spec no longer raises a prompt.

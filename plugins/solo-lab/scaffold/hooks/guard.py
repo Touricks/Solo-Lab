@@ -949,9 +949,6 @@ def check_agent(data, who, policy, soft):
     if target == policy.get("scribe_role"):
         fixed = (policy["agents"].get(target) or {}).get("fixed_session") or target
         return Verdict("deny", "The scribe is not started with the Agent tool: %s" % to_the_scribe(who, policy, "send registration requests to %s by message." % fixed))
-    # The desktop app gives true and false, some versions the words. One that is left out decides by the type of subagent.
-    if who.origin == "claim" and str(who.role).endswith("-coordinator") and not data.get("agent_id") and str(tool_input.get("run_in_background")).lower() != "true":
-        return Verdict("deny", "Start it with run_in_background true and end your turn after that: while a coordinator waits for a subagent, no message from another session reaches it, a change of direction neither.")
     if target in policy["agents"]:
         soft.append("To assign work to %s, send its session a message (first run pool.py show --role %s); do not start another instance outside the pool with the Agent tool." % (target, target))
     return Verdict()
