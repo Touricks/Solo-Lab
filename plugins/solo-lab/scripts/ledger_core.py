@@ -833,9 +833,9 @@ def package(spec, path):
 
 # ------------------------------------------------------------- receipts
 # Receipts in .solo-lab/packages/sent/ that are not a registration's: a delivery, an upload before its registration, a
-# step's output document, a note for the researcher (1.1.2), a document of the lessons library (1.1.9). <ID>.json and its like are
+# step's output document, a note for the researcher (1.1.2), a document of the lessons library (1.1.9), the rules of a project task (1.3.9). <ID>.json and its like are
 # registrations.
-OTHER_RECEIPTS = ("reply-", "upload-", "attach-", "brief-", "page-", "lesson-")
+OTHER_RECEIPTS = ("reply-", "upload-", "attach-", "brief-", "page-", "lesson-", "rules-")
 
 
 def brief_receipts(lg):

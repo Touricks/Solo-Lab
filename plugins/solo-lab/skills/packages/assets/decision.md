@@ -103,6 +103,7 @@ It is irreversible when it meets one of these criteria:
 
 - Each option is `{"key": "A", "name": "…", "approach": "…", "cost": "…", "risk": "…", "irreversible": {}}`: a letter, a name of a few words, what is done, what it costs, what may go wrong. `cost` and `risk` are `null` when there is none.
 - `irreversible` says which irreversible actions this option takes, by category, with a few words on each: `{"privileged_app": "start Docker Desktop"}`, or `{}` for none. The categories are `admin`, `privileged_app`, `system`, `permission`, `docker_resources`, `send_out`, `protected`, `spend`, `paid_run_conditions`; `.solo-lab/org/org.md` says what each covers.
+- When an option leaves a case, a check or an output out of the result, `approach` begins with that: what is missing, who will mind, and what it costs to close the gap. An option that sets a limit also says why, and when the limit would not hold.
 - List only ways to do it. “Do not approve” is no option: the researcher can always say so. To go on as now is a way too: say what stays as it is.
 - In the channel `"researcher"` list the ways you compared in the talk. Do not make any up afterwards.
 

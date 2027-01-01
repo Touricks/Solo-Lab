@@ -82,6 +82,7 @@ sys.path.insert(0, HERE)
 import orgspec  # noqa: E402
 import pool  # noqa: E402
 import space  # noqa: E402
+import rulebook  # noqa: E402
 import ledger_core as core  # noqa: E402
 import item_data  # noqa: E402
 import project_paths  # noqa: E402
@@ -2067,6 +2068,8 @@ def confirm_step(lg, item_id, by=None, pairs=None, node=None, wid_hint=None, opt
         ahead = skips_ahead(lg, item_id, wid, it, nodes, nodes.index(cur) + 1, roster.get("skips", skips), [v for _, v in sets])      # and on past those after it
         core.refuse_unapproved(lg, item_id, it, nodes, ahead[-1]["node"] if ahead else cur, given)
         core.refuse_frozen(lg, item_id, wid, it, new_data(lg, item_id, None, known) or {})
+        if wid == lg.contract.main_line() and "test" not in skips and lg.key_of(wid, "smoke_run_id") in {r["field_key"] for r in cur["required"]}:
+            rulebook.refuse_unchecked(lg, str(item_id), it)
         refuse_alone(lg, item_id, it, cur, place, known)
         signature = core.signature_due(lg, item_id, it, nodes, cur, given | known)
     updated, told_of = standing_documents(lg, item_id, wid, nodes, cur, by, standing, no_standing, bool(rerun))

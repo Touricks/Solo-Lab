@@ -101,6 +101,12 @@ The researcher signs once in a formal experiment, before the compute is spent. A
 
 When the researcher approves, the confirmation of “Decide” keeps what they signed on the task, with the versions of the two documents, and fills in “Sign-off decision”. Then ask the scribe to confirm “Sign off”; it takes no value. The script holds what was signed against what the task has now. When they differ, it stops and prints both.
 
+Once it is signed, Alg-coordinator records each limit under “Limits that can leave something out” of the spec as a rule of the task, with `docs.py rule add`.
+
+## Before each batch of official runs
+
+The session that starts the batch has a new subagent look for cases and checks that will not be done, by `.claude/solo-lab/templates/gap-check.md`, and records it with `docs.py rule checked`. Before the first batch this comes ahead of the step “Test”: the scribe cannot confirm that step while the record is missing, or when the configuration, the rules or the approved spec have changed since. For a later batch the delivery doc names the check, and whoever accepts it looks for it.
+
 ## What the signature freezes
 
 Five things: the success criteria, the version of the eval set, the eval protocol, the hypothesis with its thresholds and noise estimate, and the total budget. They are in the spec, in the protocol, in “SoloLab data” and in “Total budget”.

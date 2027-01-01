@@ -20,6 +20,7 @@
     ledger.py status <ID>                   print the Status block section of the main document; of a project task also what the
                                             sessions decided within their authority in its requests
     ledger.py settled [--task ID] [--sequence s] [--keyword w] [--all]
+    ledger.py settled --rules [--task ID] [--keyword w] [--cards R3,P1]     the rules the researcher set, with their reasons (1.3.9)
                       [--cards ID,ID] [--into <draft>.json]
                                             what is settled: the decisions that count or were superseded, by their
                                             Decision status, and the project tasks that have a conclusion, a line
@@ -46,6 +47,7 @@ import ledger_core as core  # noqa: E402
 import item_data  # noqa: E402
 import project_paths  # noqa: E402
 import lessons  # noqa: E402
+import rulebook  # noqa: E402
 
 def step_lines(lg, wid, it, node, nodes, item_id="<task ID>"):
     """What `next` shows for the node an item is at. 1.1.8: a step of a project task that still lacks a link
@@ -726,6 +728,8 @@ def settled(lg, task=None, sequence=None, keyword=None, cards=None, into=None, e
             ", ".join("#" + i for i in stray)))
     if not ids and not into:
         print("\n".join([index_line(lg, r) for r in rows] + ["%d in all." % len(rows)]))
+        if not sequence and rulebook.count(lg.root, task):
+            print("Rules with their reasons: %d. See them with %sledger.py settled --rules%s" % (rulebook.count(lg.root, task), core.RUN, " --task %s" % task if task else ""))
         return rows
     looked = {"task": int(task) if task else None, "sequence": core.sequence_id(lg, sequence) or None, "keyword": keyword or None}
     if into:
@@ -753,6 +757,7 @@ def main(argv=None):
     p.add_argument("--keyword", help="only those with this word in their name or content")
     p.add_argument("--all", action="store_true", help="list all, also when there are more than 60 without a range")
     p.add_argument("--cards", help="the IDs of the work items to make cards of, with commas between them, at most 5")
+    p.add_argument("--rules", action="store_true", help="the rules the researcher set, each with its reason; --cards then takes their numbers")
     p.add_argument("--into", help="the data file of a decision, <draft>.json: it takes the cards named, cites, and the range, cites_from")
     return core.run(ap, argv, run_command)
 
@@ -771,6 +776,10 @@ def run_command(lg, args):
         print("\n".join(core.mql_text(lg, args.name, args.sequence)))
     elif args.cmd == "status":
         status(lg, args.id)
+    elif args.cmd == "settled" and args.rules:
+        if args.sequence or args.into or args.all:
+            raise core.LedgerError("--rules goes with --task, --keyword and --cards alone")
+        rulebook.show(lg, args.task, args.keyword, args.cards)
     elif args.cmd == "settled":
         settled(lg, args.task, args.sequence, args.keyword, args.cards, args.into, args.all)
     elif args.cmd == "took":

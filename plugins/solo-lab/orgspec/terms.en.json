@@ -273,6 +273,40 @@
       "paid_run_conditions": "Paid-run conditions"
     }
   },
+  "rule": {
+    "rule": "Rule",
+    "words": "Their words",
+    "said": "Said on",
+    "answered": "In answer to",
+    "late": "Probably not seen",
+    "by": "Proposed by",
+    "reason": "Reason",
+    "from": "Where the reason comes from",
+    "premise": "Premise",
+    "until": "No longer holds when",
+    "state": "Does it hold",
+    "asked": "Asked for the reason",
+    "record": "Changes so far",
+    "sources": {
+      "said": "the researcher said it",
+      "proposal": "in the proposal they agreed to",
+      "guess": "a guess, not confirmed",
+      "none": "not known"
+    },
+    "states": {
+      "holds": "Holds",
+      "changed": "Changed",
+      "dropped": "Dropped"
+    },
+    "batch": "Batch",
+    "day": "Checked on",
+    "config": "Configuration",
+    "spec": "Approved spec",
+    "rules": "Rules looked at",
+    "gaps": "Gaps",
+    "struck": "Reported, but no gap",
+    "answers": "Answered by the researcher"
+  },
   "lesson": {
     "candidate": "Lesson candidate",
     "waiting": "To approve",
@@ -427,6 +461,18 @@
       "tried": "What was tried",
       "close": "When it is done, tick the Feishu task or say so in the conversation.",
       "more": "More background"
+    },
+    "rule": {
+      "title": "Rules of this task (#{id})",
+      "intro": "What the researcher settled for this project task and later work has to follow, each with its reason. To change one, say so in a session, or edit it here: docs.py rule writes the entries and keeps your edits. A reason marked as a guess was never confirmed.",
+      "not_known": "not known",
+      "recorded": "recorded",
+      "changed": "the researcher said “{words}”: changed; before: {was}",
+      "dropped": "the researcher said “{words}”: dropped",
+      "pending": "the researcher said “{words}”: its change is asked for in {link}, and until that is approved the rule stays as it is",
+      "check": "Check before batch {batch}",
+      "looked": "checked before the batch",
+      "answered": "an answer of the researcher came in"
     },
     "lesson": {
       "index_note": "docs.py writes this page: the next refresh wipes any edit or comment made here.",

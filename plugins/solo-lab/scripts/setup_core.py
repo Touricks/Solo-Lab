@@ -32,7 +32,7 @@ PLUGIN_ROOT = orgspec.PLUGIN_ROOT
 SCAFFOLD = os.path.join(PLUGIN_ROOT, "scaffold")
 DEFAULT_MODELS = {"coordinator": "opus", "task": "opus"}        # 1.3.0: the entry too. A pool that needs one more model stops when that one has run out
 REQUIRED_SEQUENCES = ("pmo", "quality")
-BIN_SCRIPTS = ("orgspec.py", "item_data.py", "ledger_core.py", "ledger.py", "docs.py", "doc_blocks.py", "lessons.py", "workitem.py",
+BIN_SCRIPTS = ("orgspec.py", "item_data.py", "ledger_core.py", "ledger.py", "docs.py", "doc_blocks.py", "lessons.py", "rulebook.py", "workitem.py",
                "route.py", "notify.py", "todo.py", "space.py", "pool.py", "pool_cmd.py", "project_paths.py", "onboarding.py")
 HOOK_SCRIPTS = ("guard.py", "audit.py", "instances.py", "inbox.py", "feishu_cmd.py", "dialogs.py")
 SHARED_HOOK_SCRIPTS = ("pool.py", "project_paths.py")     # kept in scripts/, copied into the hooks too (pool.py loads the other)
@@ -324,8 +324,7 @@ def tag_of(abbrev, rank, fixed=None):
 
 
 # every coordinator's text, the entry's included: CLAUDE.md says where the rules of the project are, this who writes them there
-CONSTRAINTS_RULE = ("A rule for the whole project goes into “Constraints”. To propose one, ask the researcher first; once they agree, write it there with their words or the link of the decision: "
-                    "take the page with `docs.py pull constraints`, then run `docs.py revise constraints <draft> --apply`.")
+CONSTRAINTS_RULE = ("A rule for the whole project goes into “Constraints”. To propose one, ask the researcher first, with its reason; once they agree: `docs.py rule add --project`.")
 # said in the role texts and in CLAUDE.md
 TASK_FILES = "The documents of a general task are drafted in `tasks/<work item ID>/`; what it makes outside a code repository goes into `deliverables/<work item ID>/`."
 

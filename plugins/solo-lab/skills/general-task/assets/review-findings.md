@@ -13,6 +13,7 @@ python3.12 -I .claude/solo-lab/bin/docs.py attach <ID> code_review tasks/<ID>/re
 As it stands it writes nothing and names what is wrong; with `--apply` at the end it stores the document.
 
 - Under “Must fix” goes what breaks the spec: a success criterion that is not met, something under “What must not change” that did change, a thing the spec rules out. One row there and the work does not pass.
+- A formal batch without a recorded check before it (`gap-check.md`) goes under “Must fix”: look for the record in “Rules of this task”. So does a gap the researcher was not told of.
 - Everything else is “Suggested”, a fault that was there before included. Suggestions alone do not hold the work back.
 - Material that people read or watch is also held against its reader, apart from the check of the facts: name each statement that the reader has no use for, by “What goes into material for a person” in `CLAUDE.md`. It is “Suggested”, unless a success criterion on the reader is not met. Do not ask for a detail or a disclaimer to be put back only because it is true.
 - Say what you saw and what has to be true for it to pass. How to get there is up to the maker, and you change nothing yourself. That you would have done it another way is no finding.

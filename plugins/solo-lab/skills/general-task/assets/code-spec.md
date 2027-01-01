@@ -15,6 +15,7 @@ As it stands it writes nothing and names what is wrong; with `--apply` at the en
 - For a task that looks for a direction, “What we build” has the questions to be answered, and “Success criteria” says when each one is: an answer with a run ID or a source behind it. The cap covers the trial runs.
 - When what is handed over is read or watched by people, such as slides, a report or a video, “Objective” has the four lines on the reader that “What goes into material for a person” in `CLAUDE.md` asks for, and at least one success criterion says what this reader can decide or do afterwards. That they can tell what was done in the project is no such criterion. Seen by: a subagent that gets only the finished material and answers as that reader.
 - What the researcher approves stands in `approves.md` alone, and one can read it without anything else: no numbers of other documents, no names that are explained elsewhere. `spec.md` does not say it a second time.
+- Under “Limits that can leave something out” goes every limit of the spec that can take data, cases, models or a result out, also one that seems to touch nothing today. Once the spec is approved, its author records each as a rule, with the session as the one who proposed it: `docs.py rule add … --reason-from proposal`.
 - The spending cap is the number after `--cost-cap-usd`, 0 when nothing is spent. A formal experiment leaves it out: the line then says that it is the total budget of the task.
 - Engineering, Quality and Infrastructure start on this document together, before there is any code, so it says three things in a sentence or two each: `--input-output`, what goes in and what comes out, with an example; `--how-it-runs`, the command, or where it is opened, and what has to be there; `--passing`, the result that counts as passing, for each success criterion. They stand under “What the teams build against”, below what the researcher approves. A formal experiment leaves them out.
 - After the approval, any other word in `approves.md` and any other cap is asked for again. The rest of the document may change; store the next version.
@@ -33,6 +34,9 @@ As it stands it writes nothing and names what is wrong; with `--apply` at the en
 
 ### What must not change
 - <What stays as it is>. Proved by: <a test, a command, a comparison>. None when nothing is touched
+
+### Limits that can leave something out
+- <A limit that can take data, cases, models or a result out>. Why: <the reason>. It rests on: <what has to be true>. Missing because of it: <what, who will mind, and what closing the gap costs>. None when there is none
 
 ### May decide alone
 - <A thing the sessions settle without asking, within the cap. None when there is none>

@@ -188,14 +188,14 @@ def table_rows(inner):
     return [(r[0], r[1] if len(r) > 1 else "") for r in rows if r and r[0] and r[0] != COLUMN]
 
 
-def entries(xml):
-    """The entries of a document as it reads: [{id, title, fields, blocks}] in their order. A heading with a number
+def entries(xml, number=ID):
+    """The entries of a document as it reads: [{id, title, fields, blocks}] in their order, by the form of their numbers. A heading with a number
     that is not followed by its table at once (something written between them on the web) comes back with
     broken set and no fields: what moves or replaces it stops there rather than guess where the entry ends."""
     out, xml = [], xml or ""
     for h in HEADING.finditer(xml):
         text = " ".join(html.unescape(re.sub(r"<[^>]+>", "", h.group(2))).split())
-        m = ID.match(text)
+        m = number.match(text)
         if not m:
             continue
         t = TABLE_NEXT.match(xml, h.end())

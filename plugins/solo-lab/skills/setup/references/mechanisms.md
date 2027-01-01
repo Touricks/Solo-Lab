@@ -13,7 +13,7 @@ There is only one way to run it: the session pool. Each role is a session that t
 │  ├─ agents/                    15 role definitions: two levels (coordinator, task session) for each of six teams, and three for PMO: the entry pmo-coordinator, the router pmo-router, the scribe pmo-scribe
 │  ├─ hooks/                     guard, dialogs, audit, instances, inbox, feishu_cmd, pool, project_paths, and the policy.json and lark-risk.json that they read
 │  ├─ solo-lab/
-│  │  ├─ bin/                    orgspec.py, ledger_core.py, ledger.py, docs.py, lessons.py, workitem.py, route.py, notify.py, todo.py, space.py, pool.py, pool_cmd.py, project_paths.py, onboarding.py
+│  │  ├─ bin/                    orgspec.py, ledger_core.py, ledger.py, docs.py, lessons.py, rulebook.py, workitem.py, route.py, notify.py, todo.py, space.py, pool.py, pool_cmd.py, project_paths.py, onboarding.py
 │  │  ├─ orgspec/                copies of the rules file, the glossary and the contract file
 │  │  ├─ templates/              copies of the templates for packages, plans, quick decisions, lesson candidates and the background of a researcher to-do
 │  │  ├─ pool-plan.json          the opening list: title, model, opening sentence and pre-registration command of each session
@@ -26,6 +26,7 @@ There is only one way to run it: the session pool. Each role is a session that t
    ├─ packages/drafts/<team>/    the drafts of packages; packages/sent/ has the receipts of uploads and registrations
    ├─ inbox/                     the inbox of each session
    ├─ spec/                      the drafts of experiment specs, eval protocols and requirements documents
+   ├─ rules/                     the local copy of the rules of each project task and of the project, with the checks before formal batches (`docs.py rule`; it is read while Feishu cannot be reached)
    ├─ lessons/                   the local copy of the lessons library (refreshed each time `docs.py lesson` has written to Feishu; while Feishu cannot be reached it is there for reading, never for writing)
    └─ feishu/                    ids.json (the binding), space.json and space.md (the structure of the space), binding.md, the log of write operations
 ```

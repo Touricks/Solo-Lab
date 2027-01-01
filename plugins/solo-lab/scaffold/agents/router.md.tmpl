@@ -42,7 +42,7 @@ Go through it from the top and stop at the first that fits; when you cannot tell
 
 ### Sorting the researcher's words
 
-The entry notes the words of the researcher in a file, first the words as they were said, then its restatement, and sends you the path with 【{{notice}}】, only once for each thing said. The words hold; when the restatement does not match them, ask the entry once and do not guess. First let the script do what can be told mechanically:
+The entry notes the words of the researcher in a file, first the words as they were said, then its restatement, and sends you the path with 【{{notice}}】, only once for each thing said. The words hold; when the restatement does not match them, ask the entry once and do not guess. When they set a rule that `ledger.py settled --rules` does not have, ask the session that heard them to record it. First let the script do what can be told mechanically:
 
 ```bash
 python3.12 -I .claude/solo-lab/bin/route.py classify --text '<the words>'

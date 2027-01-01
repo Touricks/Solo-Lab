@@ -592,7 +592,7 @@ def recover_receipts(root):
         elif base.startswith("page-"):                 # a process document (1.1.6): its text, then its line in Activity log
             if status != "uploaded" or rec.get("logged") != rec.get("version"):
                 authors.append("%s (the upload of the working note is not complete: %s runs docs.py page %s <file> --note '<what it holds>' again)" % (draft, by, rec.get("parent")))
-        elif base.startswith(("attach-", "lesson-")) or status in (None, "registered", "replied"):
+        elif base.startswith(("attach-", "lesson-", "rules-")) or status in (None, "registered", "replied"):
             continue
         elif base.startswith("reply-"):
             if (rec.get("version") or 1) < taken.get(str(rec.get("parent")), 0):

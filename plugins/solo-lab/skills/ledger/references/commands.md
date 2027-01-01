@@ -143,6 +143,7 @@ For what the output looks like and how to read it, see “Ask the space before y
 ```bash
 python3.12 -I .claude/solo-lab/bin/ledger.py settled [--task <project task ID>] [--sequence <team>] [--keyword <word>] [--all]
 python3.12 -I .claude/solo-lab/bin/ledger.py settled <the same range> --cards <ID,ID> [--into <draft>.json]
+python3.12 -I .claude/solo-lab/bin/ledger.py settled --rules [--task <project task ID>] [--keyword <word>] [--cards <numbers>]
 ```
 
 It lists work items of two kinds, and nothing that was terminated:
@@ -154,6 +155,7 @@ It lists work items of two kinds, and nothing that was terminated:
 | --- | --- |
 | Without `--cards` | The list: one line each, the newest first. The line of a decision has the ID, how far it is (“To carry out” or “Carried out”), the date it was decided, the name, and the first line of “Decision text”; one that was superseded has “(superseded by #ID) ” at the very front, with `#?` when it cannot be found by which one. The line of a project task has the ID, the state and the name, then the conclusion, or the link of what a general task delivered. The last line has the count |
 | `--cards <ID,ID>` | One line on the range, the whole list, then a card for each one that you name, 5 at most at a time, and only for those in the list |
+| `--rules` | The rules the researcher set that hold, each with its reason and where that comes from: with `--task` those of the task and of the project, without it those of every task. `--cards R3,P1` prints whole entries, dropped rules too. When Feishu cannot be read it is the copy here, with its date. It ends with the link of the approved spec, whose own rules are not listed. Without `--rules` the last line says how many there are |
 | `--cards … --into <draft>.json` | Writes the IDs of the cards into `cites` of a decision's data file, and the range into `cites_from`; nothing else in it changes. The file is one under `.solo-lab/packages/drafts/` or `tasks/`. `docs.py upload`, or `docs.py revise` once the decision is registered, then writes the section “Already settled” of the document: the list and a card for each, as the ledger has them at that time. Without `--cards` it writes `[]`: the range was looked at, and nothing in it is cited |
 
 | Argument | What it means |
@@ -399,6 +401,24 @@ python3.12 -I .claude/solo-lab/bin/docs.py append <work item ID> --file <file wi
 The first line of the file has to carry the tag of your own session, such as `[Alg-task]`: each session records only its own handoffs, and with the tag of another it stops. The content goes to the end of the main document, whose last section is “Activity log”.
 
 The coordinator that sent a same-team request writes here what it has against the plan. While “Agree on plan” is open and a plan was attached, the file needs no tag: the script puts a line above the text with the version, the day and who, `[<tag>] Work plan, version <N> (<date>, opinion of <session>):`. It is taken for the version before the last one as long as that one has no opinion, otherwise for the last. Tell the task session afterwards that it is there.
+
+### rule: the rules of the researcher
+
+```bash
+python3.12 -I .claude/solo-lab/bin/docs.py rule add --task <project task ID> | --project --rule '<what has to be so>' --proposed-by <researcher, or the session> [--reason '<why>'] --reason-from said|proposal|guess|none [--premise '<what it rests on>'] [--until '<when it no longer holds>'] (--said '<some of their words>' | --at <time>) [--session <name>] [--words '<their words>' --link <where they stand>] [--ask]
+python3.12 -I .claude/solo-lab/bin/docs.py rule change <number> [--task <project task ID>] [--rule '<text>'] [--reason '<why>'] [--reason-from <source>] [--premise '<text>'] [--until '<text>'] [--drop] [--pending <link>] --said '<some of their words>'
+python3.12 -I .claude/solo-lab/bin/docs.py rule ask <numbers> [--task <project task ID>]
+python3.12 -I .claude/solo-lab/bin/docs.py rule checked --task <project task ID> --batch <name> --config <file> [--gap '<gap>'] [--struck '<report>: <why>'] [--answered '<gap>: <number>']
+python3.12 -I .claude/solo-lab/bin/docs.py rule store
+```
+
+- A rule of a project task is an entry R1, R2 … in “Rules of this task”, under the node “Decisions” of the task; one of the whole project is an entry P1, P2 … in “Constraints”. What is a rule, and when to record one, is in `CLAUDE.md`. Any session with a claim writes those of a task; those of the project a coordinator, the entry or the researcher's own session.
+- **Their words** are copied from the transcript: `--said` finds them by some of their words, `--at` by the time, `--session` in another session. One of the two is needed, also for `change`: only their words make a rule or change one. An option they clicked counts. The message they answered is copied with them: one that was finished less than 3 seconds before is put under “Probably not seen”, and the one before it counts. `--words` with `--link` is for what they said elsewhere, such as in a comment.
+- `--reason-from`: `said`, they gave the reason; `proposal`, it stood in what they agreed to; `guess`, you think so; `none`, nobody knows, and `--reason` stays out. A confirmed guess: `rule change <number> --reason-from said`.
+- `--ask` and `rule ask` note that your reply asks for the reason. Each rule is asked about once, two at a time, and only in a turn the researcher began; otherwise the command stops.
+- `change` reads the entry again first, so what was edited on the web stays. `--drop` takes a rule out of force, and it can still be read. `--pending <link>` is for a rule that stands in something signed or approved: it stays as it is, and “Changes so far” says that its change is asked for.
+- `checked` records the check before a formal batch (`gap-check.md`), as an entry C1, C2 … Run for the same batch again, it adds to the entry. `workitem.py confirm` refuses “Test” of a formal experiment without one that fits the configuration, the rules and the approved spec as they are now.
+- When Feishu cannot be written, `add` keeps the rule here without a number. The next `docs.py rule` of that task stores it, or `rule store` for all.
 
 ### lesson: the lessons
 

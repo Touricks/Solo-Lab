@@ -475,7 +475,7 @@ def check_meegle(inv, c, who, policy, data, soft, rewritable):
 # The subcommands of docs.py and of workitem.py, every one a write (each takes --apply); a test holds both sets
 # to the scripts' own argparse subcommands, so a new command cannot be left out of the hook again.
 LEDGER_DOC_WORDS = {"upload", "attach", "page", "revise", "status-block", "append", "relink", "ensure-node", "brief", "lesson",
-                    "pull"}
+                    "rule", "pull"}
 WORKITEM_WORDS = {"register", "reply", "confirm", "send-back", "deprecate", "overturn", "rollback", "forward", "update", "comment", "archive"}
 LEDGER_WRITES = {"docs.py": LEDGER_DOC_WORDS, "workitem.py": WORKITEM_WORDS}
 

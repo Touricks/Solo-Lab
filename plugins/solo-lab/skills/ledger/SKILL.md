@@ -37,6 +37,7 @@ python3.12 -I .claude/solo-lab/bin/ledger.py query recent              # the sam
 python3.12 -I .claude/solo-lab/bin/ledger.py query task:<task ID>        # the open requests and decisions under a project task
 python3.12 -I .claude/solo-lab/bin/ledger.py status <work item ID>     # the status block of the main document; of a project task, after it, what sessions decided for the researcher within their authority
 python3.12 -I .claude/solo-lab/bin/ledger.py mql queue                 # only prints the MQL, does not query
+python3.12 -I .claude/solo-lab/bin/ledger.py settled --rules --task <project task ID>   # the rules the researcher set, each with its reason; docs.py rule records one
 python3.12 -I .claude/solo-lab/bin/ledger.py settled --task <project task ID>   # the decisions that were settled and the project tasks that have a conclusion, one line each; --cards prints cards, --into writes into the data file of a decision which of them it cites
 ```
 

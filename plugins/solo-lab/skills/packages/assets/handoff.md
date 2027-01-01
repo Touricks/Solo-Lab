@@ -28,7 +28,7 @@ The researcher says something to you that is the work of another session. Write 
 <What the researcher wants of it, what they care about, and what they said they cannot judge, in their words, earlier ones too. None if they never said.>
 
 ## Settled
-<What they decided here, one line each. None if nothing is settled.>
+<What they decided here, one line each, with the reason they gave; for one that is recorded as a rule, its number. None if nothing is settled.>
 
 ## Open
 <What still has to be asked or decided, one line each. None if nothing is open.>
@@ -41,5 +41,6 @@ The researcher says something to you that is the work of another session. Write 
 
 - Copy the researcher's words. What you make of them goes under My understanding only.
 - What they care about goes along with every handoff. The coordinator who has the task puts it into its goal, and asks for the direction when it goes against the success criteria.
+- Record a rule before you hand the matter on (“Rules, and why they are there” in `CLAUDE.md`).
 - Write under Settled only what the researcher said yes to. A proposal of yours that they did not answer is open.
 - Keep it to what the receiver needs. Give the path or the link of long material instead of copying it.

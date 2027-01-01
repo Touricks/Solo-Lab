@@ -1629,6 +1629,61 @@ def last_stop(path, since=None, size=TAIL_READ):
     return None
 
 
+SEEN_AFTER = datetime.timedelta(seconds=3)     # a message finished later than this before an answer was not read yet: on 2026-12-31 and 2027-01-01 one came 51 and 88 ms before
+
+
+def _texts(content):
+    return [content] if isinstance(content, str) else [b.get("text") or "" for b in content or [] if isinstance(b, dict) and b.get("type") == "text"]
+
+
+def said(path, policy, snippet=None, at=None, size=TAIL_READ):
+    """What the researcher said in a session, from its transcript: {at, words, answered, late, clicked}. None when nothing fits.
+    The last message of theirs, or the last with snippet in it, or the one nearest to the time at, within two minutes. answered is
+    the message they answered: the last one that was finished SEEN_AFTER before theirs; late are those after it, which they had
+    probably not seen. Of an option they clicked, answered is the question. Never what another session or the app wrote. OSError when it cannot be read."""
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        start = max(0, f.tell() - size)
+        f.seek(start)
+        lines = f.read().split(b"\n")[1 if start else 0:]
+    told, found, squeeze = [], [], lambda s: "".join(s.split())
+    for line in lines:
+        try:
+            rec = json.loads(line)
+            content, when = rec["message"]["content"], parse_time(rec.get("timestamp"))
+        except (ValueError, KeyError, TypeError):
+            continue
+        if rec.get("isSidechain") or not when:
+            continue
+        if rec.get("type") == "assistant":
+            words, ident = "\n".join(x for x in _texts(content) if x.strip()), rec["message"].get("id")
+            if words and told and ident and told[-1][2] == ident:       # one message comes in several lines: finished with the last
+                told[-1] = (when, told[-1][1] + "\n" + words, ident)
+            elif words:
+                told.append((when, words, ident))
+            continue
+        if rec.get("type") != "user":
+            continue
+        result = rec.get("toolUseResult")
+        if isinstance(result, dict) and isinstance(result.get("answers"), dict) and result.get("questions"):
+            for question, answer in result["answers"].items():
+                found.append({"at": when, "words": str(answer), "answered": question, "late": [], "clicked": True})
+            continue
+        kind = (rec.get("origin") or {}).get("kind")
+        words = "\n".join(x for x in _texts(content) if x.strip() and not x.startswith("[Image")).strip()
+        if rec.get("isMeta") or rec.get("isCompactSummary") or not words or words.startswith(STOP_MARK) or kind not in (None, "human") \
+                or not kind and turn_origin(policy, words)[0] != "researcher":
+            continue
+        seen = [m for m in told if when - m[0] >= SEEN_AFTER]
+        found.append({"at": when, "words": words, "answered": seen[-1][1] if seen else None, "late": [m[1] for m in told[len(seen):]], "clicked": False})
+    fits = [f for f in found if not snippet or squeeze(snippet) in squeeze(f["words"])]
+    if at:
+        fits = sorted((f for f in fits if abs(f["at"] - at) <= datetime.timedelta(minutes=2)), key=lambda f: abs(f["at"] - at), reverse=True)
+    if fits:
+        return fits[-1]
+    return said(path, policy, snippet, at, sys.maxsize) if start else None
+
+
 def stopped(root, name, st, owners=None):
     """What stands still because the researcher stopped this session: None when they did not, or wrote in its window since;
     ("stopped", time, {#ID: who assigned it}) with the work it owed then and still owes; ("unknown", None, what it owes) when its

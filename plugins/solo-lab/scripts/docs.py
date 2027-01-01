@@ -49,6 +49,8 @@ goes by the session that ran them (1.1.8): the entry hands to the router what th
                                             keeps the tenant domain the knowledge space's link needs (1.2.0)
     docs.py lesson <action> ...             the lessons library (1.1.9): candidates, the researcher's decisions on them, the
                                             sequences' lessons and their index; see lessons.py
+    docs.py rule <action> ...               the researcher's rules with their reasons, and the check before a formal batch
+                                            (1.3.9); see rulebook.py
 
 Work items are written with workitem.py, the ledger is read with ledger.py; what the three share is in
 ledger_core.py.
@@ -71,6 +73,7 @@ import space  # noqa: E402
 import ledger  # noqa: E402
 import ledger_core as core  # noqa: E402
 import lessons  # noqa: E402
+import rulebook  # noqa: E402
 import doc_blocks  # noqa: E402
 import item_data  # noqa: E402
 
@@ -2292,6 +2295,7 @@ def main(argv=None):
     p.add_argument("--apply", action="store_true")
     p = sub.add_parser("ensure-node"); p.add_argument("key"); p.add_argument("--apply", action="store_true")
     lessons.add_parser(sub)
+    rulebook.add_parser(sub)
     return core.run(ap, argv, run_command)
 
 
@@ -2323,6 +2327,8 @@ def run_command(lg, args):
         brief(lg, args.file, args.doc, args.words, args.promote, args.package, args.replace)
     elif args.cmd == "lesson":
         lessons.run(lg, args)
+    elif args.cmd == "rule":
+        rulebook.run(lg, args)
     elif args.cmd == "ensure-node":
         if args.key == "all":
             ensure_all_nodes(lg)

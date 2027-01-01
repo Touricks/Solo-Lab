@@ -61,6 +61,7 @@ To change it before the researcher decided, change the two files and run the sam
 - Before you write one, see whether it has to be asked at all: “What you ask the researcher, and how far a limit goes” in `CLAUDE.md`.
 - One matter in each. Several matters are several quick decisions, and the entry lists them line by line.
 - The researcher can answer without looking anything up. Whatever name, number or list comes up is explained under “What this is about”: what it is, where it is, where it comes from. Write a list out, not “those ten” or “the four that are running”.
+- When an option leaves a case, a check or an output out of the result, it begins with that: what is missing, who will mind, and what it costs to close the gap. An option that sets a limit also says why, and when the limit would not hold.
 - List only ways to do it. “Do not approve” is no option: the researcher can always say so. To go on as now is a way too: say what stays as it is.
 - When an option cannot be undone, needs something done by the researcher's hand, or changes the scope or the rules, write a decision package instead.
 - Advise to promote it when other sessions go by it later or somebody will look it up again: it adds or lifts a constraint, puts something off until a certain point, or picks one of two ways on which later work is built. Advise against it when it concerns this one step alone and is over with it.

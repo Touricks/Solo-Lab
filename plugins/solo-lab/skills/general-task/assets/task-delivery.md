@@ -15,6 +15,7 @@ As it stands it writes nothing and names what is wrong; with `--apply` at the en
 - Keep it to one screen. The checks of the single tasks are in the task list; here is only what holds for the whole.
 - Go through the whole thing from start to finish before you write the second section. The review opens with that section; without evidence in it there is nothing to hold against the spec, and the work does not pass.
 - “Runs” is there when anything was run to find something out: each run with its ID and its result, failed ones too. “What was found” is there when the task looked for a direction. Leave out the one that does not apply.
+- When there was a formal batch, “Runs” names the check before each one, by its number in “Rules of this task” (`gap-check.md`).
 - After a review that did not pass, write the document anew. The one before it stays below the new one.
 
 ## Template
@@ -31,6 +32,7 @@ As it stands it writes nothing and names what is wrong; with `--apply` at the en
 
 ## Runs
 - <run ID>: <what was tried>, <what came out>. When nothing was run, one sentence on why
+- Check before batch <name>: <its number, and the gaps with what the researcher said of each>. None when there was no formal batch
 
 ## What was found
 - <An answer to a question of the spec>, by <run ID or source>

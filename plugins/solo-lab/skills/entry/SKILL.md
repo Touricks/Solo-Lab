@@ -25,7 +25,7 @@ Four cases. Go by the first that fits.
    - With how far things are goes, without being asked, at most three requests that were registered longest ago and are not delivered yet, with the days: the first lines of `ledger.py query open` and `ledger.py query cross`. And what sessions settled within their authority, which `ledger.py status` prints below the status block.
    - Who has a thing in hand: run `notify.py focus list` first. It also lists the work given to a session directly and the handoffs of the last 7 days, after the flag is gone as well. Then `pool.py show`, for the work items each session holds.
    - They ask for a report, or what a team has done: answer by team, two or three sentences each: what was done, what the team settled for them, what came of it, with the link of the delivery. Take it from `ledger.py query recent`, `ledger.py status` and the deliveries. Leave out the steps, the messages and the teams with nothing new. Give it only when they ask.
-   - What was decided before, and what a task concluded: `ledger.py settled`, with `--task`, `--sequence` or `--keyword`, and `--cards <ID,ID>` for the details. Answer from the cards and the documents, not from memory.
+   - What was decided before, and what a task concluded: `ledger.py settled`, with `--task`, `--sequence` or `--keyword`, and `--cards <ID,ID>` for the details; why a rule is there: `ledger.py settled --rules`. Answer from the cards and the documents, not from memory.
    - What you cannot read you do not guess: say which coordinator knows.
 2. **It is the work of another line.** `CLAUDE.md` lists which session does what. Hand it over and have that session begin, as in the section “Hand work over” below. They stay with you. Do it here only when they say in plain words that you are to do it yourself, and only that one thing.
 3. **Other sessions have to know or act on it,** and it is no handoff. Write a file `.solo-lab/packages/drafts/pmo/researcher-<YYYYMMDD-HHMM>.md`. The first line is `Speaker: researcher`, or `Speaker: advisor` for words of the advisor that the researcher passes on. Then two parts. First their words, copied and not changed. Then your restatement: what they want done, which work items it is about, what can be read two ways, and how you took it and why. When a wrong reading would do harm, ask them first and copy the answer to their words. Then send the router one message, once for each file:
@@ -35,7 +35,7 @@ Four cases. Go by the first that fits.
    ```
 
    The router finds out which work item it belongs to and which sessions have to know, and passes it on as it is.
-4. **It is a rule for the whole project.** `docs.py pull constraints` gives you the file; write it in with their words, as `CLAUDE.md` says. That they said it here is their consent.
+4. **It is a rule for the whole project.** Record it with `docs.py rule add --project`, by “Rules, and why they are there” in `CLAUDE.md`; `docs.py pull constraints` prints the page. That they said it here is their consent.
 
 What the advisor says goes by the section “The advisor's words” below.
 

@@ -2,6 +2,30 @@
 
 What changed in each version, newest first. Entries from 1.3.0 on are in English, earlier ones in Chinese. The changelog of the Feishu project template is in [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md) (Chinese).
 
+## 1.3.9
+
+Your rules carry their reason, and work that will be missing from a result is found before the runs start.
+
+Rules with their reasons
+
+- When you decide something that later work has to follow, the session records it as a rule: your own words, the message you answered, who proposed it, the reason, where the reason comes from, and when the rule no longer holds. Each project task has one Feishu document for this, “Rules of this task”. Rules of the whole project go into “Constraints”. You can edit both, and your edits stay.
+- Your words and the message you answered are copied from the conversation by a script. A message that arrived less than 3 seconds before your answer is marked as probably not seen.
+- When you gave no reason, the session writes down its guess and asks you once, while the work goes on. A request about wording or about a page is simply done: no question and no rule.
+- When a new request of yours meets an old rule, the session says which rule, why it is there, and whether that reason holds here. When it does not, and the change can be undone, it does what you asked without a question.
+- Ask “why do we have this rule?” in any session to hear the reason and its source.
+
+Missing work
+
+- When you are asked to approve something that leaves a case or a check out of the result, the message says what will be missing, who will mind, and what it costs to close the gap. The templates of the code spec and the experiment spec have a section for such limits.
+- Before each group of runs whose results go into a conclusion, a new subagent counts the cases and checks that will not be done at all. You hear of those only, three at most, and only the part they touch waits for you. In a formal experiment the step “Test” cannot be confirmed without this check. In a general task, and for later batches, the instructions ask for it and the review looks for it.
+- The check is done by a model and can be wrong. In our trials it found the missing work in 6 of 6 runs, and reported something that was not missing in 1 of 3 runs where nothing was.
+
+Upgrading
+
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.9`. Then quit and reopen the desktop app.
+- Each project created with 1.3.0 to 1.3.8: updating the plugin is not enough, because the hooks and the role texts are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. Coming from 1.3.4 or later, `.claude/settings.json` does not change. Coming from an earlier version it does, and the desktop app may ask you to trust the folder again: click Trust workspace. Then quit and reopen the desktop app, so that every session reads the new rules. Before you quit it, wait until no session of the pool is working. The pool stays as it is, and the Feishu project does not change.
+- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
+
 ## 1.3.8
 
 Slides, reports and letters hold what their reader can use. How the work was run goes into the notes.
