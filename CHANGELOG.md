@@ -2,6 +2,22 @@
 
 What changed in each version, newest first. Entries from 1.3.0 on are in English, earlier ones in Chinese. The changelog of the Feishu project template is in [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md) (Chinese).
 
+## 1.3.8
+
+Slides, reports and letters hold what their reader can use. How the work was run goes into the notes.
+
+- Before a session drafts material for a person, it writes four lines on the reader: who reads it, what they know already, what they have to decide or do afterwards, and which questions they bring. You see these lines with the outline or with the draft.
+- When your outline asks for something this reader has no use for, such as the cost of a test, the session puts it into the notes and says so in one sentence. Say the word and it comes back onto the page.
+- Before you see a draft, a subagent reads it as that reader. What the reader has no use for goes into the notes, and a bare fact is turned into what follows from it. Everything that stays on the page is still true, and a limit that changes what the reader should do stays as well.
+- When you do not understand a passage or ask why it is there, the session first decides whether the reader needs it, and only then rewords it. It goes through all other pages by the same measure in the same turn.
+- The templates of the code spec and of the review ask for the reader too.
+
+Upgrading
+
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.8`. Then quit and reopen the desktop app.
+- Each project created with 1.3.0 to 1.3.7: updating the plugin is not enough, because the hooks and the role texts are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. Coming from 1.3.4 or later, `.claude/settings.json` does not change. Coming from an earlier version it does, and the desktop app may ask you to trust the folder again: click Trust workspace. Then quit and reopen the desktop app, so that every session reads the new rules. Before you quit it, wait until no session of the pool is working. The pool stays as it is, and the Feishu project does not change.
+- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
+
 ## 1.3.7
 
 What a person reads is written so that a newcomer understands it, and a short slide deck comes with one picture of all its slides.
