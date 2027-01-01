@@ -2,6 +2,19 @@
 
 What changed in each version, newest first. Entries from 1.3.0 on are in English, earlier ones in Chinese. The changelog of the Feishu project template is in [docs/飞书项目模板/更新记录.md](docs/飞书项目模板/更新记录.md) (Chinese).
 
+## 1.3.7
+
+What a person reads is written so that a newcomer understands it, and a short slide deck comes with one picture of all its slides.
+
+- Every session now has a rule for the documents, pages and replies that a person reads: each sentence says who does what to what and what for, a comparison says what is compared, a name is explained before it is used, and plain words stand in place of metaphors and shorthand. Two pairs of wrong and right wordings go with it. Messages between sessions are exempt.
+- A session that makes or changes a deck of fewer than 25 slides also makes one picture that shows all of them in order, looks at it first, and gives you its address beside that of the deck.
+
+Upgrading
+
+- The plugin on your machine: run both `claude plugin marketplace update solo-lab` and `claude plugin update solo-lab@solo-lab`. The upgrade is done only when the second prints `updated from <old version> to 1.3.7`. Then quit and reopen the desktop app.
+- Each project created with 1.3.0 to 1.3.6: updating the plugin is not enough, because the hooks and the role texts are files in the project. In a session you opened in the project directory, say “run `init --apply` of solo-lab again for this directory”. Coming from 1.3.4, 1.3.5 or 1.3.6, `.claude/settings.json` does not change. Coming from an earlier version it does, and the desktop app may ask you to trust the folder again: click Trust workspace. Then quit and reopen the desktop app, so that every session reads the new rules. Before you quit it, wait until no session of the pool is working. The pool stays as it is, and the Feishu project does not change.
+- Projects created with 1.2.x or earlier still cannot be used. Create a new project instead: initialize a new directory, and create a new Feishu project space from the v9 template.
+
 ## 1.3.6
 
 You can see who makes what, and work that you stopped is no longer forgotten.
